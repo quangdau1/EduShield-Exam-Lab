@@ -1,3 +1,4 @@
+import { compressImageDataUrl } from "./img-compress.js";
 /**
  * EduShield Assessment Suite - Bo doc ngan hang cau hoi da dinh dang (v4.2)
  * Ho tro:
@@ -674,7 +675,8 @@ export async function parseDocxFile(file, fallbackPolicy = "auto") {
           const ext = cleanPath.split(".").pop().toLowerCase();
           const mime = ext === "png" ? "image/png" : (ext === "gif" ? "image/gif" : (ext === "svg" ? "image/svg+xml" : "image/jpeg"));
           const b64 = await mf.async("base64");
-          mediaMap[id] = `data:${mime};base64,${b64}`;
+          const rawImgUrl = `data:${mime};base64,${b64}`;
+          mediaMap[id] = (mime === "image/svg+xml" || mime === "image/gif") ? rawImgUrl : await compressImageDataUrl(rawImgUrl, 1100, 0.82);
         }
       }
     }

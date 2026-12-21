@@ -148,6 +148,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button id="btnExpHrXlsx" class="btn btn-ok btn-sm">📥 Xuất Excel Tổng hợp Lớp</button>
             <button id="btnExpHrHtml" class="btn btn-outline btn-sm">🖨️ In Sổ Chủ nhiệm / Họp PH (A4)</button>
+            <button id="btnPrintSlipsA4" class="btn btn-primary btn-sm">🪪 In Phiếu báo điểm từng HS (A4)</button>
           </div>
         </div>
 
@@ -782,7 +783,8 @@
         <h3>2. Bảng điểm chi tiết học sinh</h3>
         <table style="width:100%;border-collapse:collapse;font-size:13px">${$("tblSubjStudents").parentElement.innerHTML}</table>
         <style>th,td{border:1px solid #94a3b8;padding:5px;text-align:left}</style>
-      </body></html>`);
+        <script type="module" src="./shared/v45-baocao.js"></script>
+</body></html>`);
       w.document.close();
       w.print();
     });
@@ -800,7 +802,8 @@
         <p style="text-align:center">${escapeHtml((cy && cy.name) || activeCycleId)} • Ngày in: ${new Date().toLocaleDateString("vi-VN")}</p>
         <table style="width:100%;border-collapse:collapse;font-size:13px">${$("hrTableEl").innerHTML}</table>
         <style>th,td{border:1px solid #94a3b8;padding:5px;text-align:center} td:nth-child(3){text-align:left}</style>
-      </body></html>`);
+        <script type="module" src="./shared/v45-baocao.js"></script>
+</body></html>`);
       w.document.close();
       w.print();
     });
@@ -831,5 +834,6 @@
       await loadCyclesAndData();
     });
   </script>
+  <script type="module" src="./shared/v45-baocao.js"></script>
 </body>
 </html>

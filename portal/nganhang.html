@@ -224,6 +224,8 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button type="button" id="btnToggleExamAns" class="btn btn-outline btn-sm">🙈 Ẩn/Hiện đáp án</button>
+                <button type="button" id="btnAuditExam" class="btn btn-outline btn-sm">🔍 Kiểm định đề</button>
+                <button type="button" id="btnPreviewStudent" class="btn btn-primary btn-sm">👁️ Xem trước như HS</button>
                 <button type="button" id="btnSaveDraftVault" class="btn btn-outline">💾 Lưu nháp vào Két sắt</button>
                 <button type="button" id="btnSealVault" class="btn btn-ok hidden">🔒 Xác nhận Duyệt & Niêm phong</button>
               </div>
@@ -571,7 +573,7 @@
       const canReview = isBoard() || isDeptHead();
       $("bankListContainer").innerHTML = entries.map(([qId, q], idx) => {
         const st = q.status || "draft";
-        let acts = '<span style="margin-left:auto;display:flex;gap:5px;flex-wrap:wrap">';
+        let acts = `<span style="margin-left:auto;display:flex;gap:5px;flex-wrap:wrap"><button type="button" class="btn btn-outline btn-sm" data-v45-edit="${escapeHtml(qId)}">✏️ Sửa / Dán ảnh</button>`;
         if (!canReview && st === "draft" && q.author_uid === currentUser.uid) {
           acts += `<button class="btn btn-outline btn-sm" data-q-act="submit" data-qid="${escapeHtml(qId)}">Gửi duyệt</button>`;
         }
@@ -706,7 +708,7 @@
     }
 
     function showAssembledPreview(examObj) {
-      assembledExam = examObj;
+      assembledExam = examObj; window.__esAssembledExam = examObj; window.dispatchEvent(new CustomEvent("es:assembled", { detail: examObj }));
       $("examSealedCard").classList.add("hidden");
       $("examReviewPanel").classList.remove("hidden");
       $("btnSealVault").classList.toggle("hidden", !isBoard());
@@ -1036,5 +1038,7 @@
       }
     });
   </script>
+  <script type="module" src="./shared/v45-nh-editor.js"></script>
+  <script type="module" src="./shared/v45-nh-audit.js"></script>
 </body>
 </html>
