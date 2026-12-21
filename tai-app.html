@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tải & Cập nhật EduShield Exam (Android)</title>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f1f5f9; color: #0f172a; padding: 18px 14px 36px; }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .card { background: #fff; border-radius: 16px; padding: 22px 20px; box-shadow: 0 6px 24px rgba(15, 23, 42, .08); margin-bottom: 14px; }
+    .hero { text-align: center; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #dbeafe; color: #1e40af; font-weight: 700; font-size: 12.5px; }
+    h1 { font-size: 22px; margin: 10px 0 6px; color: #0f172a; }
+    .sub { font-size: 14px; color: #475569; margin: 0 0 16px; line-height: 1.5; }
+    .btn-dl {
+      display: block; width: 100%; padding: 15px 18px; border-radius: 12px;
+      background: #16a34a; color: #fff; text-decoration: none; font-weight: 800;
+      font-size: 16px; text-align: center; box-shadow: 0 4px 14px rgba(22, 163, 74, .28);
+    }
+    .btn-dl:hover { background: #15803d; }
+    .btn-web {
+      display: block; width: 100%; margin-top: 10px; padding: 12px 16px; border-radius: 10px;
+      background: #eff6ff; color: #1d4ed8; text-decoration: none; font-weight: 700;
+      font-size: 14px; text-align: center; border: 1px solid #bfdbfe;
+    }
+    .meta { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 13px; color: #334155; text-align: left; }
+    .step-list { margin: 8px 0 0; padding-left: 20px; line-height: 1.65; font-size: 14px; color: #1e293b; }
+    .step-list li { margin-bottom: 6px; }
+    .qr-box { text-align: center; margin-top: 10px; }
+    #qrSelf { display: inline-block; padding: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card hero">
+      <span class="badge">📱 Ứng dụng Thi Chính Thức (Android)</span>
+      <h1>Tải & Cập nhật EduShield Exam</h1>
+      <p class="sub">
+        Hệ thống luôn tự động lấy đúng tệp <b>EduShield-Exam.apk</b> mới nhất.
+        Học sinh đang dùng bản cũ chỉ cần bấm tải và chọn <b>Cập nhật</b> (không cần gỡ bản cũ).
+      </p>
+
+      <a id="btnDownloadApk" class="btn-dl" href="https://github.com/quangdau1/EduShield-Exam-Lab/releases/latest/download/EduShield-Exam.apk">
+        ⬇️ Tải bản cập nhật EduShield-Exam.apk
+      </a>
+
+      <a class="btn-web" href="./index-v2.html">
+        🌐 Dùng iPhone / iPad / Máy tính? Vào trang thi Web tại đây →
+      </a>
+
+      <div id="releaseMeta" class="meta">
+        Đang kiểm tra thông tin phiên bản mới nhất...
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 6px;font-size:16px">Hướng dẫn học sinh tự cập nhật (4 bước)</h3>
+      <ol class="step-list">
+        <li>Bấm nút màu xanh <b>⬇️ Tải bản cập nhật EduShield-Exam.apk</b> phía trên.</li>
+        <li>Nếu trình duyệt Chrome hiện cảnh báo <i>"Tệp có thể gây hại"</i>, bấm <b>Vẫn tải xuống</b> (tệp lưu trong thư mục <b>Tệp đã tải xuống / Downloads</b>).</li>
+        <li>Bấm mở tệp <b>EduShield-Exam.apk</b> vừa tải xong → nếu máy hỏi quyền cài đặt từ Chrome, gạt bật <b>Cho phép từ nguồn này</b>.</li>
+        <li>Bấm <b>Cập nhật</b> (hoặc <b>Cài đặt</b>) → bấm <b>Mở</b>. Kiểm tra mục <b>Cài đặt → Ứng dụng → EduShield Exam</b> thấy đúng phiên bản mới là hoàn tất.</li>
+      </ol>
+    </div>
+
+    <div class="card qr-box">
+      <h3 style="margin:0 0 6px;font-size:15px">Mã QR trang tải App (giáo viên chiếu lên bảng cho cả lớp quét)</h3>
+      <div id="qrSelf"></div>
+      <div id="selfUrlTxt" style="font-size:12.5px;color:#475569;margin-top:8px;word-break:break-all"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const DIRECT_APK = "https://github.com/quangdau1/EduShield-Exam-Lab/releases/latest/download/EduShield-Exam.apk";
+      const API_URL = "https://api.github.com/repos/quangdau1/EduShield-Exam-Lab/releases/latest";
+      const pageUrl = window.location.href.startsWith("http")
+        ? window.location.href.split("#")[0]
+        : "https://quangdau1.github.io/EduShield-Exam-Lab/tai-app.html";
+
+      document.getElementById("selfUrlTxt").textContent = pageUrl;
+      if (window.QRCode) {
+        new window.QRCode(document.getElementById("qrSelf"), { text: pageUrl, width: 170, height: 170 });
+      }
+
+      const metaEl = document.getElementById("releaseMeta");
+      fetch(API_URL, { headers: { "Accept": "application/vnd.github+json" } })
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+        .then(rel => {
+          const asset = (rel.assets || []).find(a => /EduShield-Exam\.apk$/i.test(a.name)) || (rel.assets || [])[0];
+          if (asset && asset.browser_download_url) {
+            document.getElementById("btnDownloadApk").href = asset.browser_download_url;
+          }
+          const sizeTxt = asset ? (asset.size / 1024).toFixed(1) + " KB" : "~900 KB";
+          const updatedAt = asset && asset.updated_at
+            ? new Date(asset.updated_at).toLocaleString("vi-VN", { hour12: false })
+            : (rel.published_at ? new Date(rel.published_at).toLocaleString("vi-VN", { hour12: false }) : "Mới nhất");
+          metaEl.innerHTML =
+            "<b>Tệp cài đặt:</b> <code>EduShield-Exam.apk</code> (" + sizeTxt + ")<br/>" +
+            "<b>Gói ứng dụng:</b> <code>vn.edushield.lab.mobile</code><br/>" +
+            "<b>Cập nhật lần cuối:</b> " + updatedAt;
+        })
+        .catch(() => {
+          document.getElementById("btnDownloadApk").href = DIRECT_APK;
+          metaEl.innerHTML =
+            "<b>Tệp cài đặt:</b> <code>EduShield-Exam.apk</code> (bản mới nhất)<br/>" +
+            "<b>Gói ứng dụng:</b> <code>vn.edushield.lab.mobile</code><br/>" +
+            "<b>Trạng thái:</b> Sẵn sàng tải trực tiếp từ GitHub Releases.";
+        });
+    })();
+  </script>
+</body>
+</html>
