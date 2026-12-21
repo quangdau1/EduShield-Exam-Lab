@@ -658,6 +658,7 @@ class MainActivity : Activity() {
                 statusLabel.text = "🟡 [$studentSbd] Phòng chờ [$sessionId]"
             }
             "running" -> {
+                if (examRendered) syncHardwareCountdown(meta, meta.durationMin)
                 val needContent = !examRendered || (meta.examVersion.isNotBlank() && meta.examVersion != loadedExamVersion)
                 if (needContent) {
                     statusLabel.text = "⏳ Đang tải đề thi..."
@@ -690,7 +691,7 @@ class MainActivity : Activity() {
             currentExamTitle = docx.optString("title", "Đề kiểm tra")
             val profTag = if (currentMeta.isAssessment) "🔒 Đánh giá" else "📘 Luyện tập"
             statusLabel.text = "🟢 [$studentSbd] $profTag"
-            startHardwareCountdown(docx.optInt("duration_min", 45) * 60)
+            syncHardwareCountdown(currentMeta, docx.optInt("duration_min", 45))
 
             bridgeNonce = UUID.randomUUID().toString()
             if (bridgeAttached) webView.removeJavascriptInterface("AndroidBridge")
@@ -734,6 +735,22 @@ class MainActivity : Activity() {
         if (examEndElapsedMs > 0L) return
         examEndElapsedMs = SystemClock.elapsedRealtime() + totalSec * 1000L
         updateCountdownHud()
+    }
+
+    private fun syncHardwareCountdown(meta: SessionMeta, fallbackDurationMin: Int) {
+        val durMin = if (meta.durationMin > 0) meta.durationMin else fallbackDurationMin.coerceAtLeast(1)
+        val effEndAt = when {
+            meta.endAt > 0L -> meta.endAt
+            meta.startedAt > 0L -> meta.startedAt + durMin * 60_000L
+            else -> 0L
+        }
+        if (effEndAt > 0L) {
+            val remMs = (effEndAt - api.serverNowMs()).coerceAtLeast(0L)
+            examEndElapsedMs = SystemClock.elapsedRealtime() + remMs
+            updateCountdownHud()
+        } else if (examEndElapsedMs <= 0L) {
+            startHardwareCountdown(durMin * 60)
+        }
     }
 
     private fun updateCountdownHud() {
@@ -897,7 +914,12 @@ class MainActivity : Activity() {
 
         val tsBucket = System.currentTimeMillis() / 1000L
         val sig = CryptoUtils.computeAppIntegrityHmac(this, sessionId, studentKey, deviceId, tsBucket).take(12)
-        val receipt = "ESLAB|$sessionId|$studentSbd|$scoreSummary|V$violations|R${payload.optInt("risk_score")}|$tsBucket|$sig"
+        val receipt = if (currentMeta.zeroAnswerLeak && rawAnswersJson.isNotBlank() && rawAnswersJson.length <= 1600) {
+            val b64Ans = android.util.Base64.encodeToString(rawAnswersJson.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+            "ESLAB2|$sessionId|$studentSbd|V$violations|R${payload.optInt("risk_score")}|$tsBucket|$b64Ans|$sig"
+        } else {
+            "ESLAB|$sessionId|$studentSbd|$scoreSummary|V$violations|R${payload.optInt("risk_score")}|$tsBucket|$sig"
+        }
         val qrBmp = ExamWebRenderer.generateQrBitmap(receipt, 520)
 
         lockOverlay.visibility = View.GONE
@@ -913,12 +935,54 @@ class MainActivity : Activity() {
                 if (ok) {
                     prefs.edit().remove(draftPrefKey()).remove("pending_submit_${sessionId}_${studentSbd}").apply()
                     submittedSyncText.text = "🟢 Đã đồng bộ bài làm lên Trạm Chỉ Huy thành công!"
+                    if (currentMeta.zeroAnswerLeak || currentMeta.twoTierScore) {
+                        submittedSyncText.text = "🟢 Đã nộp bài! Đang chờ Trạm Hội đồng chấm Điểm tạm thời..."
+                        startTwoTierResultPolling(0)
+                    }
                 } else {
                     submittedSyncText.text = "🟠 Mất Wi-Fi! Bài đã khóa an toàn trên máy — hãy đưa mã QR cho Giáo viên quét hoặc chờ có sóng."
                     scheduleOfflineRetry()
                 }
             }
         }
+    }
+
+    private fun startTwoTierResultPolling(attempt: Int) {
+        if (isFinishing || isDestroyed || attempt > 120) return
+        val delayMs = if (attempt == 0) 1500L else 5000L
+        ui.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            api.fetchTwoTierResult(sessionId, studentKey) { prov, off ->
+                ui.post {
+                    if (isFinishing || isDestroyed) return@post
+                    if (off != null && !off.isNull("official_score")) {
+                        val sc = off.optDouble("official_score", 0.0)
+                        val trk = off.optString("track_text", "")
+                        val pen = off.optInt("penalty_pct", 0)
+                        val sb = StringBuilder()
+                        sb.append("Thí sinh: [$studentSbd] $studentName\n")
+                        sb.append("✅ ĐIỂM CHÍNH THỨC: ").append("%.2f".format(sc)).append(" đ")
+                        if (trk.isNotBlank()) sb.append("\nPhân môn: ").append(trk)
+                        if (pen > 0) sb.append("\n⚠️ Xử lý quy chế: -").append(pen).append("%")
+                        submittedInfoText.text = sb.toString()
+                        submittedSyncText.text = "🟢 Hội đồng thi đã chốt & công bố Điểm Chính Thức!"
+                        return@post
+                    }
+                    if (prov != null && !prov.isNull("score_10")) {
+                        val sc = prov.optDouble("score_10", 0.0)
+                        val trk = prov.optString("track_text", "")
+                        val sb = StringBuilder()
+                        sb.append("Thí sinh: [$studentSbd] $studentName\n")
+                        sb.append("⏳ ĐIỂM TẠM THỜI: ").append("%.2f".format(sc)).append(" đ")
+                        if (trk.isNotBlank()) sb.append("\nPhân môn: ").append(trk)
+                        sb.append("\n(Chờ Hội đồng thi chốt Điểm chính thức)")
+                        submittedInfoText.text = sb.toString()
+                        submittedSyncText.text = "🟡 Đã nhận Điểm tạm thời — tự cập nhật khi Hội đồng công bố Điểm chính thức."
+                    }
+                    startTwoTierResultPolling(attempt + 1)
+                }
+            }
+        }, delayMs)
     }
 
     private fun scheduleOfflineRetry() {

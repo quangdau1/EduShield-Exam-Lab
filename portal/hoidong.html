@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hội đồng Thi Đa môn & Chốt điểm Chính thức — EduShield Portal</title>
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    .room-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; background: #fff; }
+    .room-card.running { border-left: 5px solid #16a34a; }
+    .room-card.waiting { border-left: 5px solid #d97706; }
+    .room-card.finished { border-left: 5px solid #64748b; }
+    .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; }
+    .kpi .v { font-size: 22px; font-weight: 800; color: #0f172a; }
+    .kpi .l { font-size: 12px; color: #475569; }
+    .pill-warn { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; border-radius: 6px; padding: 3px 7px; font-size: 12px; font-weight: 600; display: inline-block; }
+    .pill-ok { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; border-radius: 6px; padding: 3px 7px; font-size: 12px; font-weight: 600; display: inline-block; }
+    .timer-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px; font-weight: 800; font-size: 14px; background: #dbeafe; color: #1e3a8a; font-variant-numeric: tabular-nums; }
+    .timer-pill.warn { background: #fef3c7; color: #92400e; }
+    .timer-pill.danger { background: #fee2e2; color: #b91c1c; }
+    .srv-clock { background: rgba(255,255,255,0.14); padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>🏛️</span>
+      <div>
+        Hội đồng Thi Đa môn • Phân phòng & Chốt điểm Chính thức
+        <small>Import Excel/CSV • Đồng bộ Giờ máy chủ Firebase • Zero-Answer-Leak • 2 tầng điểm</small>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span id="srvClockBadge" class="srv-clock">🕒 Đang đồng bộ giờ máy chủ...</span>
+      <a href="./index.html" class="btn btn-outline btn-sm">← Về Cổng chính</a>
+      <span id="boardInfo" style="font-size:13px;opacity:.9"></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="msgBox" class="alert hidden"></div>
+
+    <div id="mainContent" class="hidden">
+      <div class="card" style="padding:14px 18px">
+        <div class="form-grid" style="align-items:end">
+          <div>
+            <label for="selCycle">Kỳ thi đang làm việc</label>
+            <select id="selCycle"></select>
+          </div>
+          <div>
+            <label for="inpNewCycleId">Hoặc tạo mã Kỳ thi mới (VD: CK1_2026_K8)</label>
+            <input id="inpNewCycleId" type="text" placeholder="CK1_2026_K8" />
+          </div>
+          <div>
+            <label for="inpNewCycleName">Tên Kỳ thi</label>
+            <input id="inpNewCycleName" type="text" placeholder="Kiểm tra Cuối kì I — Khối 8" />
+          </div>
+          <div>
+            <label for="selNewCycleGrade">Khối</label>
+            <select id="selNewCycleGrade">
+              <option value="6">Khối 6</option>
+              <option value="7">Khối 7</option>
+              <option value="8" selected>Khối 8</option>
+              <option value="9">Khối 9</option>
+            </select>
+          </div>
+          <div>
+            <button id="btnCreateCycle" class="btn btn-primary">+ Tạo Kỳ thi</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="tabRooms">1. Danh sách HS & Phân phòng cố định</button>
+        <button class="tab-btn" data-tab="tabSlots">2. Lịch Ca thi Đa môn & Phân công Giám thị</button>
+        <button class="tab-btn" data-tab="tabControl">3. Điều phối Đa phòng & Phát đề đồng bộ giờ</button>
+        <button class="tab-btn" data-tab="tabOfficial">4. Chốt & Công bố Điểm Chính Thức</button>
+      </div>
+
+      <!-- ==================== TAB 1: IMPORT EXCEL & PHAN PHONG ==================== -->
+      <section id="tabRooms" class="card">
+        <h3 style="margin-top:0">Bước 1: Nạp danh sách Thí sinh (Excel/CSV hoặc dán) & Phân phòng cố định</h3>
+
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;background:#f8fafc;margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
+            <b>📂 Nhập danh sách thí sinh từ tệp Excel (.xlsx, .xls) hoặc CSV</b>
+            <button type="button" id="btnDlStuTpl" class="btn btn-outline btn-sm">📄 Tải tệp mẫu Excel HS</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input id="stuFileInp" type="file" accept=".xlsx,.xls,.csv,.txt" style="max-width:310px;background:#fff" />
+            <button type="button" id="btnLoadStuReplace" class="btn btn-primary btn-sm">📥 Nạp từ tệp (Thay thế DS)</button>
+            <button type="button" id="btnLoadStuAppend" class="btn btn-outline btn-sm">➕ Nạp gộp thêm vào DS</button>
+          </div>
+          <div id="stuFileStatus" style="font-size:13px;font-weight:600;margin-top:8px"></div>
+          <div style="font-size:12.5px;color:var(--muted);margin-top:6px">
+            Tự động nhận diện cột <code>SBD / Mã HS</code>, <code>Họ và tên</code>, <code>Ngày sinh</code> (không bị nhầm sang cột Lớp), <code>Lớp</code> (tự trích từ mã <code>NH8B1001 → 8B</code> nếu thiếu) và <code>Ghi chú</code>.
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px">
+          <label for="txtMasterRoster">Danh sách thí sinh (tự điền khi nhập tệp hoặc dán trực tiếp từ Excel)</label>
+          <textarea id="txtMasterRoster" rows="6" placeholder="SBD | Họ và tên | Ngày sinh | Lớp | Ghi chú&#10;NH8B1001Bạch Trần Bảo An08/12/20138B"></textarea>
+        </div>
+
+        <div class="form-grid" style="align-items:end;margin-bottom:14px">
+          <div>
+            <label for="selSplitMode">Quy tắc phân phòng</label>
+            <select id="selSplitMode">
+              <option value="max_per_room" selected>Theo sĩ số tối đa / phòng (Khuyên dùng Wi-Fi)</option>
+              <option value="fixed_rooms">Theo số phòng cố định</option>
+              <option value="by_class">Theo từng lớp gốc (mỗi lớp 1 phòng)</option>
+            </select>
+          </div>
+          <div>
+            <label for="inpSplitParam">Giá trị (sĩ số/phòng hoặc số phòng)</label>
+            <input id="inpSplitParam" type="number" min="1" max="100" value="25" />
+          </div>
+          <div>
+            <label for="selSbdMode">Đánh Số báo danh kỳ thi</label>
+            <select id="selSbdMode">
+              <option value="keep" selected>Giữ nguyên SBD/Mã HS nhập vào</option>
+              <option value="auto_seq">Đánh lại liên tục 001 → N</option>
+            </select>
+          </div>
+          <div>
+            <label class="chk-item" style="margin-bottom:8px">
+              <input type="checkbox" id="chkMixClass" />
+              <span>Trộn chéo lớp (chống ngồi gần bạn thân)</span>
+            </label>
+            <button id="btnSplitRooms" class="btn btn-primary">⚡ Chia phòng & Lưu Kỳ thi</button>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <h4 style="margin:0" id="roomSummaryTitle">Sơ đồ phân phòng hiện tại</h4>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btnSyncRosterToSlots" class="btn btn-ok btn-sm">🔄 Đồng bộ DS học sinh xuống các Ca thi</button>
+            <button id="btnPrintRooms" class="btn btn-outline btn-sm">🖨️ In Danh sách niêm yết cửa phòng (A4)</button>
+          </div>
+        </div>
+        <div id="roomsPreviewGrid" class="grid"></div>
+      </section>
+
+      <!-- ==================== TAB 2: LICH CA DA MON & DONG BO THOI GIAN ==================== -->
+      <section id="tabSlots" class="card hidden">
+        <h3 style="margin-top:0">Bước 2: Tạo Ca thi theo môn, Đồng bộ Khung giờ & Phân công Giám thị</h3>
+        <div class="form-grid" style="margin-bottom:12px">
+          <div>
+            <label for="slCode">Mã ca môn (viết liền, hoa)</label>
+            <input id="slCode" type="text" placeholder="VD: TOAN8 hoặc KHTN8" />
+          </div>
+          <div>
+            <label for="slExam">Chọn Đề đã Niêm phong từ Két sắt</label>
+            <select id="slExam"></select>
+          </div>
+          <div>
+            <label for="slProfile">Hồ sơ chế độ thi</label>
+            <select id="slProfile">
+              <option value="assessment" selected>🔒 Thi đánh giá (Chặt • Zero-Answer-Leak • 2 tầng điểm)</option>
+              <option value="practice">📘 Luyện tập / Ôn bài (Nới lỏng)</option>
+            </select>
+          </div>
+          <div>
+            <label for="slPin">Mã PIN mở khóa phòng (chỉ lưu mã băm SHA-256)</label>
+            <input id="slPin" type="text" value="5678" />
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc">
+          <div>
+            <label for="slDate">📅 Ngày thi</label>
+            <input id="slDate" type="date" />
+          </div>
+          <div>
+            <label for="slStartTime">⏰ Giờ bắt đầu dự kiến</label>
+            <input id="slStartTime" type="time" value="07:30" />
+          </div>
+          <div>
+            <label for="slDuration">⏳ Thời lượng làm bài (phút — tự khớp từ đề)</label>
+            <input id="slDuration" type="number" min="5" max="180" value="45" />
+          </div>
+          <div>
+            <label>🕒 Khung giờ đồng bộ dự kiến</label>
+            <div id="slWindowPreview" style="padding:9px 11px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;font-weight:700;color:#1e3a8a;font-size:13.5px">—</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px">
+          <h4 style="margin:0 0 8px">Phân công Giám thị theo từng phòng (tự cảnh báo nếu GV trùng môn thi)</h4>
+          <div style="overflow-x:auto">
+            <table>
+              <thead>
+                <tr><th>Phòng</th><th>Sĩ số</th><th>Giám thị 1 (Trưởng phòng)</th><th>Giám thị 2 (Hỗ trợ)</th><th>Cảnh báo trùng môn</th></tr>
+              </thead>
+              <tbody id="tblProctorAssign"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">
+          <button id="btnSaveSlot" class="btn btn-primary">💾 Lưu Ca thi & Khởi tạo Phòng chờ (Chưa bơm đề)</button>
+        </div>
+
+        <h4 style="margin:0 0 8px">Danh sách các Ca thi Đa môn trong Kỳ thi</h4>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Mã ca</th><th>Đề thi trong Két sắt</th><th>Chế độ</th><th>Số phòng</th><th>Lịch & Thời lượng đồng bộ</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody id="tblSlotsList"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: DIEU PHOI DA PHONG & DONG BO GIO ==================== -->
+      <section id="tabControl" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <div>
+            <h3 style="margin:0">Bước 3: Điều phối Đa phòng • Phát đề & Đồng bộ Đồng hồ đếm ngược</h3>
+            <div style="font-size:13px;color:var(--muted)">
+              Mốc <code>started_at</code> & <code>end_at</code> ghi theo giờ máy chủ Firebase — mọi máy Giám thị & Học sinh đếm ngược lệch dưới 1 giây.
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="ctrlSlotSelect" style="width:auto;min-width:220px"></select>
+            <button id="btnPublishAllRooms" class="btn btn-ok">🚀 Phát đề đồng loạt</button>
+            <button id="btnExtendAllRooms" class="btn btn-outline">⏱️ Bù giờ tất cả (+5p)</button>
+            <button id="btnFinishAllRooms" class="btn btn-danger">🏁 Kết thúc & Xóa đề</button>
+          </div>
+        </div>
+
+        <div class="alert alert-ok" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div style="display:flex;gap:16px;flex-wrap:wrap">
+            <label class="chk-item">
+              <input type="checkbox" id="chkAutoProvisional" checked />
+              <span>⚡ Tự động chấm <b>Điểm tạm thời</b> khi HS nộp bài</span>
+            </label>
+            <label class="chk-item">
+              <input type="checkbox" id="chkAutoEndOnExpire" />
+              <span>⏰ Tự động kết thúc & xóa đề phòng nào hết giờ (00:00)</span>
+            </label>
+          </div>
+          <span id="ctrlSyncHint" style="font-size:12.5px;font-weight:600"></span>
+        </div>
+
+        <div id="ctrlKpiRow" class="kpi-row"></div>
+        <div id="ctrlRoomsGrid" class="grid"></div>
+      </section>
+
+      <!-- ==================== TAB 4: CHOT & CONG BO DIEM CHINH THUC ==================== -->
+      <section id="tabOfficial" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <h3 style="margin:0">Bước 4: Chấm lại từ Két sắt & Chốt Điểm Chính Thức Toàn Khối</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <select id="offSlotSelect" style="width:auto;min-width:220px"></select>
+            <button id="btnRegradeAll" class="btn btn-outline">🔄 Chấm lại từ Két sắt</button>
+            <button id="btnPublishOfficial" class="btn btn-ok">✅ Chốt & Công bố Điểm Chính Thức</button>
+            <button id="btnExportCsv" class="btn btn-primary">📥 Xuất Excel (.csv)</button>
+            <button id="btnExportHtml" class="btn btn-outline">📄 Xuất Biên bản (.html)</button>
+          </div>
+        </div>
+        <div id="offSummaryBox" class="alert alert-info">Chọn 1 ca thi để tổng hợp bảng điểm toàn bộ các phòng.</div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Phòng</th>
+                <th>SBD</th>
+                <th>Họ và tên</th>
+                <th>Ngày sinh</th>
+                <th>Lớp</th>
+                <th>Nguồn nộp</th>
+                <th>Điểm tạm</th>
+                <th>Điểm phân môn</th>
+                <th>Rủi ro / VP</th>
+                <th>Xử lý quy chế</th>
+                <th>Điểm chính thức</th>
+              </tr>
+            </thead>
+            <tbody id="tblOfficial"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { auth, db, ref, get, set, update, remove, onValue, onAuthStateChanged } from "./shared/firebase-core.js";
+    import { escapeHtml, hasAnyRole, loadUserProfile, writeAuditLog } from "./shared/rbac.js";
+    import { sha256Hex, gradeSubmission, formatTrackBreakdown } from "./shared/grader.js";
+    import { initServerTimeSync, serverNow, getServerOffset, isTimeSynced, formatCountdown, formatTimeVN } from "./shared/time-sync.js";
+    import { readSpreadsheetFile, parsePastedMatrix, parseStudentRows, downloadStudentTemplate, normalizeSbd } from "./shared/excel-io.js";
+
+    const $ = id => document.getElementById(id);
+    let currentUser = null;
+    let currentProfile = null;
+    let cyclesMap = {};
+    let activeCycleId = "";
+    let vaultCatalog = {};
+    let staffMap = {};
+    let liveUnsubs = [];
+    let liveRoomData = {};
+    let activeSlotPaper = null;
+    let activeSlotKeys = null;
+    let officialRowsCache = [];
+    const autoEndedSet = new Set();
+
+    function showMsg(text, kind = "info") {
+      const box = $("msgBox");
+      box.className = "alert alert-" + kind;
+      box.textContent = text;
+      box.classList.remove("hidden");
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    initServerTimeSync();
+    setInterval(() => {
+      const now = serverNow();
+      const offSec = (getServerOffset() / 1000).toFixed(1);
+      $("srvClockBadge").textContent = `🕒 Giờ máy chủ: ${formatTimeVN(now)}${isTimeSynced() ? ` (lệch ${offSec >= 0 ? "+" : ""}${offSec}s)` : ""}`;
+      if ($("ctrlSyncHint")) {
+        $("ctrlSyncHint").textContent = isTimeSynced() ? "✅ Đã khóa nhịp giờ máy chủ Firebase" : "Đang đồng bộ giờ máy chủ...";
+      }
+      updateLiveRoomTimers();
+    }, 1000);
+
+    document.querySelectorAll(".tabs .tab-btn[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tabs .tab-btn[data-tab]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const t = btn.dataset.tab;
+        ["tabRooms", "tabSlots", "tabControl", "tabOfficial"].forEach(id => $(id).classList.toggle("hidden", id !== t));
+        if (t === "tabSlots") renderSlotTab();
+        if (t === "tabControl") attachControlListeners();
+        if (t === "tabOfficial") loadOfficialGrading();
+      });
+    });
+
+    function getActiveCycle() {
+      return activeCycleId ? (cyclesMap[activeCycleId] || null) : null;
+    }
+
+    function sessionIdOf(cycleId, slotCode, roomCode) {
+      return `${cycleId}_${slotCode}_${roomCode}`.replace(/[^A-Za-z0-9_-]/g, "");
+    }
+
+    async function loadInitialData() {
+      const [cySnap, vSnap, uSnap] = await Promise.all([
+        get(ref(db, "mobile_cycles")),
+        get(ref(db, "mobile_vault/catalog")),
+        get(ref(db, "mobile_users"))
+      ]);
+      cyclesMap = cySnap.exists() ? cySnap.val() : {};
+      vaultCatalog = vSnap.exists() ? vSnap.val() : {};
+      staffMap = uSnap.exists() ? uSnap.val() : {};
+
+      const ids = Object.keys(cyclesMap).sort().reverse();
+      $("selCycle").innerHTML = ids.map(id => `<option value="${escapeHtml(id)}">${escapeHtml(id)} — ${escapeHtml(cyclesMap[id].name || "")} (K${escapeHtml(cyclesMap[id].grade || "")})</option>`).join("")
+        || '<option value="">(Chưa có kỳ thi nào — hãy tạo mới bên cạnh)</option>';
+      if (!activeCycleId || !cyclesMap[activeCycleId]) activeCycleId = ids[0] || "";
+      if (activeCycleId) $("selCycle").value = activeCycleId;
+
+      if (!$("slDate").value) {
+        const d = new Date();
+        $("slDate").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+
+      renderRoomsTab();
+      renderSlotTab();
+      populateSlotDropdowns();
+    }
+
+    $("selCycle").addEventListener("change", () => {
+      activeCycleId = $("selCycle").value;
+      $("txtMasterRoster").value = "";
+      renderRoomsTab();
+      renderSlotTab();
+      populateSlotDropdowns();
+      attachControlListeners();
+    });
+
+    $("btnCreateCycle").addEventListener("click", async () => {
+      const cid = $("inpNewCycleId").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+      const name = $("inpNewCycleName").value.trim();
+      const grade = $("selNewCycleGrade").value;
+      if (!cid || !name) return showMsg("Nhập đủ Mã kỳ thi và Tên kỳ thi.", "warn");
+      await set(ref(db, `mobile_cycles/${cid}`), {
+        cycleId: cid, name, grade,
+        created_by: currentUser.email || currentUser.uid,
+        created_at: Date.now(),
+        master_roster: {}, rooms: {}, slots: {}
+      });
+      await writeAuditLog(currentUser, "CREATE_EXAM_CYCLE", `${cid} (${name} - Khối ${grade})`);
+      activeCycleId = cid;
+      $("inpNewCycleId").value = ""; $("inpNewCycleName").value = ""; $("txtMasterRoster").value = "";
+      showMsg(`Đã tạo kỳ thi [${cid}] thành công!`, "ok");
+      await loadInitialData();
+    });
+
+    // ==================== TAB 1: IMPORT EXCEL HS & PHAN PHONG ====================
+    $("btnDlStuTpl").addEventListener("click", () => downloadStudentTemplate());
+    async function importStudentsFromSelectedFile(appendMode = false) {
+      const inp = $("stuFileInp");
+      const file = inp.files && inp.files[0];
+      if (!file) {
+        $("stuFileStatus").style.color = "#b45309";
+        $("stuFileStatus").textContent = "⚠️ Hãy bấm 'Choose File' để chọn tệp Excel (.xlsx, .xls) hoặc .csv trước.";
+        return;
+      }
+      try {
+        $("stuFileStatus").style.color = "#1d4ed8";
+        $("stuFileStatus").textContent = `⏳ Đang đọc tệp "${file.name}"...`;
+        const { rows, engine } = await readSpreadsheetFile(file);
+        const incoming = parseStudentRows(rows);
+        if (!incoming.length) {
+          $("stuFileStatus").style.color = "#b91c1c";
+          $("stuFileStatus").textContent = "❌ Không tìm thấy dòng thí sinh hợp lệ nào trong tệp.";
+          return;
+        }
+        let finalList = incoming;
+        if (appendMode && $("txtMasterRoster").value.trim()) {
+          const cur = parseStudentRows(parsePastedMatrix($("txtMasterRoster").value));
+          const map = new Map();
+          cur.forEach(s => map.set(s.sbd, s));
+          incoming.forEach(s => map.set(s.sbd, s));
+          finalList = Array.from(map.values());
+        }
+        $("txtMasterRoster").value = "SBD\tHọ và tên\tNgày sinh\tLớp\tGhi chú\n" +
+          finalList.map(st => `${st.sbd}\t${st.name}\t${st.dob || ""}\t${st.class_name || ""}\t${st.note || ""}`).join("\n");
+        $("stuFileStatus").style.color = "#15803d";
+        $("stuFileStatus").textContent = `✅ Đã nạp ${finalList.length} thí sinh (${engine.toUpperCase()}) vào khung bên dưới! Bấm nút xanh "⚡ Chia phòng & Lưu Kỳ thi" để lưu chính thức.`;
+      } catch (err) {
+        $("stuFileStatus").style.color = "#b91c1c";
+        $("stuFileStatus").textContent = "❌ Lỗi đọc tệp: " + (err.message || err);
+        showMsg("Lỗi đọc tệp danh sách thí sinh: " + (err.message || err), "err");
+      }
+    }
+    $("stuFileInp").addEventListener("change", () => importStudentsFromSelectedFile(false));
+    $("btnLoadStuReplace").addEventListener("click", () => importStudentsFromSelectedFile(false));
+    $("btnLoadStuAppend").addEventListener("click", () => importStudentsFromSelectedFile(true));
+
+    $("btnSyncRosterToSlots").addEventListener("click", async () => {
+      const cy = getActiveCycle();
+      if (!cy || !cy.rooms || !cy.slots || !Object.keys(cy.slots).length) {
+        return showMsg("Chưa có Ca thi nào để đồng bộ danh sách học sinh.", "warn");
+      }
+      let updatedRooms = 0;
+      for (const [, sl] of Object.entries(cy.slots)) {
+        for (const [rk, sid] of Object.entries(sl.room_sessions || {})) {
+          const rm = cy.rooms[rk];
+          if (!rm) continue;
+          const rosterMap = {};
+          Object.values(rm.students || {}).forEach(st => { rosterMap[normalizeSbd(st.sbd)] = st.name; });
+          await set(ref(db, `mobile_sessions/${sid}/roster`), rosterMap);
+          updatedRooms++;
+        }
+      }
+      await writeAuditLog(currentUser, "SYNC_ROSTER_TO_SLOTS", `${activeCycleId}: cập nhật ${updatedRooms} phòng thi`);
+      showMsg(`Đã đồng bộ danh sách thí sinh mới nhất xuống ${updatedRooms} phòng thi thành công!`, "ok");
+    });
+
+    function renderRoomsTab() {
+      const cy = getActiveCycle();
+      if (!cy) {
+        $("roomsPreviewGrid").innerHTML = '<div class="alert alert-warn">Chưa chọn hoặc tạo Kỳ thi nào.</div>';
+        return;
+      }
+      const rosterArr = Object.values(cy.master_roster || {});
+      if (rosterArr.length && !$("txtMasterRoster").value.trim()) {
+        $("txtMasterRoster").value = "SBD\tHọ và tên\tNgày sinh\tLớp\tGhi chú\n" +
+          rosterArr
+            .sort((a, b) => String(a.sbd).localeCompare(String(b.sbd), undefined, { numeric: true }))
+            .map(r => `${r.sbd}\t${r.name}\t${r.dob || ""}\t${r.class_name || ""}\t${r.note || ""}`)
+            .join("\n");
+      }
+
+      const rooms = cy.rooms || {};
+      const rKeys = Object.keys(rooms).sort();
+      $("roomSummaryTitle").textContent = `Sơ đồ phân phòng (${rKeys.length} phòng • Tổng ${rosterArr.length} thí sinh)`;
+      if (!rKeys.length) {
+        $("roomsPreviewGrid").innerHTML = '<div class="alert alert-info">Chưa chia phòng. Hãy chọn tệp Excel/CSV hoặc dán danh sách phía trên rồi bấm <b>⚡ Chia phòng & Lưu Kỳ thi</b>.</div>';
+        return;
+      }
+
+      $("roomsPreviewGrid").innerHTML = rKeys.map(rk => {
+        const rm = rooms[rk];
+        const list = Object.values(rm.students || {}).sort((a, b) => String(a.sbd).localeCompare(String(b.sbd), undefined, { numeric: true }));
+        const classesSet = [...new Set(list.map(x => x.class_name).filter(Boolean))].join(", ");
+        const otherRooms = rKeys.filter(x => x !== rk);
+        const rows = list.map(st => `
+          <tr>
+            <td><b>${escapeHtml(st.sbd)}</b></td>
+            <td>${escapeHtml(st.name)}</td>
+            <td style="white-space:nowrap;font-size:12.5px">${escapeHtml(st.dob || "—")}</td>
+            <td><b>${escapeHtml(st.class_name || "—")}</b></td>
+            <td>
+              ${otherRooms.length ? `<select data-move-sbd="${escapeHtml(st.sbd)}" data-from-room="${escapeHtml(rk)}" style="padding:3px 5px;font-size:12px">
+                <option value="">Đổi...</option>
+                ${otherRooms.map(o => `<option value="${escapeHtml(o)}">→ ${escapeHtml(o)}</option>`).join("")}
+              </select>` : ""}
+            </td>
+          </tr>
+        `).join("");
+        return `
+          <div class="room-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px">
+              <b>Phòng ${escapeHtml(rk)}</b>
+              <div style="display:flex;gap:6px;align-items:center"><span class="badge">${list.length} HS ${classesSet ? "• Lớp " + escapeHtml(classesSet) : ""}</span><button type="button" class="btn btn-outline btn-sm" data-add-stu-room="${escapeHtml(rk)}" style="padding:3px 7px;font-size:11.5px">+ Thêm HS</button></div>
+            </div>
+            <div style="max-height:250px;overflow-y:auto">
+              <table>
+                <thead><tr><th>SBD</th><th>Họ tên</th><th>Ngày sinh</th><th>Lớp</th><th></th></tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      $("roomsPreviewGrid").querySelectorAll("[data-move-sbd]").forEach(sel => {
+        sel.addEventListener("change", async () => {
+          const toRoom = sel.value;
+          if (!toRoom) return;
+          const sbd = sel.dataset.moveSbd;
+          const fromRoom = sel.dataset.fromRoom;
+          const key = "sbd_" + normalizeSbd(sbd);
+          const studentObj = cy.rooms[fromRoom].students[key];
+          if (!studentObj) return;
+          await remove(ref(db, `mobile_cycles/${activeCycleId}/rooms/${fromRoom}/students/${key}`));
+          await set(ref(db, `mobile_cycles/${activeCycleId}/rooms/${toRoom}/students/${key}`), studentObj);
+          showMsg(`Đã chuyển SBD ${sbd} (${studentObj.name}) từ ${fromRoom} sang ${toRoom}.`, "ok");
+          await loadInitialData();
+        });
+      });
+
+      $("roomsPreviewGrid").querySelectorAll("[data-add-stu-room]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const rk = btn.dataset.addStuRoom;
+          const line = prompt(`Thêm nhanh 1 thí sinh vào phòng ${rk}\nNhập theo mẫu: SBD, Họ và tên, Ngày sinh, Lớp`, "NH8B1099, Nguyễn Văn A, 01/01/2013, 8B");
+          if (!line) return;
+          const arr = parseStudentRows(parsePastedMatrix(line));
+          if (!arr.length) return showMsg("Không đọc được thông tin thí sinh vừa nhập.", "warn");
+          const st = arr[0];
+          const key = "sbd_" + st.sbd;
+          await set(ref(db, `mobile_cycles/${activeCycleId}/master_roster/${key}`), st);
+          await set(ref(db, `mobile_cycles/${activeCycleId}/rooms/${rk}/students/${key}`), st);
+          showMsg(`Đã thêm [${st.sbd}] ${st.name} vào phòng ${rk}. Bấm "🔄 Đồng bộ DS học sinh xuống các Ca thi" nếu đã tạo ca!`, "ok");
+          $("txtMasterRoster").value = "";
+          await loadInitialData();
+        });
+      });
+    }
+
+    $("btnSplitRooms").addEventListener("click", async () => {
+      const cy = getActiveCycle();
+      if (!cy) return showMsg("Hãy tạo hoặc chọn Kỳ thi trước.", "warn");
+      const raw = $("txtMasterRoster").value.trim();
+      if (!raw) return showMsg("Hãy nhập tệp Excel/CSV hoặc dán danh sách học sinh.", "warn");
+
+      const parsed = parseStudentRows(parsePastedMatrix(raw));
+      if (!parsed.length) return showMsg("Không đọc được dòng học sinh hợp lệ nào.", "warn");
+
+      if ($("selSbdMode").value === "auto_seq") {
+        const pad = parsed.length >= 100 ? 3 : 2;
+        parsed.forEach((st, i) => { st.sbd = String(i + 1).padStart(pad, "0"); });
+      }
+
+      let workList = parsed.slice();
+      if ($("chkMixClass").checked) {
+        for (let i = workList.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [workList[i], workList[j]] = [workList[j], workList[i]];
+        }
+      }
+
+      const mode = $("selSplitMode").value;
+      const param = Math.max(1, parseInt($("inpSplitParam").value || "25", 10));
+      const roomsObj = {};
+
+      if (mode === "by_class") {
+        const byCls = {};
+        workList.forEach(st => {
+          const c = st.class_name || "CHUNG";
+          if (!byCls[c]) byCls[c] = [];
+          byCls[c].push(st);
+        });
+        Object.keys(byCls).sort().forEach((c, idx) => {
+          const rk = "P" + String(idx + 1).padStart(2, "0") + "_" + c.replace(/[^A-Z0-9]/g, "");
+          roomsObj[rk] = { roomCode: rk, label: `Phòng ${idx + 1} (${c})`, students: {} };
+          byCls[c].forEach(st => { roomsObj[rk].students["sbd_" + st.sbd] = st; });
+        });
+      } else {
+        const numRooms = mode === "fixed_rooms" ? Math.min(param, workList.length) : Math.ceil(workList.length / param);
+        const perRoom = Math.ceil(workList.length / numRooms);
+        for (let r = 0; r < numRooms; r++) {
+          const rk = "P" + String(r + 1).padStart(2, "0");
+          roomsObj[rk] = { roomCode: rk, label: `Phòng ${rk}`, students: {} };
+          workList.slice(r * perRoom, (r + 1) * perRoom).forEach(st => {
+            roomsObj[rk].students["sbd_" + st.sbd] = st;
+          });
+        }
+      }
+
+      const masterObj = {};
+      parsed.forEach(st => { masterObj["sbd_" + st.sbd] = st; });
+
+      await update(ref(db, `mobile_cycles/${activeCycleId}`), {
+        master_roster: masterObj,
+        rooms: roomsObj,
+        updated_at: Date.now()
+      });
+      await writeAuditLog(currentUser, "SPLIT_EXAM_ROOMS", `${activeCycleId}: ${parsed.length} HS -> ${Object.keys(roomsObj).length} phòng (${mode})`);
+      showMsg(`Đã phân ${parsed.length} thí sinh thành ${Object.keys(roomsObj).length} phòng cố định (đã tách riêng Ngày sinh & Lớp)!`, "ok");
+      $("txtMasterRoster").value = "";
+      await loadInitialData();
+    });
+
+    $("btnPrintRooms").addEventListener("click", () => {
+      const cy = getActiveCycle();
+      if (!cy || !cy.rooms) return showMsg("Chưa có phòng thi để in.", "warn");
+      const w = window.open("", "_blank");
+      const pages = Object.keys(cy.rooms).sort().map(rk => {
+        const list = Object.values(cy.rooms[rk].students || {}).sort((a, b) => String(a.sbd).localeCompare(String(b.sbd), undefined, { numeric: true }));
+        return `
+          <div style="page-break-after:always;padding:12px">
+            <h2 style="text-align:center;margin:0">DANH SÁCH NIÊM YẾT PHÒNG THI ${escapeHtml(rk)}</h2>
+            <p style="text-align:center;margin:4px 0 12px">${escapeHtml(cy.name)} (Mã kỳ thi: ${escapeHtml(cy.cycleId)}) • Sĩ số: ${list.length} thí sinh</p>
+            <table style="width:100%;border-collapse:collapse;font-size:13.5px">
+              <thead><tr><th style="border:1px solid #000;padding:6px">STT</th><th style="border:1px solid #000;padding:6px">SBD</th><th style="border:1px solid #000;padding:6px">Họ và tên</th><th style="border:1px solid #000;padding:6px">Ngày sinh</th><th style="border:1px solid #000;padding:6px">Lớp</th><th style="border:1px solid #000;padding:6px">Ghi chú</th></tr></thead>
+              <tbody>${list.map((st, i) => `<tr><td style="border:1px solid #000;padding:5px;text-align:center">${i + 1}</td><td style="border:1px solid #000;padding:5px;text-align:center"><b>${escapeHtml(st.sbd)}</b></td><td style="border:1px solid #000;padding:5px">${escapeHtml(st.name)}</td><td style="border:1px solid #000;padding:5px;text-align:center">${escapeHtml(st.dob || "")}</td><td style="border:1px solid #000;padding:5px;text-align:center">${escapeHtml(st.class_name || "")}</td><td style="border:1px solid #000;padding:5px">${escapeHtml(st.note || "")}</td></tr>`).join("")}</tbody>
+            </table>
+          </div>`;
+      }).join("");
+      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>In DS Phòng thi</title></head><body style="font-family:Segoe UI,Arial,sans-serif">${pages}</body></html>`);
+      w.document.close();
+      w.print();
+    });
+
+    // ==================== TAB 2: SLOTS & SYNCED SCHEDULE ====================
+    function computeSchedulePreview() {
+      const dateStr = $("slDate").value;
+      const timeStr = $("slStartTime").value || "07:30";
+      const dur = Math.max(5, parseInt($("slDuration").value || "45", 10));
+      if (!dateStr) { $("slWindowPreview").textContent = `${dur} phút`; return null; }
+      const startDt = new Date(`${dateStr}T${timeStr}:00`);
+      if (Number.isNaN(startDt.getTime())) return null;
+      const endDt = new Date(startDt.getTime() + dur * 60000);
+      const dFmt = startDt.toLocaleDateString("vi-VN");
+      const sFmt = startDt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false });
+      const eFmt = endDt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", hour12: false });
+      const label = `${dFmt} • ${sFmt} – ${eFmt} (${dur} phút)`;
+      $("slWindowPreview").textContent = label;
+      return { startMs: startDt.getTime(), endMs: endDt.getTime(), durationMin: dur, label };
+    }
+
+    $("slDate").addEventListener("change", computeSchedulePreview);
+    $("slStartTime").addEventListener("change", computeSchedulePreview);
+    $("slDuration").addEventListener("input", computeSchedulePreview);
+
+    function getProctorOptionsHtml(selectedUid = "") {
+      const proctors = Object.entries(staffMap)
+        .filter(([, u]) => u && !u.disabled)
+        .sort((a, b) => String(a[1].name || "").localeCompare(String(b[1].name || "")));
+      return '<option value="">— Chưa phân công —</option>' + proctors.map(([uid, u]) => {
+        const subjs = Object.keys((u.scopes && u.scopes.subjects) || {}).filter(k => u.scopes.subjects[k]).join(",");
+        return `<option value="${escapeHtml(uid)}" ${uid === selectedUid ? "selected" : ""}>${escapeHtml(u.name || u.email)} ${subjs ? "(" + escapeHtml(subjs) + ")" : ""}</option>`;
+      }).join("");
+    }
+
+    function updateProctorConflictWarnings() {
+      const examId = $("slExam").value;
+      const ex = vaultCatalog[examId];
+      const examSubj = ex ? ex.subject : "";
+      if (ex && ex.duration_min) {
+        $("slDuration").value = ex.duration_min;
+        computeSchedulePreview();
+      }
+      $("tblProctorAssign").querySelectorAll("tr[data-rk]").forEach(tr => {
+        const p1 = tr.querySelector("[data-p1]").value;
+        const p2 = tr.querySelector("[data-p2]").value;
+        const warns = [];
+        if (p1 && p2 && p1 === p2) warns.push("Trùng Giám thị 1 & 2");
+        [p1, p2].forEach(uid => {
+          if (!uid || !examSubj) return;
+          const u = staffMap[uid];
+          if (u && u.scopes && u.scopes.subjects && u.scopes.subjects[examSubj]) {
+            warns.push(`${u.name} dạy môn ${examSubj}`);
+          }
+        });
+        tr.querySelector("[data-warn]").innerHTML = warns.length
+          ? `<span class="pill-warn">⚠️ ${escapeHtml(warns.join(" • "))}</span>`
+          : '<span class="pill-ok">✅ An toàn chéo môn</span>';
+      });
+    }
+
+    function renderSlotTab() {
+      const cy = getActiveCycle();
+      if (!cy) return;
+
+      const exams = Object.values(vaultCatalog)
+        .filter(ex => !cy.grade || String(ex.grade) === String(cy.grade))
+        .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+      $("slExam").innerHTML = exams.map(ex => {
+        const tag = ex.sealed ? "🔒 Đã niêm phong" : "⚠️ Chưa niêm phong";
+        return `<option value="${escapeHtml(ex.examId)}">[${tag}] ${escapeHtml(ex.title)} (${escapeHtml(ex.subject)} • ${ex.duration_min || 45}p)</option>`;
+      }).join("") || '<option value="">(Chưa có đề Khối ' + escapeHtml(cy.grade) + ' trong Két sắt)</option>';
+
+      const rooms = cy.rooms || {};
+      const rKeys = Object.keys(rooms).sort();
+      $("tblProctorAssign").innerHTML = rKeys.map(rk => {
+        const cnt = Object.keys(rooms[rk].students || {}).length;
+        return `
+          <tr data-rk="${escapeHtml(rk)}">
+            <td><b>${escapeHtml(rk)}</b></td>
+            <td>${cnt} HS</td>
+            <td><select data-p1="1">${getProctorOptionsHtml()}</select></td>
+            <td><select data-p2="1">${getProctorOptionsHtml()}</select></td>
+            <td data-warn="1"></td>
+          </tr>
+        `;
+      }).join("") || '<tr><td colspan="5" style="color:var(--muted)">Hãy chia phòng ở Tab 1 trước.</td></tr>';
+
+      $("tblProctorAssign").querySelectorAll("select").forEach(s => s.addEventListener("change", updateProctorConflictWarnings));
+      $("slExam").onchange = updateProctorConflictWarnings;
+      updateProctorConflictWarnings();
+      computeSchedulePreview();
+
+      const slots = cy.slots || {};
+      $("tblSlotsList").innerHTML = Object.entries(slots).map(([sc, sl]) => `
+        <tr>
+          <td><b>${escapeHtml(sc)}</b></td>
+          <td>${escapeHtml(sl.exam_title || sl.exam_id)}<br/><code style="font-size:11.5px">${escapeHtml(sl.exam_id)}</code></td>
+          <td>${sl.profile === "assessment" ? '<span class="badge badge-danger">🔒 Thi đánh giá</span>' : '<span class="badge badge-muted">📘 Luyện tập</span>'}</td>
+          <td>${Object.keys(sl.room_sessions || {}).length} phòng</td>
+          <td><b>${escapeHtml(sl.schedule_note || ((sl.duration_min || 45) + " phút"))}</b></td>
+          <td><button class="btn btn-danger btn-sm" data-del-slot="${escapeHtml(sc)}">Xóa ca</button></td>
+        </tr>
+      `).join("") || '<tr><td colspan="6" style="color:var(--muted)">Chưa có ca thi nào trong kỳ thi này.</td></tr>';
+
+      $("tblSlotsList").querySelectorAll("[data-del-slot]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const sc = btn.dataset.delSlot;
+          if (!confirm(`Xóa ca thi ${sc} khỏi kỳ thi?`)) return;
+          await remove(ref(db, `mobile_cycles/${activeCycleId}/slots/${sc}`));
+          await writeAuditLog(currentUser, "DELETE_SLOT", `${activeCycleId}/${sc}`);
+          await loadInitialData();
+        });
+      });
+
+      $("roomsPreviewGrid").querySelectorAll("[data-add-stu-room]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const rk = btn.dataset.addStuRoom;
+          const line = prompt(`Thêm nhanh 1 thí sinh vào phòng ${rk}\nNhập theo mẫu: SBD, Họ và tên, Ngày sinh, Lớp`, "NH8B1099, Nguyễn Văn A, 01/01/2013, 8B");
+          if (!line) return;
+          const arr = parseStudentRows(parsePastedMatrix(line));
+          if (!arr.length) return showMsg("Không đọc được thông tin thí sinh vừa nhập.", "warn");
+          const st = arr[0];
+          const key = "sbd_" + st.sbd;
+          await set(ref(db, `mobile_cycles/${activeCycleId}/master_roster/${key}`), st);
+          await set(ref(db, `mobile_cycles/${activeCycleId}/rooms/${rk}/students/${key}`), st);
+          showMsg(`Đã thêm [${st.sbd}] ${st.name} vào phòng ${rk}. Bấm "🔄 Đồng bộ DS học sinh xuống các Ca thi" nếu đã tạo ca!`, "ok");
+          $("txtMasterRoster").value = "";
+          await loadInitialData();
+        });
+      });
+    }
+
+    $("btnSaveSlot").addEventListener("click", async () => {
+      const cy = getActiveCycle();
+      if (!cy || !cy.rooms || !Object.keys(cy.rooms).length) return showMsg("Hãy chia phòng ở Tab 1 trước.", "warn");
+      const slotCode = $("slCode").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+      const examId = $("slExam").value;
+      const profile = $("slProfile").value;
+      const pinPlain = $("slPin").value.trim() || "5678";
+      const sched = computeSchedulePreview();
+      const durationMin = Math.max(5, parseInt($("slDuration").value || "45", 10));
+
+      if (!slotCode || !examId) return showMsg("Nhập Mã ca môn và chọn Đề từ Két sắt.", "warn");
+      const exMeta = vaultCatalog[examId];
+      if (!exMeta) return showMsg("Không tìm thấy thông tin đề trong Két sắt.", "err");
+      if (profile === "assessment" && !exMeta.sealed) {
+        if (!confirm("Đề này CHƯA được Niêm phong trong Két sắt. Bạn vẫn muốn gán vào ca Thi đánh giá?")) return;
+      }
+
+      const pinHash = await sha256Hex(pinPlain);
+      const roomSessions = {};
+      const assignments = {};
+
+      $("tblProctorAssign").querySelectorAll("tr[data-rk]").forEach(tr => {
+        const rk = tr.dataset.rk;
+        const p1 = tr.querySelector("[data-p1]").value;
+        const p2 = tr.querySelector("[data-p2]").value;
+        const sid = sessionIdOf(activeCycleId, slotCode, rk);
+        roomSessions[rk] = sid;
+        assignments[rk] = {
+          sessionId: sid,
+          proctor1_uid: p1,
+          proctor1_name: p1 && staffMap[p1] ? (staffMap[p1].name || staffMap[p1].email) : "",
+          proctor2_uid: p2,
+          proctor2_name: p2 && staffMap[p2] ? (staffMap[p2].name || staffMap[p2].email) : ""
+        };
+      });
+
+      const slotObj = {
+        slotCode,
+        exam_id: examId,
+        exam_title: exMeta.title,
+        subject: exMeta.subject,
+        subject_name: exMeta.subject_name || exMeta.subject,
+        duration_min: durationMin,
+        scheduled_start_at: sched ? sched.startMs : null,
+        scheduled_end_at: sched ? sched.endMs : null,
+        schedule_note: sched ? sched.label : `${durationMin} phút`,
+        profile,
+        grading_mode: profile === "assessment" ? "vault" : "instant",
+        pin_hash: pinHash,
+        room_sessions: roomSessions,
+        assignments,
+        created_at: serverNow()
+      };
+
+      for (const [rk, sid] of Object.entries(roomSessions)) {
+        const rm = cy.rooms[rk];
+        const rosterMap = {};
+        Object.values(rm.students || {}).forEach(st => {
+          rosterMap[normalizeSbd(st.sbd)] = st.name;
+        });
+
+        await set(ref(db, `mobile_sessions/${sid}/meta`), {
+          session_id: sid,
+          cycle_id: activeCycleId,
+          slot_code: slotCode,
+          room_code: rk,
+          exam_id: examId,
+          title: `${exMeta.title} — Phòng ${rk}`,
+          subject: exMeta.subject,
+          duration_min: durationMin,
+          extra_min: 0,
+          scheduled_start_at: slotObj.scheduled_start_at,
+          scheduled_end_at: slotObj.scheduled_end_at,
+          schedule_note: slotObj.schedule_note,
+          status: "waiting",
+          exam_mode: "docx",
+          exam_profile: profile,
+          profile_mode: profile,
+          exam_version: String(serverNow()),
+          grading_mode: slotObj.grading_mode,
+          zero_answer_leak: profile === "assessment",
+          two_tier_score: true,
+          official_published: false,
+          require_hard_lock: profile === "assessment",
+          grace_budget_sec: profile === "assessment" ? 2 : 12,
+          away_grace_sec: profile === "assessment" ? 2 : 12,
+          mask_mode: profile === "assessment" ? "spotlight" : "off",
+          bt_policy: profile === "assessment" ? "smart" : "warn",
+          shuffle_questions: true,
+          shuffle_options: true,
+          enable_mask: profile === "assessment",
+          enable_pov: profile === "assessment",
+          enable_evidence_cam: profile === "assessment",
+          rq_min_level: "VDC",
+          fallback_level_policy: "auto",
+          pin_hash: pinHash,
+          proctors: assignments[rk],
+          updated_at: serverNow()
+        });
+        await set(ref(db, `mobile_sessions/${sid}/roster`), rosterMap);
+        await remove(ref(db, `mobile_sessions/${sid}/exam_content`));
+      }
+
+      await set(ref(db, `mobile_cycles/${activeCycleId}/slots/${slotCode}`), slotObj);
+      await writeAuditLog(currentUser, "INIT_MULTIROOM_SLOT", `${activeCycleId}/${slotCode} (${Object.keys(roomSessions).length} phòng • ${slotObj.schedule_note})`);
+      showMsg(`Đã khởi tạo ${Object.keys(roomSessions).length} phòng chờ cho ca [${slotCode}] (${slotObj.schedule_note})!`, "ok");
+      $("slCode").value = "";
+      await loadInitialData();
+    });
+
+    function populateSlotDropdowns() {
+      const cy = getActiveCycle();
+      const slots = (cy && cy.slots) || {};
+      const opts = Object.entries(slots).map(([sc, sl]) => `<option value="${escapeHtml(sc)}">${escapeHtml(sc)} — ${escapeHtml(sl.exam_title)} (${sl.duration_min || 45}p)</option>`).join("")
+        || '<option value="">(Chưa có ca thi)</option>';
+      $("ctrlSlotSelect").innerHTML = opts;
+      $("offSlotSelect").innerHTML = opts;
+    }
+
+    // ==================== TAB 3: CONTROL + SYNCED TIMER + EXTEND TIME ====================
+    function clearLiveListeners() {
+      liveUnsubs.forEach(u => { try { u(); } catch {} });
+      liveUnsubs = [];
+      liveRoomData = {};
+    }
+
+    async function loadSlotVaultData(slot) {
+      activeSlotPaper = null; activeSlotKeys = null;
+      if (!slot || !slot.exam_id) return;
+      const [pSnap, kSnap] = await Promise.all([
+        get(ref(db, `mobile_vault/papers/${slot.exam_id}`)),
+        get(ref(db, `mobile_vault/answer_keys/${slot.exam_id}`))
+      ]);
+      if (pSnap.exists()) activeSlotPaper = pSnap.val();
+      if (kSnap.exists()) activeSlotKeys = kSnap.val().keys || {};
+    }
+
+    async function maybeAutoGradeProvisional(sid, stMap, provMap) {
+      if (!$("chkAutoProvisional").checked || !activeSlotPaper || !activeSlotKeys) return;
+      for (const [sbdKey, st] of Object.entries(stMap || {})) {
+        if (!st || st.status !== "submitted") continue;
+        const rawAns = st.raw_answers || st.answers;
+        if (!rawAns) continue;
+        const existingProv = (provMap || {})[sbdKey];
+        if (existingProv && existingProv.graded_from_ts === (st.submitted_at || st.updated_at || 1)) continue;
+
+        const res = gradeSubmission(activeSlotPaper.questions || [], activeSlotKeys, rawAns);
+        try {
+          await set(ref(db, `mobile_sessions/${sid}/provisional_results/${sbdKey}`), {
+            score_10: res.score_10,
+            total_score: res.total_score,
+            max_score: res.max_score,
+            correct_full: res.correct_full,
+            total_questions: res.total_questions,
+            track_scores: res.track_scores,
+            track_text: formatTrackBreakdown(res.track_scores),
+            graded_from_ts: st.submitted_at || st.updated_at || 1,
+            graded_at: serverNow()
+          });
+        } catch (e) { console.warn("Auto provisional err:", e); }
+      }
+    }
+
+    function updateLiveRoomTimers() {
+      const now = serverNow();
+      document.querySelectorAll("[data-timer-sid]").forEach(el => {
+        const sid = el.dataset.timerSid;
+        const meta = (liveRoomData[sid] && liveRoomData[sid].meta) || {};
+        const durMs = Number(meta.duration_min || 45) * 60000;
+        const effEndAt = Number(meta.end_at || 0) || (meta.started_at ? Number(meta.started_at) + durMs : 0);
+        if (meta.status === "running" && effEndAt > 0) {
+          const rem = effEndAt - now;
+          el.classList.remove("warn", "danger");
+          if (rem <= 0) {
+            el.textContent = "⏰ HẾT GIỜ (00:00)";
+            el.classList.add("danger");
+            if ($("chkAutoEndOnExpire") && $("chkAutoEndOnExpire").checked && !autoEndedSet.has(sid)) {
+              autoEndedSet.add(sid);
+              finishAndWipeSessions([sid], true);
+            }
+          } else {
+            el.textContent = `⏱️ Còn ${formatCountdown(rem)}${meta.extra_min ? ` (+${meta.extra_min}p)` : ""}`;
+            if (rem <= 60000) el.classList.add("danger");
+            else if (rem <= 300000) el.classList.add("warn");
+          }
+        } else if (meta.status === "running") {
+          el.textContent = `🟢 Đang thi (${meta.duration_min || 45}p)`;
+          el.classList.remove("warn", "danger");
+        } else if (meta.status === "finished") {
+          el.textContent = "🏁 Đã kết thúc";
+          el.classList.remove("warn", "danger");
+        } else {
+          el.textContent = `⏳ Chờ phát (${meta.duration_min || 45} phút)`;
+          el.classList.remove("warn", "danger");
+        }
+      });
+    }
+
+    function renderControlBoard() {
+      const cy = getActiveCycle();
+      const sc = $("ctrlSlotSelect").value;
+      const slot = cy && cy.slots && cy.slots[sc];
+      if (!slot) {
+        $("ctrlKpiRow").innerHTML = "";
+        $("ctrlRoomsGrid").innerHTML = '<div class="alert alert-warn">Chưa có ca thi nào. Hãy tạo ở Tab 2.</div>';
+        return;
+      }
+
+      let totRoster = 0, totJoined = 0, totLocked = 0, totSub = 0;
+      const rKeys = Object.keys(slot.room_sessions || {}).sort();
+
+      const cardsHtml = rKeys.map(rk => {
+        const sid = slot.room_sessions[rk];
+        const d = liveRoomData[sid] || {};
+        const meta = d.meta || {};
+        const rosterCnt = Object.keys(d.roster || {}).length;
+        const sts = Object.values(d.students || {});
+        const joined = sts.length;
+        const locked = sts.filter(s => s.status === "locked" || s.locked).length;
+        const sub = sts.filter(s => s.status === "submitted").length;
+        const provCnt = Object.keys(d.provisional || {}).length;
+        const status = meta.status || "waiting";
+
+        totRoster += rosterCnt; totJoined += joined; totLocked += locked; totSub += sub;
+        const assign = (slot.assignments && slot.assignments[rk]) || {};
+        const statusBadge = status === "running"
+          ? '<span class="badge badge-ok">🟢 Đang thi</span>'
+          : (status === "finished" ? '<span class="badge badge-muted">⚪ Đã kết thúc</span>' : '<span class="badge badge-warn">🟡 Phòng chờ</span>');
+        const effEnd = Number(meta.end_at || 0) || (meta.started_at ? Number(meta.started_at) + Number(meta.duration_min || 45) * 60000 : 0);
+        const timeRange = (meta.started_at && effEnd)
+          ? `Bắt đầu: <b>${formatTimeVN(meta.started_at)}</b> → Hết giờ: <b>${formatTimeVN(effEnd)}</b>`
+          : `Lịch dự kiến: ${escapeHtml(meta.schedule_note || slot.schedule_note || "")}`;
+
+        return `
+          <div class="room-card ${status}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <div><b>Phòng ${escapeHtml(rk)}</b><br/><code style="font-size:11.5px">${escapeHtml(sid)}</code></div>
+              ${statusBadge}
+            </div>
+            <div style="margin:8px 0">
+              <span class="timer-pill" data-timer-sid="${escapeHtml(sid)}">⏳ Đang tính...</span>
+              <div style="font-size:12px;color:var(--muted);margin-top:4px">${timeRange}</div>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px">
+              GT1: <b>${escapeHtml(assign.proctor1_name || "Chưa gán")}</b> • GT2: ${escapeHtml(assign.proctor2_name || "—")}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px;margin-bottom:10px">
+              <span>Vào: <b>${joined}/${rosterCnt}</b></span>
+              <span style="color:#b91c1c">Khóa: <b>${locked}</b></span>
+              <span style="color:#1d4ed8">Nộp: <b>${sub}</b></span>
+              <span style="color:#15803d">Tạm chấm: <b>${provCnt}</b></span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn btn-ok btn-sm" data-room-go="${escapeHtml(sid)}">🚀 Phát đề</button>
+              <button class="btn btn-outline btn-sm" data-room-ext="${escapeHtml(sid)}" ${status !== "running" ? "disabled" : ""}>⏱️ +5p</button>
+              <button class="btn btn-danger btn-sm" data-room-end="${escapeHtml(sid)}">🏁 Kết thúc</button>
+              <a class="btn btn-outline btn-sm" href="./giamthi.html?session=${encodeURIComponent(sid)}" target="_blank">🛡️ Mở Trạm GT</a>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      $("ctrlKpiRow").innerHTML = `
+        <div class="kpi"><div class="v">${rKeys.length}</div><div class="l">Tổng số phòng</div></div>
+        <div class="kpi"><div class="v">${totJoined}/${totRoster}</div><div class="l">Thí sinh đã vào phòng</div></div>
+        <div class="kpi"><div class="v" style="color:#b91c1c">${totLocked}</div><div class="l">Đang bị khóa vi phạm</div></div>
+        <div class="kpi"><div class="v" style="color:#1d4ed8">${totSub}/${totRoster}</div><div class="l">Đã nộp bài</div></div>
+      `;
+      $("ctrlRoomsGrid").innerHTML = cardsHtml;
+      updateLiveRoomTimers();
+
+      $("ctrlRoomsGrid").querySelectorAll("[data-room-go]").forEach(btn => {
+        btn.addEventListener("click", () => releaseExamToSessions([btn.dataset.roomGo], slot));
+      });
+      $("ctrlRoomsGrid").querySelectorAll("[data-room-ext]").forEach(btn => {
+        btn.addEventListener("click", () => extendSessionsTime([btn.dataset.roomExt], 5));
+      });
+      $("ctrlRoomsGrid").querySelectorAll("[data-room-end]").forEach(btn => {
+        btn.addEventListener("click", () => finishAndWipeSessions([btn.dataset.roomEnd], false));
+      });
+    }
+
+    async function attachControlListeners() {
+      clearLiveListeners();
+      const cy = getActiveCycle();
+      const sc = $("ctrlSlotSelect").value;
+      const slot = cy && cy.slots && cy.slots[sc];
+      if (!slot) { renderControlBoard(); return; }
+
+      await loadSlotVaultData(slot);
+      Object.values(slot.room_sessions || {}).forEach(sid => {
+        liveRoomData[sid] = {};
+        liveUnsubs.push(onValue(ref(db, `mobile_sessions/${sid}/meta`), s => { liveRoomData[sid].meta = s.val() || {}; renderControlBoard(); }));
+        liveUnsubs.push(onValue(ref(db, `mobile_sessions/${sid}/roster`), s => { liveRoomData[sid].roster = s.val() || {}; renderControlBoard(); }));
+        liveUnsubs.push(onValue(ref(db, `mobile_sessions/${sid}/provisional_results`), s => { liveRoomData[sid].provisional = s.val() || {}; renderControlBoard(); }));
+        liveUnsubs.push(onValue(ref(db, `mobile_sessions/${sid}/students`), s => {
+          liveRoomData[sid].students = s.val() || {};
+          renderControlBoard();
+          maybeAutoGradeProvisional(sid, liveRoomData[sid].students, liveRoomData[sid].provisional);
+        }));
+      });
+    }
+    $("ctrlSlotSelect").addEventListener("change", attachControlListeners);
+
+    async function releaseExamToSessions(sids, slot) {
+      if (!activeSlotPaper) await loadSlotVaultData(slot);
+      if (!activeSlotPaper) return showMsg("Không đọc được đề sạch từ Két sắt.", "err");
+      const durMin = Number(slot.duration_min || activeSlotPaper.duration_min || 45);
+      if (!confirm(`Phát đề [${slot.exam_title}] (${durMin} phút, đồng bộ giờ máy chủ) tới ${sids.length} phòng ngay bây giờ?`)) return;
+
+      const nowSrv = serverNow();
+      const endAt = nowSrv + durMin * 60000;
+      const lvTier = lv => (lv === "VDC" || lv === "ĐG" || lv === "ST") ? 3 : ((lv === "VD" || lv === "PT" || lv === "ToH") ? 2 : 1);
+      const clientQuestions = (activeSlotPaper.questions || []).map((q, idx) => {
+        const qId = q.qKey || `Q${idx + 1}`;
+        const cType = q.type === "short" ? "fill" : q.type;
+        const subItems = (q.tf_statements || []).map((st, si) => ({
+          key: st.key || String.fromCharCode(97 + si),
+          text: st.html || st.text || ""
+        }));
+        return {
+          id: qId,
+          qKey: qId,
+          num: idx + 1,
+          type: cType,
+          text: q.stem_html || "",
+          stem_html: q.stem_html || "",
+          options: q.options || [],
+          pinned_indices: q.pinned_indices || [],
+          sub_items: subItems,
+          tf_statements: q.tf_statements || [],
+          sub_subject: q.sub_subject || "core",
+          sub_subject_name: q.sub_subject_name || "",
+          topic: q.topic || "",
+          level: q.level || "TH",
+          raw_level: q.raw_level || q.level || "TH",
+          effective_level: q.level || "TH",
+          level_source: q.level_source || "explicit",
+          difficulty_tier: lvTier(q.raw_level || q.level),
+          time_budget_sec: q.time_budget_sec || 75,
+          points: Number(q.points || 0),
+          reverse_query: q.reverse_check ? {
+            prompt: q.reverse_check.prompt,
+            options: q.reverse_check.options || [],
+            answer_hash: q.reverse_check.answer_hash || ""
+          } : null
+        };
+      });
+
+      const cleanPayload = {
+        exam_id: slot.exam_id,
+        title: activeSlotPaper.title,
+        subject: activeSlotPaper.subject,
+        subject_name: activeSlotPaper.subject_name || activeSlotPaper.subject,
+        duration_min: durMin,
+        shuffle_mode: activeSlotPaper.shuffle_mode || "by_type",
+        zero_answer_leak: slot.profile === "assessment",
+        questions: activeSlotPaper.questions || [],
+        docx_exam: {
+          exam_id: slot.exam_id,
+          title: activeSlotPaper.title,
+          subject: activeSlotPaper.subject,
+          subject_name: activeSlotPaper.subject_name || activeSlotPaper.subject,
+          duration_min: durMin,
+          shuffle_mode: activeSlotPaper.shuffle_mode || "by_type",
+          zero_answer_leak: slot.profile === "assessment",
+          end_at: endAt,
+          questions: clientQuestions
+        },
+        released_at: nowSrv,
+        end_at: endAt
+      };
+
+      for (const sid of sids) {
+        autoEndedSet.delete(sid);
+        await set(ref(db, `mobile_sessions/${sid}/exam_content`), cleanPayload);
+        await update(ref(db, `mobile_sessions/${sid}/meta`), {
+          status: "running",
+          exam_mode: "docx",
+          exam_profile: slot.profile || "assessment",
+          exam_version: String(nowSrv),
+          zero_answer_leak: slot.profile === "assessment",
+          two_tier_score: true,
+          duration_min: durMin,
+          extra_min: 0,
+          started_at: nowSrv,
+          end_at: endAt,
+          updated_at: nowSrv
+        });
+      }
+      await writeAuditLog(currentUser, "RELEASE_EXAM_ROOMS", `${slot.slotCode} -> ${sids.join(", ")} (${formatTimeVN(nowSrv)} -> ${formatTimeVN(endAt)})`);
+      showMsg(`Đã phát đề đồng bộ (${formatTimeVN(nowSrv)} → ${formatTimeVN(endAt)}) tới ${sids.length} phòng!`, "ok");
+    }
+
+    async function extendSessionsTime(sids, addMin = 5) {
+      const activeSids = sids.filter(sid => liveRoomData[sid] && liveRoomData[sid].meta && liveRoomData[sid].meta.status === "running");
+      if (!activeSids.length) return showMsg("Không có phòng nào đang ở trạng thái Đang thi để bù giờ.", "warn");
+      const rawMin = prompt(`Nhập số phút muốn cộng bù giờ đồng bộ cho ${activeSids.length} phòng:`, String(addMin));
+      if (rawMin === null) return;
+      const mins = parseInt(rawMin, 10);
+      if (!mins || mins < 1 || mins > 60) return showMsg("Số phút bù giờ phải từ 1 đến 60.", "warn");
+
+      const nowSrv = serverNow();
+      for (const sid of activeSids) {
+        const meta = liveRoomData[sid].meta;
+        const oldEnd = Number(meta.end_at || 0) || (meta.started_at ? Number(meta.started_at) + Number(meta.duration_min || 45) * 60000 : nowSrv);
+        const baseEnd = Math.max(nowSrv, oldEnd);
+        const nextEnd = baseEnd + mins * 60000;
+        const nextExtra = Number(meta.extra_min || 0) + mins;
+        await update(ref(db, `mobile_sessions/${sid}/meta`), { end_at: nextEnd, extra_min: nextExtra, updated_at: nowSrv });
+        await update(ref(db, `mobile_sessions/${sid}/exam_content`), { end_at: nextEnd }).catch(() => {});
+        await update(ref(db, `mobile_sessions/${sid}/exam_content/docx_exam`), { end_at: nextEnd }).catch(() => {});
+      }
+      await writeAuditLog(currentUser, "EXTEND_EXAM_TIME", `+${mins} phút cho ${activeSids.join(", ")}`);
+      showMsg(`Đã cộng bù +${mins} phút đồng bộ cho ${activeSids.length} phòng!`, "ok");
+    }
+
+    async function finishAndWipeSessions(sids, silent = false) {
+      if (!silent && !confirm(`Kết thúc thi & XÓA SẠCH nội dung đề của ${sids.length} phòng để bảo mật?`)) return;
+      const nowSrv = serverNow();
+      for (const sid of sids) {
+        await update(ref(db, `mobile_sessions/${sid}/meta`), { status: "finished", finished_at: nowSrv, updated_at: nowSrv });
+        await remove(ref(db, `mobile_sessions/${sid}/exam_content`));
+      }
+      await writeAuditLog(currentUser, silent ? "AUTO_FINISH_EXPIRED_ROOM" : "FINISH_AND_WIPE_ROOMS", sids.join(", "));
+      if (!silent) showMsg(`Đã nhả khóa & xóa sạch đề khỏi máy chủ cho ${sids.length} phòng!`, "ok");
+    }
+
+    $("btnPublishAllRooms").addEventListener("click", () => {
+      const cy = getActiveCycle(), sc = $("ctrlSlotSelect").value, slot = cy && cy.slots && cy.slots[sc];
+      if (slot) releaseExamToSessions(Object.values(slot.room_sessions || {}), slot);
+    });
+    $("btnExtendAllRooms").addEventListener("click", () => {
+      const cy = getActiveCycle(), sc = $("ctrlSlotSelect").value, slot = cy && cy.slots && cy.slots[sc];
+      if (slot) extendSessionsTime(Object.values(slot.room_sessions || {}), 5);
+    });
+    $("btnFinishAllRooms").addEventListener("click", () => {
+      const cy = getActiveCycle(), sc = $("ctrlSlotSelect").value, slot = cy && cy.slots && cy.slots[sc];
+      if (slot) finishAndWipeSessions(Object.values(slot.room_sessions || {}), false);
+    });
+
+    // ==================== TAB 4: OFFICIAL GRADING & EXPORT ====================
+    async function loadOfficialGrading() {
+      const cy = getActiveCycle();
+      const sc = $("offSlotSelect").value;
+      const slot = cy && cy.slots && cy.slots[sc];
+      if (!slot) {
+        $("tblOfficial").innerHTML = '<tr><td colspan="11" style="color:var(--muted)">Chưa có ca thi.</td></tr>';
+        return;
+      }
+      $("offSummaryBox").textContent = "Đang tải dữ liệu bài làm từ tất cả các phòng & Két sắt đáp án...";
+      await loadSlotVaultData(slot);
+      if (!activeSlotPaper || !activeSlotKeys) {
+        $("offSummaryBox").textContent = "Không tìm thấy đề hoặc khóa đáp án trong Két sắt.";
+        return;
+      }
+
+      const rows = [];
+      for (const [rk, sid] of Object.entries(slot.room_sessions || {}).sort()) {
+        const rmStudents = (cy.rooms && cy.rooms[rk] && cy.rooms[rk].students) || {};
+        const [stSnap, prSnap, offSnap] = await Promise.all([
+          get(ref(db, `mobile_sessions/${sid}/students`)),
+          get(ref(db, `mobile_sessions/${sid}/provisional_results`)),
+          get(ref(db, `mobile_sessions/${sid}/official_results`))
+        ]);
+        const stMap = stSnap.exists() ? stSnap.val() : {};
+        const prMap = prSnap.exists() ? prSnap.val() : {};
+        const offMap = offSnap.exists() ? offSnap.val() : {};
+
+        Object.entries(rmStudents).forEach(([sbdKey, stuInfo]) => {
+          const st = stMap[sbdKey] || null;
+          const prov = prMap[sbdKey] || null;
+          const off = offMap[sbdKey] || null;
+          let graded = null;
+          const rawAns = st && (st.raw_answers || st.answers);
+          if (rawAns) graded = gradeSubmission(activeSlotPaper.questions || [], activeSlotKeys, rawAns);
+
+          const baseScore10 = graded ? graded.score_10 : (prov ? prov.score_10 : (st && typeof st.score_num === "number" ? st.score_num : null));
+          const penalty = off ? Number(off.penalty_pct || 0) : 0;
+          const officialScore = (baseScore10 !== null) ? Math.round((baseScore10 * (1 - penalty / 100)) * 100) / 100 : null;
+
+          rows.push({
+            roomCode: rk, sessionId: sid, sbdKey,
+            sbd: stuInfo.sbd, name: stuInfo.name, dob: stuInfo.dob || "", className: stuInfo.class_name || "",
+            source: !st ? "Vắng / Chưa nộp" : (st.offline_qr ? "QR Offline" : (st.status === "submitted" ? "Online" : "Chưa nộp")),
+            provisionalScore: prov ? prov.score_10 : baseScore10,
+            baseScore10,
+            trackScores: graded ? graded.track_scores : (prov ? prov.track_scores : {}),
+            trackText: graded ? formatTrackBreakdown(graded.track_scores) : (prov ? prov.track_text || "" : ""),
+            itemResults: graded ? graded.item_results : {},
+            riskScore: st ? (st.risk_score || 0) : 0,
+            violations: st ? (st.violations || 0) : 0,
+            penaltyPct: penalty,
+            officialScore,
+            published: Boolean(off)
+          });
+        });
+      }
+
+      rows.sort((a, b) => a.roomCode.localeCompare(b.roomCode) || String(a.sbd).localeCompare(String(b.sbd), undefined, { numeric: true }));
+      officialRowsCache = rows;
+      renderOfficialTable();
+    }
+
+    function renderOfficialTable() {
+      const tot = officialRowsCache.length;
+      const gradedCnt = officialRowsCache.filter(r => r.baseScore10 !== null).length;
+      const pubCnt = officialRowsCache.filter(r => r.published).length;
+      $("offSummaryBox").innerHTML = `Tổng <b>${tot}</b> thí sinh • Đã có điểm chấm từ Két sắt: <b>${gradedCnt}/${tot}</b> • Đã công bố Điểm chính thức: <b>${pubCnt}/${tot}</b>`;
+
+      $("tblOfficial").innerHTML = officialRowsCache.map((r, i) => `
+        <tr>
+          <td><b>${escapeHtml(r.roomCode)}</b></td>
+          <td><b>${escapeHtml(r.sbd)}</b></td>
+          <td>${escapeHtml(r.name)}</td>
+          <td style="white-space:nowrap;font-size:12.5px">${escapeHtml(r.dob || "—")}</td>
+          <td>${escapeHtml(r.className || "—")}</td>
+          <td>${escapeHtml(r.source)}</td>
+          <td>${r.provisionalScore !== null ? `<b>${r.provisionalScore.toFixed(2)}</b>` : "—"}</td>
+          <td style="font-size:12.5px">${escapeHtml(r.trackText || "—")}</td>
+          <td>${r.riskScore > 0 || r.violations > 0 ? `<span class="badge badge-danger">R:${r.riskScore} • V:${r.violations}</span>` : '<span class="badge badge-ok">Sạch</span>'}</td>
+          <td>
+            <select data-pen-idx="${i}" style="padding:4px 6px;font-size:12.5px;width:auto">
+              <option value="0" ${r.penaltyPct === 0 ? "selected" : ""}>Giữ nguyên (0%)</option>
+              <option value="25" ${r.penaltyPct === 25 ? "selected" : ""}>Khiển trách (-25%)</option>
+              <option value="50" ${r.penaltyPct === 50 ? "selected" : ""}>Cảnh cáo (-50%)</option>
+              <option value="100" ${r.penaltyPct === 100 ? "selected" : ""}>Đình chỉ (0đ)</option>
+            </select>
+          </td>
+          <td>
+            <b style="font-size:15px;color:${r.published ? "#15803d" : "#1d4ed8"}" id="offSc_${i}">
+              ${r.officialScore !== null ? r.officialScore.toFixed(2) : "—"}
+            </b>
+            ${r.published ? '<br/><span class="badge badge-ok" style="font-size:10.5px">Chính thức</span>' : ""}
+          </td>
+        </tr>
+      `).join("");
+
+      $("tblOfficial").querySelectorAll("[data-pen-idx]").forEach(sel => {
+        sel.addEventListener("change", () => {
+          const i = parseInt(sel.dataset.penIdx, 10);
+          const r = officialRowsCache[i];
+          r.penaltyPct = parseInt(sel.value, 10) || 0;
+          r.officialScore = r.baseScore10 !== null ? Math.round((r.baseScore10 * (1 - r.penaltyPct / 100)) * 100) / 100 : null;
+          $("offSc_" + i).textContent = r.officialScore !== null ? r.officialScore.toFixed(2) : "—";
+        });
+      });
+    }
+
+    $("offSlotSelect").addEventListener("change", loadOfficialGrading);
+    $("btnRegradeAll").addEventListener("click", loadOfficialGrading);
+
+    $("btnPublishOfficial").addEventListener("click", async () => {
+      if (!officialRowsCache.length) return showMsg("Không có dữ liệu bảng điểm.", "warn");
+      if (!confirm("Xác nhận CHỐT & CÔNG BỐ ĐIỂM CHÍNH THỨC cho toàn bộ các phòng trong ca thi này?")) return;
+
+      const bySession = {};
+      officialRowsCache.forEach(r => {
+        if (!bySession[r.sessionId]) bySession[r.sessionId] = {};
+        bySession[r.sessionId][r.sbdKey] = {
+          sbd: r.sbd, name: r.name, dob: r.dob, class_name: r.className, room_code: r.roomCode,
+          provisional_score: r.provisionalScore, penalty_pct: r.penaltyPct, official_score: r.officialScore,
+          track_scores: r.trackScores || {}, track_text: r.trackText || "", item_results: r.itemResults || {},
+          risk_score: r.riskScore, violations: r.violations,
+          published_by: currentUser.email || currentUser.uid, published_at: serverNow()
+        };
+      });
+
+      for (const [sid, mapObj] of Object.entries(bySession)) {
+        await set(ref(db, `mobile_sessions/${sid}/official_results`), mapObj);
+        await update(ref(db, `mobile_sessions/${sid}/meta`), { official_published: true, official_published_at: serverNow() });
+      }
+      await writeAuditLog(currentUser, "PUBLISH_OFFICIAL_SCORES", `${activeCycleId}/${$("offSlotSelect").value} (${officialRowsCache.length} HS)`);
+      showMsg("Đã chốt và công bố Điểm Chính Thức thành công!", "ok");
+      await loadOfficialGrading();
+    });
+
+    $("btnExportCsv").addEventListener("click", () => {
+      if (!officialRowsCache.length) return showMsg("Chưa có dữ liệu để xuất.", "warn");
+      const headers = ["Phong", "SBD", "Ho va ten", "Ngay sinh", "Lop", "Nguon nop", "Diem tam thoi", "Diem phan mon", "Rui ro", "Vi pham", "Tru quy che (%)", "Diem chinh thuc"];
+      const lines = [headers.join(",")];
+      officialRowsCache.forEach(r => {
+        const vals = [
+          r.roomCode, r.sbd, r.name, r.dob, r.className, r.source,
+          r.provisionalScore ?? "", r.trackText, r.riskScore, r.violations, r.penaltyPct, r.officialScore ?? ""
+        ].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`);
+        lines.push(vals.join(","));
+      });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" }));
+      a.download = `BangDiem_${activeCycleId}_${$("offSlotSelect").value}.csv`;
+      a.click();
+    });
+
+    $("btnExportHtml").addEventListener("click", () => {
+      if (!officialRowsCache.length) return showMsg("Chưa có dữ liệu để xuất.", "warn");
+      const cy = getActiveCycle(), sc = $("offSlotSelect").value;
+      const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Biên bản Tổng hợp ${escapeHtml(activeCycleId)}_${escapeHtml(sc)}</title></head><body style="font-family:Segoe UI,Arial,sans-serif;padding:24px">
+        <h2 style="text-align:center">BIÊN BẢN TỔNG HỢP ĐIỂM CHÍNH THỨC TOÀN KỲ THI</h2>
+        <p style="text-align:center"><b>${escapeHtml(cy.name)}</b> • Ca môn: <b>${escapeHtml(sc)}</b> • Xuất lúc: ${new Date().toLocaleString("vi-VN")}</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px">
+          <thead><tr style="background:#f1f5f9"><th style="border:1px solid #94a3b8;padding:6px">Phòng</th><th style="border:1px solid #94a3b8;padding:6px">SBD</th><th style="border:1px solid #94a3b8;padding:6px">Họ tên</th><th style="border:1px solid #94a3b8;padding:6px">Ngày sinh</th><th style="border:1px solid #94a3b8;padding:6px">Lớp</th><th style="border:1px solid #94a3b8;padding:6px">Điểm tạm</th><th style="border:1px solid #94a3b8;padding:6px">Phân môn</th><th style="border:1px solid #94a3b8;padding:6px">Điểm chính thức</th></tr></thead>
+          <tbody>${officialRowsCache.map(r => `<tr><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${escapeHtml(r.roomCode)}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center"><b>${escapeHtml(r.sbd)}</b></td><td style="border:1px solid #cbd5e1;padding:5px">${escapeHtml(r.name)}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${escapeHtml(r.dob || "")}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${escapeHtml(r.className || "")}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${r.provisionalScore ?? "—"}</td><td style="border:1px solid #cbd5e1;padding:5px">${escapeHtml(r.trackText || "—")}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center"><b>${r.officialScore ?? "—"}</b></td></tr>`).join("")}</tbody>
+        </table></body></html>`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8;" }));
+      a.download = `BienBan_HoiDong_${activeCycleId}_${sc}.html`;
+      a.click();
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) { location.href = "./index.html"; return; }
+      currentUser = user;
+      currentProfile = await loadUserProfile(user.uid);
+      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board"])) {
+        showMsg("Chỉ Hội đồng thi hoặc Quản trị hệ thống mới có quyền vào phân hệ này.", "err");
+        return;
+      }
+      $("boardInfo").textContent = currentProfile.name || user.email;
+      $("mainContent").classList.remove("hidden");
+      await loadInitialData();
+    });
+  </script>
+</body>
+</html>

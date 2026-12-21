@@ -47,7 +47,14 @@ data class SessionMeta(
     val enableEvidenceCam: Boolean = true,
     val enableOcrTrap: Boolean = false,
     val linkDurationMin: Int = 45,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val durationMin: Int = 45,
+    val startedAt: Long = 0L,
+    val endAt: Long = 0L,
+    val extraMin: Int = 0,
+    val zeroAnswerLeak: Boolean = false,
+    val twoTierScore: Boolean = false,
+    val officialPublished: Boolean = false
 ) {
     val isAssessment: Boolean get() = examProfile != "practice"
 
@@ -85,7 +92,14 @@ data class SessionMeta(
                 enableEvidenceCam = obj.optBoolean("enable_evidence_cam", profile == "assessment"),
                 enableOcrTrap = obj.optBoolean("enable_ocr_trap", profile == "assessment"),
                 linkDurationMin = obj.optInt("link_duration_min", 45).coerceIn(5, 180),
-                updatedAt = obj.optLong("updated_at", 0L)
+                updatedAt = obj.optLong("updated_at", 0L),
+                durationMin = obj.optInt("duration_min", obj.optInt("link_duration_min", 45)),
+                startedAt = obj.optLong("started_at", 0L),
+                endAt = obj.optLong("end_at", 0L),
+                extraMin = obj.optInt("extra_min", 0),
+                zeroAnswerLeak = obj.optBoolean("zero_answer_leak", false),
+                twoTierScore = obj.optBoolean("two_tier_score", false),
+                officialPublished = obj.optBoolean("official_published", false)
             )
         }
     }

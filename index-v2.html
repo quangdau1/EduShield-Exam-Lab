@@ -88,6 +88,11 @@
 
         .ocr-trap { font-size: 1px; color: #fefefe; opacity: 0.02; position: absolute; pointer-events: none; left: 0; top: 0; }
         .guide-box { text-align: left; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 14px 0; font-size: 13.5px; line-height: 1.6; }
+    .es-word-table { border-collapse: collapse; margin: 8px 0; font-size: 13px; max-width: 100%; background: #fff; }
+        .es-word-table th, .es-word-table td { border: 1px solid #94a3b8; padding: 5px 8px; text-align: left; }
+        .es-word-table th { background: #f1f5f9; font-weight: 700; }
+        .es-tier-box { margin-top: 14px; padding: 14px 16px; border-radius: 12px; text-align: left; border: 2px solid #f59e0b; background: #fffbeb; color: #78350f; }
+        .es-tier-box.official { border-color: #16a34a; background: #f0fdf4; color: #14532d; }
     </style>
 </head>
 <body>
@@ -238,8 +243,8 @@
     }
 
     function safeMathHtml(raw) {
-        const parts = String(raw || "").split(/(<img\s+[^>]*src="data:image\/[^"]+"[^>]*>|<br\s*\/?>)/gi);
-        return parts.map(p => (/^<img\s/i.test(p) || /^<br\s*\/?>$/i.test(p)) ? p : escapeHtml(p)).join("");
+        const parts = String(raw || "").split(/(<img\s+[^>]*src="data:image\/[^"]+"[^>]*>|<\/?(?:table(?:\s+class="es-word-table")?|thead|tbody|tr|th(?:\s+colspan="\d+")?|td(?:\s+colspan="\d+")?|b|strong|i|em|u|sup|sub|br\s*\/?>)>)/gi);
+        return parts.map(p => (/^<(?:img\s|\/?(?:table|thead|tbody|tr|th|td|b|strong|i|em|u|sup|sub|br)\b)/i.test(p) && !/\bon\w+\s*=|javascript:/i.test(p)) ? p : escapeHtml(p)).join("");
     }
 
     function hashSeed(str) {
@@ -356,6 +361,13 @@
             exam_version: String(raw.exam_version || raw.updated_at || "1"),
             pin_code: raw.pin_code || "",
             pin_hash: raw.pin_hash || "",
+            duration_min: Number(raw.duration_min || raw.link_duration_min || 45),
+            started_at: Number(raw.started_at || 0),
+            end_at: Number(raw.end_at || 0),
+            extra_min: Number(raw.extra_min || 0),
+            zero_answer_leak: Boolean(raw.zero_answer_leak),
+            two_tier_score: Boolean(raw.two_tier_score),
+            official_published: Boolean(raw.official_published),
             seb_quit_hash: raw.seb_quit_hash || "",
             require_hard_lock: raw.require_hard_lock != null ? Boolean(raw.require_hard_lock) : (profile === "assessment"),
             grace_budget_sec: raw.grace_budget_sec != null ? Number(raw.grace_budget_sec) : (raw.grace_seconds != null ? Number(raw.grace_seconds) : (profile === "assessment" ? 2 : 12)),
@@ -697,6 +709,8 @@
                 loadedExamVersion = meta.exam_version;
                 renderExamContent(meta, sessionContent);
             }
+            const effEndLive = Number(meta.end_at || 0) || (meta.started_at ? Number(meta.started_at) + (Number(meta.duration_min) || 45) * 60000 : 0);
+            if (effEndLive > 0 && examRendered) startCountdown((Number(meta.duration_min) || 45) * 60, effEndLive);
             applyShieldSettings(meta);
         }
     }
@@ -1035,7 +1049,8 @@
         if (!content.docx_exam || !content.docx_exam.questions?.length) return;
         const exam = enrichQuestionsIfNeeded(content.docx_exam, meta.fallback_level_policy);
         sessionContent.docx_exam = exam;
-        startCountdown((Number(exam.duration_min) || 45) * 60);
+        const effEndDocx = Number(meta.end_at || exam.end_at || 0) || (meta.started_at ? Number(meta.started_at) + (Number(meta.duration_min || exam.duration_min) || 45) * 60000 : 0);
+        startCountdown((Number(meta.duration_min || exam.duration_min) || 45) * 60, effEndDocx);
 
         if (shield.label === "Extension PC") {
             window.postMessage({ type: "EDUSHIELD_START_LOCK", examUrl: window.location.href, allowedDomains: content.allowed_domains || [] }, "*");
@@ -1141,9 +1156,24 @@
         }, 1000);
     }
 
-    function startCountdown(totalSec) {
-        if (examEndPerf > 0) return;
-        examEndPerf = performance.now() + totalSec * 1000;
+    let webServerOffsetMs = 0;
+    let webTimeSyncStarted = false;
+    function ensureWebTimeSync() {
+        if (webTimeSyncStarted) return;
+        webTimeSyncStarted = true;
+        try {
+            onValue(ref(db, ".info/serverTimeOffset"), snap => { webServerOffsetMs = Number(snap.val() || 0); });
+        } catch {}
+    }
+    function startCountdown(totalSec, syncEndAtMs = 0) {
+        ensureWebTimeSync();
+        if (syncEndAtMs > 0) {
+            const remMs = Math.max(0, syncEndAtMs - (Date.now() + webServerOffsetMs));
+            examEndPerf = performance.now() + remMs;
+        } else {
+            if (examEndPerf > 0) return;
+            examEndPerf = performance.now() + totalSec * 1000;
+        }
         clearInterval(countdownTimer);
         countdownTimer = setInterval(() => {
             const rem = Math.max(0, Math.floor((examEndPerf - performance.now()) / 1000));
@@ -1189,6 +1219,12 @@
         if (!auto && !confirm("Xác nhận nộp bài thi?")) return;
         isSubmitted = true;
         const res = gradeExam();
+        const isZeroLeakWeb = Boolean(sessionContent?.docx_exam?.zero_answer_leak || currentMeta?.zero_answer_leak);
+        if (isZeroLeakWeb) {
+            const ansCnt = Object.keys(answers || {}).length;
+            const totCnt = (renderedQuestions || []).length;
+            res.summary = `Đã nộp ${ansCnt}/${totCnt} câu (Chờ điểm tạm thời)`;
+        }
         const risk = computeRiskScore(res.anomaly);
         const shield = detectShield();
         stopAllTracking();
@@ -1235,6 +1271,39 @@
                 <p style="color:#64748b; font-size:13px;">Tín hiệu giám sát đã tự động ngắt hoàn toàn. Em có thể đóng trình duyệt.</p>
                 <button class="btn-main" style="max-width:220px; margin-top:12px;" onclick="location.reload()">Thoát về trang đầu</button>
             </div>`;
+    
+        attachWebTwoTierScorePanel();
+    }
+
+    function attachWebTwoTierScorePanel() {
+        const body = document.getElementById("examBody");
+        if (!body || !sessionId || !studentKey) return;
+        let box = document.getElementById("twoTierScoreBox");
+        if (!box) {
+            box = document.createElement("div");
+            box.id = "twoTierScoreBox";
+            box.className = "es-tier-box";
+            box.innerHTML = '<b>⏳ Đang chờ Trạm Hội đồng tự động chấm Điểm tạm thời...</b><div style="font-size:12.5px;margin-top:4px;opacity:.85">Vui lòng giữ mở trang này trong giây lát để nhận Điểm tạm thời (không hiển thị đáp án).</div>';
+            const card = body.querySelector(".q-card") || body;
+            card.appendChild(box);
+        }
+        let latestProv = null, latestOff = null;
+        const paint = () => {
+            if (latestOff && latestOff.official_score !== undefined && latestOff.official_score !== null) {
+                box.className = "es-tier-box official";
+                const trk = latestOff.track_text ? `<div style="margin-top:4px;font-size:13px"><b>Phân môn:</b> ${escapeHtml(latestOff.track_text)}</div>` : "";
+                const pen = Number(latestOff.penalty_pct || 0) > 0 ? `<div style="margin-top:4px;font-size:13px;color:#b91c1c">⚠️ Xử lý quy chế: -${latestOff.penalty_pct}%</div>` : "";
+                box.innerHTML = `<div style="font-size:12px;font-weight:700;text-transform:uppercase">✅ Điểm Chính Thức (Hội đồng thi đã công bố)</div><div style="font-size:26px;font-weight:800;margin-top:2px">${Number(latestOff.official_score).toFixed(2)} điểm</div>${trk}${pen}`;
+            } else if (latestProv && latestProv.score_10 !== undefined && latestProv.score_10 !== null) {
+                box.className = "es-tier-box";
+                const trk = latestProv.track_text ? `<div style="margin-top:4px;font-size:13px"><b>Phân môn:</b> ${escapeHtml(latestProv.track_text)}</div>` : "";
+                box.innerHTML = `<div style="font-size:12px;font-weight:700;text-transform:uppercase">⏳ Điểm Tạm Thời (Chờ Hội đồng chốt chính thức)</div><div style="font-size:26px;font-weight:800;margin-top:2px">${Number(latestProv.score_10).toFixed(2)} điểm</div>${trk}<div style="font-size:12px;margin-top:4px;opacity:.85">Điểm sẽ tự chuyển sang <b>Chính thức</b> ngay khi Hội đồng thi bấm Công bố.</div>`;
+            }
+        };
+        try {
+            onValue(ref(db, `mobile_sessions/${sessionId}/provisional_results/${studentKey}`), s => { if (s.exists()) { latestProv = s.val(); paint(); } });
+            onValue(ref(db, `mobile_sessions/${sessionId}/official_results/${studentKey}`), s => { if (s.exists()) { latestOff = s.val(); paint(); } });
+        } catch {}
     };
 
     function startHeartbeat() {

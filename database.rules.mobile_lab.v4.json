@@ -1,0 +1,109 @@
+{
+  "rules": {
+    "mobile_school": {
+      ".read": "auth != null",
+      ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)"
+    },
+    "mobile_users": {
+      ".read": "auth != null && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || !root.child('mobile_users').exists())",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && ((auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true) || (!root.child('mobile_users').exists() && auth.uid === $uid))"
+      }
+    },
+    "mobile_qbank": {
+      "$grade": {
+        "$subject": {
+          "$subTrack": {
+            ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child($subject).val() === true) || (root.child('mobile_users').child(auth.uid).child('roles').child('subject_teacher').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child($subject).val() === true && ($subTrack === 'core' || root.child('mobile_users').child(auth.uid).child('scopes').child('sub_subjects').child($subTrack).val() === true)))",
+            "$qId": {
+              ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child($subject).val() === true) || (root.child('mobile_users').child(auth.uid).child('roles').child('subject_teacher').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child($subject).val() === true && ($subTrack === 'core' || root.child('mobile_users').child(auth.uid).child('scopes').child('sub_subjects').child($subTrack).val() === true) && (!data.exists() || data.child('status').val() === 'draft') && newData.child('status').val() !== 'approved'))"
+            }
+          }
+        }
+      }
+    },
+    "mobile_vault": {
+      "catalog": {
+        ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true)",
+        "$examId": {
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && (!data.exists() || data.child('sealed').val() !== true) && newData.child('sealed').val() !== true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child(newData.child('subject').val()).val() === true))"
+        }
+      },
+      "papers": {
+        ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)",
+        "$examId": {
+          ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && data.child('sealed').val() !== true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child(data.child('subject').val()).val() === true))",
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && (!data.exists() || data.child('sealed').val() !== true) && newData.child('sealed').val() !== true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child(newData.child('subject').val()).val() === true))"
+        }
+      },
+      "answer_keys": {
+        ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)",
+        "$examId": {
+          ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && root.child('mobile_vault').child('papers').child($examId).child('sealed').val() !== true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child(data.child('subject').val()).val() === true))",
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || (root.child('mobile_users').child(auth.uid).child('roles').child('dept_head').val() === true && root.child('mobile_vault').child('papers').child($examId).child('sealed').val() !== true && root.child('mobile_users').child(auth.uid).child('scopes').child('subjects').child(newData.child('subject').val()).val() === true))"
+        }
+      }
+    },
+    "mobile_cycles": {
+      ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true",
+      ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)"
+    },
+    "mobile_audit_logs": {
+      ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)",
+      "$logId": {
+        ".write": "auth != null && !data.exists() && newData.exists()"
+      }
+    },
+    "mobile_sessions": {
+      "$sessionId": {
+        "meta": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "exam_content": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "roster": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "info": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "students": {
+          ".read": "auth != null",
+          ".write": "auth != null",
+          "$studentKey": {
+            ".read": true,
+            ".write": "auth != null || (!data.exists() || data.child('state').val() !== 'submitted')"
+          }
+        },
+        "provisional_results": {
+          ".read": true,
+          "$sbdKey": {
+            ".write": "auth != null"
+          }
+        },
+        "official_results": {
+          ".read": "auth != null || root.child('mobile_sessions').child($sessionId).child('meta').child('official_published').val() === true",
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)"
+        }
+      }
+    },
+    "mobile_evidence": {
+      "$sessionId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        "$studentKey": {
+          "$photoId": {
+            ".read": "auth != null",
+            ".write": "auth != null || !data.exists()"
+          }
+        }
+      }
+    }
+  }
+}

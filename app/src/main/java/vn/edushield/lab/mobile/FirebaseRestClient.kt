@@ -119,6 +119,23 @@ class FirebaseRestClient(
         }
     }
 
+    @Volatile
+    private var serverTimeOffsetMs: Long = 0L
+
+    fun serverNowMs(): Long = System.currentTimeMillis() + serverTimeOffsetMs
+
+    fun fetchTwoTierResult(
+        sessionId: String,
+        studentKey: String,
+        onResult: (JSONObject?, JSONObject?) -> Unit
+    ) {
+        controlPool.execute {
+            val prov = getJson("$dbBase/mobile_sessions/$sessionId/provisional_results/$studentKey.json")
+            val off = getJson("$dbBase/mobile_sessions/$sessionId/official_results/$studentKey.json")
+            onResult(prov, off)
+        }
+    }
+
     fun fetchExamContent(
         sessionId: String,
         meta: SessionMeta,
@@ -279,6 +296,10 @@ class FirebaseRestClient(
                 readTimeout = 8000
             }
             if (conn.responseCode !in 200..299) return null
+            val srvDate = conn.date
+            if (srvDate > 1700000000000L) {
+                serverTimeOffsetMs = srvDate - System.currentTimeMillis()
+            }
             val txt = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
             if (txt.isEmpty() || txt == "null") null else JSONObject(txt)
         } catch (_: Exception) {

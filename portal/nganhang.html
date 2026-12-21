@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ngân hàng Câu hỏi & Két sắt Đề Tích hợp — EduShield Portal</title>
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <style>
+    .es-word-table { border-collapse: collapse; margin: 8px 0; font-size: 13px; max-width: 100%; background: #fff; }
+    .es-word-table th, .es-word-table td { border: 1px solid #94a3b8; padding: 5px 9px; text-align: left; }
+    .es-word-table th { background: #f1f5f9; font-weight: 700; }
+    .es-q-img { max-width: 100%; max-height: 240px; border-radius: 6px; margin: 6px 0; display: block; border: 1px solid #e2e8f0; }
+    .q-box { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
+    .q-box.has-err { border-color: #ef4444; background: #fef2f2; }
+    .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 12.5px; }
+    .opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; margin-top: 8px; }
+    .opt-pill { padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 7px; background: #f8fafc; font-size: 13.5px; }
+    .opt-pill.ans-ok { border-color: #16a34a; background: #dcfce7; font-weight: 600; }
+    .hide-ans .ans-ok { border-color: #e2e8f0 !important; background: #f8fafc !important; font-weight: 400 !important; }
+    .hide-ans .ans-secret { display: none !important; }
+    .sealed-box { border: 2px dashed #1d4ed8; background: linear-gradient(135deg, #eff6ff, #f8fafc); border-radius: 14px; padding: 20px; }
+    .track-row { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #f8fafc; }
+    .num-inp { width: 72px !important; text-align: center; padding: 6px !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>📚</span>
+      <div>
+        Ngân hàng Câu hỏi & Két sắt Đề Tích hợp
+        <small>Đọc chuẩn bảng Word &lt;table&gt; • Phân quyền theo phân môn • Tách Đề sạch & Đáp án (Zero-Answer-Leak)</small>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <a href="./index.html" class="btn btn-outline btn-sm">← Về Cổng chính</a>
+      <span id="staffInfo" style="font-size:13px;opacity:.9"></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="msgBox" class="alert hidden"></div>
+
+    <div id="mainContent" class="hidden">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="tabBank">1. Ngân hàng Câu hỏi & Duyệt phân môn</button>
+        <button class="tab-btn" data-tab="tabAssemble">2. Lắp ghép Đề thi (Ma trận / Ghép Word tích hợp)</button>
+        <button class="tab-btn" data-tab="tabVault">3. Két sắt Đề thi (Niêm phong)</button>
+      </div>
+
+      <!-- ==================== TAB 1: NGAN HANG CAU HOI ==================== -->
+      <section id="tabBank" class="card">
+        <h3 style="margin-top:0">Kho Ngân hàng Câu hỏi theo Khối • Môn • Phân môn</h3>
+        <div class="form-grid" style="margin-bottom:14px">
+          <div>
+            <label for="bGrade">Khối lớp</label>
+            <select id="bGrade">
+              <option value="6">Khối 6</option>
+              <option value="7">Khối 7</option>
+              <option value="8" selected>Khối 8</option>
+              <option value="9">Khối 9</option>
+            </select>
+          </div>
+          <div>
+            <label for="bSubject">Môn học (tự lọc theo quyền)</label>
+            <select id="bSubject"></select>
+          </div>
+          <div>
+            <label for="bTrack">Phân môn / Mạch kiến thức</label>
+            <select id="bTrack"></select>
+          </div>
+          <div>
+            <label for="bTopic">Chủ đề / Bài học khi nhập mới</label>
+            <input id="bTopic" type="text" placeholder="VD: Chương II - Hằng đẳng thức" />
+          </div>
+        </div>
+
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px;background:#f8fafc;margin-bottom:16px">
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+            <div style="flex:1;min-width:240px">
+              <label for="bDocxFile">Nhập câu hỏi từ tệp (.docx, .txt, .md, .json — hỗ trợ bảng, gạch chân/tô đỏ, [HDG], OMML/LaTeX)</label>
+              <input id="bDocxFile" type="file" accept=".docx,.txt,.md,.json" />
+            </div>
+            <div>
+              <label for="bFallbackLv">Nếu câu quên gắn mức độ</label>
+              <select id="bFallbackLv">
+                <option value="auto" selected>🤖 Tự ước lượng (LevelResolver)</option>
+                <option value="NB">Áp mức chung [NB]</option>
+                <option value="TH">Áp mức chung [TH]</option>
+                <option value="VD">Áp mức chung [VD]</option>
+              </select>
+            </div>
+            <div>
+              <button id="btnToggleBankAns" type="button" class="btn btn-outline btn-sm">🙈 Ẩn/Hiện đáp án</button>
+              <button id="btnSaveBankImport" type="button" class="btn btn-ok" disabled>📥 Lưu vào Ngân hàng</button>
+            </div>
+          </div>
+          <details style="margin-top:10px">
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#1d4ed8">📋 Hoặc dán trực tiếp văn bản / Markdown câu hỏi (không cần lưu tệp)</summary>
+            <div style="margin-top:8px">
+              <textarea id="bPasteText" rows="5" placeholder="Dán câu hỏi dạng: Câu 1. [NB] ... A. ... *B. ... [HDG] Đáp án đúng: B."></textarea>
+              <button id="btnParsePaste" type="button" class="btn btn-outline btn-sm" style="margin-top:6px">⚡ Phân tích văn bản vừa dán</button>
+            </div>
+          </details>
+          <div id="bankImportSummary" style="margin-top:10px;font-size:13.5px;font-weight:600"></div>
+          <div id="bankImportPreview" style="max-height:380px;overflow-y:auto;margin-top:10px"></div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h4 style="margin:0">Danh sách câu hỏi trong nhánh đang chọn</h4>
+            <select id="bStatusFilter" style="width:auto;padding:5px 10px">
+              <option value="all">Tất cả trạng thái</option>
+              <option value="draft">📝 Nháp (draft)</option>
+              <option value="pending_review">⏳ Chờ duyệt (pending_review)</option>
+              <option value="approved">✅ Đã duyệt (approved)</option>
+              <option value="used_cooldown">🔒 Đã thi gần đây (cooldown)</option>
+            </select>
+          </div>
+          <button id="btnReloadBank" class="btn btn-outline btn-sm">↻ Tải lại nhánh này</button>
+        </div>
+        <div id="bankListContainer"></div>
+      </section>
+
+      <!-- ==================== TAB 2: LAP GHEP DE THI ==================== -->
+      <section id="tabAssemble" class="card hidden">
+        <div id="assembleNoPerm" class="alert alert-warn hidden">
+          Chỉ <b>Tổ trưởng chuyên môn</b>, <b>Hội đồng thi</b> hoặc <b>Quản trị hệ thống</b> mới được lắp ghép đề thi vào Két sắt.
+        </div>
+
+        <div id="assembleWorkspace" class="hidden">
+          <h3 style="margin-top:0">Lắp ghép Đề thi (Đơn môn & Môn Tích hợp) → Niêm phong Két sắt</h3>
+
+          <div class="form-grid" style="margin-bottom:14px">
+            <div>
+              <label for="eTitle">Tên đề thi</label>
+              <input id="eTitle" type="text" placeholder="VD: Đề kiểm tra Cuối kì I — KHTN 8 (Mã 01)" />
+            </div>
+            <div>
+              <label for="eGrade">Khối lớp</label>
+              <select id="eGrade">
+                <option value="6">Khối 6</option>
+                <option value="7">Khối 7</option>
+                <option value="8" selected>Khối 8</option>
+                <option value="9">Khối 9</option>
+              </select>
+            </div>
+            <div>
+              <label for="eSubject">Môn học</label>
+              <select id="eSubject"></select>
+            </div>
+            <div>
+              <label for="eDuration">Thời gian (phút)</label>
+              <input id="eDuration" type="number" min="5" max="180" value="45" />
+            </div>
+            <div>
+              <label for="eShuffleMode">Chiến lược đảo câu cho thí sinh</label>
+              <select id="eShuffleMode">
+                <option value="by_track">Giữ khối Phân môn (Lí → Hóa → Sinh) & đảo theo dạng bài</option>
+                <option value="by_type">Giữ 3 phần (I. Trắc nghiệm → II. Đúng/Sai → III. Điền ngắn)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tabs" style="margin-bottom:12px">
+            <button type="button" class="tab-btn active" data-submode="matrix">Cách 1: Rút tự động theo Ma trận Ngân hàng</button>
+            <button type="button" class="tab-btn" data-submode="word">Cách 2: Ghép tệp Word (.docx) theo từng Phân môn</button>
+          </div>
+
+          <!-- Cach 1: Ma tran -->
+          <div id="paneMatrix" style="margin-bottom:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+              <label class="chk-item">
+                <input type="checkbox" id="chkAvoidCooldown" checked />
+                <span>Ưu tiên bỏ qua câu đã thi gần đây (<code>used_cooldown</code>)</span>
+              </label>
+              <button type="button" id="btnRefreshMatrixPool" class="btn btn-outline btn-sm">↻ Đếm lại số câu Đã duyệt trong Ngân hàng</button>
+            </div>
+            <div style="overflow-x:auto">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Phân môn / Mạch</th>
+                    <th>Khả dụng (Đã duyệt)</th>
+                    <th>Số câu [NB]</th>
+                    <th>Số câu [TH]</th>
+                    <th>Số câu [VD]</th>
+                    <th>Số câu [VDC]</th>
+                    <th>Tổng điểm phân môn</th>
+                  </tr>
+                </thead>
+                <tbody id="tblMatrix"></tbody>
+              </table>
+            </div>
+            <div style="margin-top:12px">
+              <button type="button" id="btnDrawMatrix" class="btn btn-primary">⚡ Rút câu từ Ngân hàng & Lắp ghép Đề</button>
+            </div>
+          </div>
+
+          <!-- Cach 2: Ghep Word theo phan mon -->
+          <div id="paneWord" class="hidden" style="margin-bottom:16px">
+            <div class="alert alert-info">
+              Với môn tích hợp (<b>KHTN</b>, <b>LS&ĐL</b>), bạn nạp từng tệp Word riêng của mỗi phân môn (Lí / Hóa / Sinh) và nhập điểm phân bổ (tổng 10,0đ). Hệ thống tự nối số thứ tự liên tục và cho phép đẩy thẳng vào Ngân hàng để tái sử dụng.
+            </div>
+            <div id="trackUploaders"></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">
+              <button type="button" id="btnMergeWordTracks" class="btn btn-primary">🔗 Ghép thành 1 Đề hoàn chỉnh</button>
+              <button type="button" id="btnPushTracksToBank" class="btn btn-outline">📥 Đẩy toàn bộ câu vừa nạp vào Ngân hàng</button>
+            </div>
+          </div>
+
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:18px 0" />
+
+          <!-- KHUNG DUYET MO vs THE NIEM PHONG KIN -->
+          <div id="examReviewPanel" class="hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+              <div>
+                <h4 style="margin:0" id="reviewTitleTxt">Duyệt chi tiết đề thi trước khi Niêm phong</h4>
+                <div id="reviewStatsTxt" style="font-size:13px;color:var(--muted);margin-top:3px"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="btnToggleExamAns" class="btn btn-outline btn-sm">🙈 Ẩn/Hiện đáp án</button>
+                <button type="button" id="btnSaveDraftVault" class="btn btn-outline">💾 Lưu nháp vào Két sắt</button>
+                <button type="button" id="btnSealVault" class="btn btn-ok hidden">🔒 Xác nhận Duyệt & Niêm phong</button>
+              </div>
+            </div>
+            <div id="examReviewList" style="max-height:460px;overflow-y:auto"></div>
+          </div>
+
+          <div id="examSealedCard" class="sealed-box hidden">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px">
+              <div>
+                <span class="badge badge-ok">🔒 ĐÃ NIÊM PHONG TRONG KÉT SẮT (ZERO-ANSWER-LEAK)</span>
+                <h3 id="sealedTitle" style="margin:10px 0 6px"></h3>
+                <div id="sealedSummary" style="font-size:13.5px;color:#334155"></div>
+                <p style="font-size:12.5px;color:var(--muted);margin:10px 0 0">
+                  Toàn bộ nội dung câu hỏi & đáp án đã được xóa khỏi giao diện để chống nhìn trộm. Đề sạch nằm tại <code>mobile_vault/papers</code>, đáp án khóa riêng tại <code>mobile_vault/answer_keys</code>.
+                </p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="btnNewAssemble" class="btn btn-outline btn-sm">+ Lắp ghép đề khác</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: KET SAT DE THI ==================== -->
+      <section id="tabVault" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+          <h3 style="margin:0">Két sắt Đề thi (<code>mobile_vault</code>)</h3>
+          <button id="btnReloadVault" class="btn btn-outline btn-sm">↻ Tải lại Két sắt</button>
+        </div>
+        <div class="alert alert-info">
+          • <b>Tổ trưởng chuyên môn</b> chỉ thấy danh mục đề thuộc môn mình phụ trách và <b>mất quyền sửa/đọc</b> ngay khi Hội đồng thi bấm <b>Niêm phong</b>.<br/>
+          • <b>Hội đồng thi / Quản trị</b> có quyền Niêm phong và Mở duyệt lại (mọi lần mở duyệt đều ghi vào Nhật ký Kiểm toán).
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã đề & Tên đề</th>
+                <th>Khối / Môn</th>
+                <th>Cơ cấu & Phân bổ điểm</th>
+                <th>Trạng thái</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="tblVault"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { auth, db, ref, get, set, update, push, remove, onAuthStateChanged } from "./shared/firebase-core.js";
+    import { escapeHtml, hasRole, hasAnyRole, loadUserProfile, writeAuditLog } from "./shared/rbac.js";
+    import { parseAnyQuestionFile, parseRawText, splitZeroAnswerLeak, LEVEL_META } from "./shared/docx-parser.js";
+
+    const $ = id => document.getElementById(id);
+    let currentUser = null;
+    let currentProfile = null;
+    let schoolData = null;
+
+    let pendingBankImport = null;
+    let bankQuestionsCache = {};
+    let matrixPoolCache = {};
+    let wordTracksCache = {};
+    let assembledExam = null;
+
+    function isBoard() { return hasAnyRole(currentProfile, ["sys_admin", "exam_board"]); }
+    function isDeptHead() { return hasRole(currentProfile, "dept_head"); }
+    function canAssemble() { return isBoard() || isDeptHead(); }
+
+    function showMsg(text, kind = "info") {
+      const box = $("msgBox");
+      box.className = "alert alert-" + kind;
+      box.textContent = text;
+      box.classList.remove("hidden");
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function renderMathIn(el) {
+      if (!el || typeof window.renderMathInElement !== "function") return;
+      try {
+        window.renderMathInElement(el, {
+          delimiters: [
+            { left: "$$", right: "$$", display: true },
+            { left: "\\[", right: "\\]", display: true },
+            { left: "$", right: "$", display: false },
+            { left: "\\(", right: "\\)", display: false }
+          ],
+          throwOnError: false
+        });
+      } catch {}
+    }
+
+    function allowedSubjects() {
+      const all = (schoolData && schoolData.subjects) || {};
+      if (isBoard()) return all;
+      const sc = (currentProfile && currentProfile.scopes && currentProfile.scopes.subjects) || {};
+      const res = {};
+      Object.entries(all).forEach(([code, s]) => { if (sc[code]) res[code] = s; });
+      return res;
+    }
+
+    function allowedTracks(subjCode) {
+      const subj = ((schoolData && schoolData.subjects) || {})[subjCode];
+      if (!subj) return {};
+      const tracks = subj.tracks || { core: subj.name };
+      if (isBoard() || isDeptHead() || subj.type !== "integrated") return tracks;
+      const sc = (currentProfile && currentProfile.scopes && currentProfile.scopes.sub_subjects) || {};
+      const res = {};
+      Object.entries(tracks).forEach(([tk, tn]) => { if (sc[tk]) res[tk] = tn; });
+      return res;
+    }
+
+    function renderQuestionCard(q, index, opts = {}) {
+      const typeLabel = q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : "Điền ngắn");
+      const lvColor = q.level_source === "explicit" ? "#0f766e" : "#b45309";
+      const lvTxt = q.level_source === "explicit" ? `[${q.raw_level || q.level}]` : `[Tự động: ${q.level}]`;
+      const ptBadge = q.points ? `<span class="badge" style="background:#334155">${Number(q.points).toFixed(2).replace(/\.00$/, "")}đ</span>` : "";
+      const trackBadge = q.sub_subject_name ? `<span class="badge" style="background:#4338ca">${escapeHtml(q.sub_subject_name)}</span>` : "";
+      const revBadge = q.reverse_check ? `<span class="badge" style="background:#7c3aed">🔄 Có truy vấn ngược</span>` : "";
+      const statusBadge = opts.status ? `<span class="badge badge-${opts.status === "approved" ? "ok" : (opts.status === "pending_review" ? "warn" : "muted")}">${escapeHtml(opts.status)}</span>` : "";
+
+      let bodyHtml = "";
+      if (q.type === "mc") {
+        const letters = ["A", "B", "C", "D", "E", "F"];
+        bodyHtml = `<div class="opt-grid">` + (q.options || []).map((o, i) => `
+          <div class="opt-pill ${i === q.correct_index ? "ans-ok" : ""}">
+            <b>${letters[i] || i + 1}.</b> ${o}
+          </div>
+        `).join("") + `</div>`;
+      } else if (q.type === "tf") {
+        bodyHtml = `<div style="margin-top:8px;display:flex;flex-direction:column;gap:5px">` +
+          (q.tf_statements || []).map((st, i) => {
+            const isT = Boolean((q.tf_answers || [])[i]);
+            return `<div class="opt-pill ${isT ? "ans-ok" : ""}">
+              <b>${escapeHtml(st.key || String.fromCharCode(97 + i))})</b> ${st.html}
+              <span class="ans-secret badge ${isT ? "badge-ok" : "badge-danger"}" style="margin-left:8px">${isT ? "Đúng" : "Sai"}</span>
+            </div>`;
+          }).join("") + `</div>`;
+      } else {
+        bodyHtml = `<div class="ans-secret" style="margin-top:8px;padding:7px 10px;background:#dcfce7;border:1px solid #16a34a;border-radius:7px;font-size:13.5px">
+          <b>Đáp án điền ngắn:</b> <code>${escapeHtml(q.short_answer || "(Chưa có)")}</code> <span style="color:#475569">(tự động coi dấu phẩy "," tương đương dấu chấm ".")</span>
+        </div>`;
+      }
+
+      const hdgHtml = q.hdg ? `
+        <details class="ans-secret" style="margin-top:8px;font-size:13px">
+          <summary style="cursor:pointer;color:#1d4ed8;font-weight:600">Xem [HDG] & Câu hỏi Truy vấn ngược</summary>
+          <div style="padding:8px;background:#f8fafc;border-radius:7px;margin-top:4px">${q.hdg}</div>
+          ${q.reverse_check ? `<div style="padding:8px;background:#f5f3ff;border-radius:7px;margin-top:4px">
+            <b>🔄 Truy vấn ngược:</b> ${escapeHtml(q.reverse_check.prompt)}<br/>
+            <small>Đáp án kiểm chứng: <b>${escapeHtml((q.reverse_check.options || [])[q.reverse_check.correct_index] || "")}</b></small>
+          </div>` : ""}
+        </details>` : "";
+
+      const errHtml = (q.errors && q.errors.length)
+        ? `<div class="alert alert-err" style="margin:8px 0 0;padding:7px 10px;font-size:12.5px">❌ ${q.errors.map(escapeHtml).join(" • ")}</div>`
+        : "";
+      const warnHtml = (q.warnings && q.warnings.length)
+        ? `<div class="alert alert-warn" style="margin:8px 0 0;padding:7px 10px;font-size:12.5px">⚠️ ${q.warnings.map(escapeHtml).join(" • ")}</div>`
+        : "";
+
+      return `
+        <div class="q-box ${(q.errors && q.errors.length) ? "has-err" : ""}">
+          <div class="q-head">
+            <b>Câu ${index + 1}</b>
+            <span class="badge" style="background:#0369a1">${typeLabel}</span>
+            <span class="badge" style="background:${lvColor}">${lvTxt} (~${q.time_budget_sec || 75}s)</span>
+            ${trackBadge} ${ptBadge} ${revBadge} ${statusBadge}
+            ${q.topic ? `<span style="color:var(--muted)">• ${escapeHtml(q.topic)}</span>` : ""}
+            ${opts.actionsHtml || ""}
+          </div>
+          <div style="font-size:14px">${q.stem_html || ""}</div>
+          ${bodyHtml}
+          ${hdgHtml}
+          ${errHtml}
+          ${warnHtml}
+        </div>
+      `;
+    }
+
+    // ==================== TAB SWITCHING ====================
+    document.querySelectorAll(".tabs .tab-btn[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tabs .tab-btn[data-tab]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const t = btn.dataset.tab;
+        ["tabBank", "tabAssemble", "tabVault"].forEach(id => $(id).classList.toggle("hidden", id !== t));
+        if (t === "tabAssemble" && canAssemble()) refreshAssembleContext();
+        if (t === "tabVault") loadVaultCatalog();
+      });
+    });
+
+    document.querySelectorAll(".tab-btn[data-submode]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn[data-submode]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const m = btn.dataset.submode;
+        $("paneMatrix").classList.toggle("hidden", m !== "matrix");
+        $("paneWord").classList.toggle("hidden", m !== "word");
+      });
+    });
+
+    // ==================== TAB 1: BANK LOGIC ====================
+    function populateBankDropdowns() {
+      const subjs = allowedSubjects();
+      const codes = Object.keys(subjs);
+      $("bSubject").innerHTML = codes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(subjs[c].name)} (${escapeHtml(c)})</option>`).join("")
+        || '<option value="">(Chưa được phân công môn)</option>';
+      populateBankTracks();
+    }
+
+    function populateBankTracks() {
+      const code = $("bSubject").value;
+      const tracks = allowedTracks(code);
+      $("bTrack").innerHTML = Object.entries(tracks).map(([tk, tn]) => `<option value="${escapeHtml(tk)}">${escapeHtml(tn)}</option>`).join("")
+        || '<option value="">(Chưa được phân công phân môn)</option>';
+      loadBankQuestions();
+    }
+
+    $("bGrade").addEventListener("change", loadBankQuestions);
+    $("bSubject").addEventListener("change", populateBankTracks);
+    $("bTrack").addEventListener("change", loadBankQuestions);
+    $("bStatusFilter").addEventListener("change", renderBankList);
+    $("btnReloadBank").addEventListener("click", loadBankQuestions);
+    $("btnToggleBankAns").addEventListener("click", () => $("bankImportPreview").classList.toggle("hide-ans"));
+
+    $("bDocxFile").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        $("bankImportSummary").textContent = "Đang đọc tệp Word & dựng bảng...";
+        const parsed = await parseAnyQuestionFile(file, $("bFallbackLv").value);
+        pendingBankImport = parsed;
+        const s = parsed.summary;
+        $("bankImportSummary").innerHTML =
+          `📄 <b>${escapeHtml(file.name)}</b>: ${s.total} câu (${s.mc} MC • ${s.tf} Đ/S • ${s.short} Điền ngắn) • ` +
+          `${s.reverseCount} truy vấn ngược • ` +
+          (s.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${s.errorCount} câu bị lỗi cần sửa</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc</span>`);
+        $("bankImportPreview").innerHTML = parsed.questions.map((q, i) => renderQuestionCard(q, i)).join("");
+        renderMathIn($("bankImportPreview"));
+        $("btnSaveBankImport").disabled = (s.total - s.errorCount) <= 0;
+      } catch (err) {
+        showMsg("Lỗi đọc tệp Word: " + (err.message || err), "err");
+      }
+    });
+
+    $("btnParsePaste").addEventListener("click", async () => {
+      const txt = ($("bPasteText").value || "").trim();
+      if (!txt) return showMsg("Hãy dán nội dung câu hỏi vào ô văn bản trước.", "warn");
+      try {
+        const parsed = await parseRawText(txt, "Dan_Truc_Tiep.md", $("bFallbackLv").value);
+        pendingBankImport = parsed;
+        const s = parsed.summary;
+        $("bankImportSummary").innerHTML =
+          `📋 <b>Văn bản dán trực tiếp</b>: ${s.total} câu (${s.mc} MC • ${s.tf} Đ/S • ${s.short} Điền ngắn) • ` +
+          `${s.reverseCount} truy vấn ngược • ` +
+          (s.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${s.errorCount} câu bị lỗi cần sửa</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc</span>`);
+        $("bankImportPreview").innerHTML = parsed.questions.map((q, i) => renderQuestionCard(q, i)).join("");
+        renderMathIn($("bankImportPreview"));
+        $("btnSaveBankImport").disabled = (s.total - s.errorCount) <= 0;
+      } catch (err) {
+        showMsg("Lỗi phân tích văn bản: " + (err.message || err), "err");
+      }
+    });
+
+    $("btnSaveBankImport").addEventListener("click", async () => {
+      if (!pendingBankImport) return;
+      const grade = $("bGrade").value;
+      const subj = $("bSubject").value;
+      const track = $("bTrack").value;
+      if (!subj || !track) return showMsg("Hãy chọn đủ Môn học và Phân môn hợp lệ.", "warn");
+
+      const validQs = pendingBankImport.questions.filter(q => q.errors.length === 0);
+      if (!validQs.length) return showMsg("Không có câu hợp lệ nào để lưu.", "warn");
+
+      const topic = $("bTopic").value.trim();
+      const autoApprove = isBoard() || isDeptHead();
+      const status = autoApprove ? "approved" : "draft";
+      const trackName = (allowedTracks(subj) || {})[track] || track;
+
+      $("btnSaveBankImport").disabled = true;
+      try {
+        const basePath = `mobile_qbank/${grade}/${subj}/${track}`;
+        for (const q of validQs) {
+          const item = {
+            ...q,
+            topic,
+            sub_subject: track,
+            sub_subject_name: trackName,
+            status,
+            author_uid: currentUser.uid,
+            author_email: currentUser.email || "",
+            created_at: Date.now()
+          };
+          delete item.errors;
+          delete item.warnings;
+          await push(ref(db, basePath), item);
+        }
+        await writeAuditLog(currentUser, "IMPORT_QBANK", `${grade}/${subj}/${track}: +${validQs.length} câu (${status})`);
+        showMsg(`Đã lưu ${validQs.length} câu hỏi vào Ngân hàng [${grade}/${subj}/${track}] ở trạng thái "${status}"!`, "ok");
+        pendingBankImport = null;
+        $("bDocxFile").value = "";
+        $("bankImportSummary").textContent = "";
+        $("bankImportPreview").innerHTML = "";
+        await loadBankQuestions();
+      } catch (e) {
+        showMsg("Lỗi ghi Ngân hàng (kiểm tra quyền phân môn): " + (e.message || e), "err");
+      } finally {
+        $("btnSaveBankImport").disabled = false;
+      }
+    });
+
+    async function loadBankQuestions() {
+      const grade = $("bGrade").value;
+      const subj = $("bSubject").value;
+      const track = $("bTrack").value;
+      if (!subj || !track) {
+        $("bankListContainer").innerHTML = '<div class="alert alert-warn">Bạn chưa được phân công Môn/Phân môn nào.</div>';
+        return;
+      }
+      $("bankListContainer").innerHTML = '<p style="color:var(--muted)">Đang tải câu hỏi...</p>';
+      try {
+        const snap = await get(ref(db, `mobile_qbank/${grade}/${subj}/${track}`));
+        bankQuestionsCache = snap.exists() ? snap.val() : {};
+        renderBankList();
+      } catch (e) {
+        $("bankListContainer").innerHTML = `<div class="alert alert-err">Không có quyền đọc nhánh này: ${escapeHtml(e.message || e)}</div>`;
+      }
+    }
+
+    function renderBankList() {
+      const filter = $("bStatusFilter").value;
+      const entries = Object.entries(bankQuestionsCache)
+        .filter(([, q]) => filter === "all" || (q.status || "draft") === filter)
+        .sort((a, b) => (b[1].created_at || 0) - (a[1].created_at || 0));
+
+      if (!entries.length) {
+        $("bankListContainer").innerHTML = '<p style="color:var(--muted)">Chưa có câu hỏi nào trong nhánh/bộ lọc này.</p>';
+        return;
+      }
+      const canReview = isBoard() || isDeptHead();
+      $("bankListContainer").innerHTML = entries.map(([qId, q], idx) => {
+        const st = q.status || "draft";
+        let acts = '<span style="margin-left:auto;display:flex;gap:5px;flex-wrap:wrap">';
+        if (!canReview && st === "draft" && q.author_uid === currentUser.uid) {
+          acts += `<button class="btn btn-outline btn-sm" data-q-act="submit" data-qid="${escapeHtml(qId)}">Gửi duyệt</button>`;
+        }
+        if (canReview && st !== "approved") {
+          acts += `<button class="btn btn-ok btn-sm" data-q-act="approve" data-qid="${escapeHtml(qId)}">✅ Duyệt</button>`;
+        }
+        if (canReview && st === "approved") {
+          acts += `<button class="btn btn-outline btn-sm" data-q-act="draft" data-qid="${escapeHtml(qId)}">↩ Về nháp</button>`;
+        }
+        if (canReview || (st === "draft" && q.author_uid === currentUser.uid)) {
+          acts += `<button class="btn btn-danger btn-sm" data-q-act="del" data-qid="${escapeHtml(qId)}">Xóa</button>`;
+        }
+        acts += "</span>";
+        return renderQuestionCard(q, idx, { status: st, actionsHtml: acts });
+      }).join("");
+      renderMathIn($("bankListContainer"));
+
+      const grade = $("bGrade").value, subj = $("bSubject").value, track = $("bTrack").value;
+      $("bankListContainer").querySelectorAll("[data-q-act]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const act = btn.dataset.qAct, qId = btn.dataset.qid;
+          const qRef = ref(db, `mobile_qbank/${grade}/${subj}/${track}/${qId}`);
+          try {
+            if (act === "del") {
+              if (!confirm("Xóa câu hỏi này khỏi Ngân hàng?")) return;
+              await remove(qRef);
+            } else if (act === "submit") {
+              await update(qRef, { status: "pending_review" });
+            } else if (act === "approve") {
+              await update(qRef, { status: "approved", approved_by: currentUser.email || currentUser.uid, approved_at: Date.now() });
+            } else if (act === "draft") {
+              await update(qRef, { status: "draft" });
+            }
+            await loadBankQuestions();
+          } catch (e) {
+            showMsg("Thao tác thất bại: " + (e.message || e), "err");
+          }
+        });
+      });
+    }
+
+    // ==================== TAB 2: ASSEMBLE & SEAL ====================
+    function populateAssembleSubjects() {
+      const subjs = allowedSubjects();
+      $("eSubject").innerHTML = Object.entries(subjs).map(([c, s]) => `<option value="${escapeHtml(c)}">${escapeHtml(s.name)} (${escapeHtml(c)})</option>`).join("");
+    }
+
+    async function refreshAssembleContext() {
+      const grade = $("eGrade").value;
+      const subjCode = $("eSubject").value;
+      const subj = ((schoolData && schoolData.subjects) || {})[subjCode];
+      if (!subj) return;
+      const tracks = subj.tracks || { core: subj.name };
+      const trackEntries = Object.entries(tracks);
+      const defaultPt = Number((10 / trackEntries.length).toFixed(2));
+
+      // 1) Tai pool cau hoi da duyet cua tung phan mon cho Ma tran
+      matrixPoolCache = {};
+      let rowsHtml = "";
+      for (const [tk, tn] of trackEntries) {
+        let qs = [];
+        try {
+          const snap = await get(ref(db, `mobile_qbank/${grade}/${subjCode}/${tk}`));
+          if (snap.exists()) {
+            qs = Object.entries(snap.val()).map(([id, v]) => ({ qId: id, ...v, sub_subject: tk, sub_subject_name: tn }));
+          }
+        } catch {}
+        const approved = qs.filter(q => q.status === "approved" || q.status === "used_cooldown");
+        matrixPoolCache[tk] = approved;
+        const cnt = lv => approved.filter(q => q.level === lv).length;
+        rowsHtml += `
+          <tr data-track="${escapeHtml(tk)}">
+            <td><b>${escapeHtml(tn)}</b> <small style="color:var(--muted)">(${escapeHtml(tk)})</small></td>
+            <td style="font-size:12.5px">Tổng: <b>${approved.length}</b><br/>NB:${cnt("NB")} • TH:${cnt("TH")} • VD:${cnt("VD")} • VDC:${cnt("VDC")}</td>
+            <td><input class="num-inp" type="number" min="0" value="0" data-lv="NB" /></td>
+            <td><input class="num-inp" type="number" min="0" value="0" data-lv="TH" /></td>
+            <td><input class="num-inp" type="number" min="0" value="0" data-lv="VD" /></td>
+            <td><input class="num-inp" type="number" min="0" value="0" data-lv="VDC" /></td>
+            <td><input class="num-inp" type="number" min="0" max="10" step="0.25" value="${defaultPt}" data-pt="1" /></td>
+          </tr>
+        `;
+      }
+      $("tblMatrix").innerHTML = rowsHtml;
+
+      // 2) Render bo nap file Word theo tung phan mon
+      wordTracksCache = {};
+      $("trackUploaders").innerHTML = trackEntries.map(([tk, tn]) => `
+        <div class="track-row" data-up-track="${escapeHtml(tk)}">
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end">
+            <div style="flex:1;min-width:240px">
+              <label>Phân môn <b>${escapeHtml(tn)}</b> — Chọn tệp Word (.docx)</label>
+              <input type="file" accept=".docx,.txt,.md,.json" data-track-file="${escapeHtml(tk)}" />
+            </div>
+            <div>
+              <label>Tổng điểm phân môn</label>
+              <input class="num-inp" type="number" min="0" max="10" step="0.25" value="${defaultPt}" data-track-pts="${escapeHtml(tk)}" />
+            </div>
+          </div>
+          <div id="upInfo_${escapeHtml(tk)}" style="font-size:12.5px;margin-top:6px;color:var(--muted)">Chưa nạp tệp.</div>
+        </div>
+      `).join("");
+
+      $("trackUploaders").querySelectorAll("[data-track-file]").forEach(inp => {
+        inp.addEventListener("change", async () => {
+          const tk = inp.dataset.trackFile;
+          const file = inp.files && inp.files[0];
+          if (!file) return;
+          const tn = tracks[tk] || tk;
+          try {
+            const parsed = await parseAnyQuestionFile(file, "auto");
+            parsed.questions.forEach(q => { q.sub_subject = tk; q.sub_subject_name = tn; });
+            wordTracksCache[tk] = parsed;
+            const s = parsed.summary;
+            $("upInfo_" + tk).innerHTML = `✅ <b>${escapeHtml(file.name)}</b>: ${s.total} câu (${s.mc} MC, ${s.tf} Đ/S, ${s.short} Điền ngắn) ` +
+              (s.errorCount ? `<span style="color:#b91c1c">• ❌ ${s.errorCount} câu lỗi</span>` : `<span style="color:#15803d">• 0 lỗi</span>`);
+          } catch (e) {
+            $("upInfo_" + tk).innerHTML = `<span style="color:#b91c1c">Lỗi đọc tệp: ${escapeHtml(e.message || e)}</span>`;
+          }
+        });
+      });
+    }
+
+    $("eGrade").addEventListener("change", refreshAssembleContext);
+    $("eSubject").addEventListener("change", refreshAssembleContext);
+    $("btnRefreshMatrixPool").addEventListener("click", refreshAssembleContext);
+    $("btnToggleExamAns").addEventListener("click", () => $("examReviewList").classList.toggle("hide-ans"));
+
+    function distributeTrackPoints(qs, trackPts) {
+      if (!qs.length) return;
+      const perQ = Number((trackPts / qs.length).toFixed(4));
+      qs.forEach(q => { q.points = perQ; });
+    }
+
+    function showAssembledPreview(examObj) {
+      assembledExam = examObj;
+      $("examSealedCard").classList.add("hidden");
+      $("examReviewPanel").classList.remove("hidden");
+      $("btnSealVault").classList.toggle("hidden", !isBoard());
+
+      const qs = examObj.questions;
+      const errCnt = qs.filter(q => q.errors && q.errors.length).length;
+      const totalPts = qs.reduce((s, q) => s + Number(q.points || 0), 0);
+      const trackSummary = Object.entries(examObj.track_points || {})
+        .map(([tn, pt]) => `${tn}: ${pt}đ`).join(" • ");
+
+      $("reviewTitleTxt").textContent = `Duyệt đề: ${examObj.title}`;
+      $("reviewStatsTxt").innerHTML =
+        `Tổng <b>${qs.length} câu</b> • Tổng điểm: <b>${totalPts.toFixed(2).replace(/\.00$/, "")}đ</b> (${escapeHtml(trackSummary)}) • ` +
+        (errCnt > 0 ? `<span style="color:#b91c1c;font-weight:700">❌ ${errCnt} câu bị lỗi</span>` : `<span style="color:#15803d;font-weight:700">✅ 0 lỗi</span>`);
+
+      $("examReviewList").innerHTML = qs.map((q, i) => renderQuestionCard(q, i)).join("");
+      renderMathIn($("examReviewList"));
+      $("examReviewPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    $("btnDrawMatrix").addEventListener("click", () => {
+      const grade = $("eGrade").value;
+      const subjCode = $("eSubject").value;
+      const subj = ((schoolData && schoolData.subjects) || {})[subjCode];
+      const tracks = (subj && subj.tracks) || { core: subjCode };
+      const avoidCooldown = $("chkAvoidCooldown").checked;
+      const picked = [];
+      const trackPoints = {};
+      const shortages = [];
+
+      $("tblMatrix").querySelectorAll("tr[data-track]").forEach(tr => {
+        const tk = tr.dataset.track;
+        const tn = tracks[tk] || tk;
+        const pool = (matrixPoolCache[tk] || []).slice();
+        const pt = Number(tr.querySelector("[data-pt]").value || 0);
+        const trackPicked = [];
+
+        ["NB", "TH", "VD", "VDC"].forEach(lv => {
+          const need = parseInt(tr.querySelector(`[data-lv="${lv}"]`).value || "0", 10);
+          if (need <= 0) return;
+          let cands = pool.filter(q => q.level === lv && (!avoidCooldown || q.status !== "used_cooldown"));
+          if (cands.length < need && avoidCooldown) {
+            cands = pool.filter(q => q.level === lv);
+          }
+          if (cands.length < need) shortages.push(`${tn} [${lv}]: cần ${need}, chỉ có ${cands.length}`);
+          // Xao tron Fisher-Yates
+          for (let i = cands.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [cands[i], cands[j]] = [cands[j], cands[i]];
+          }
+          trackPicked.push(...cands.slice(0, need).map(q => ({ ...q, errors: [], warnings: [] })));
+        });
+
+        if (trackPicked.length) {
+          distributeTrackPoints(trackPicked, pt);
+          trackPoints[tn] = pt;
+          picked.push(...trackPicked);
+        }
+      });
+
+      if (shortages.length) return showMsg("Ngân hàng chưa đủ câu đã duyệt: " + shortages.join("; "), "warn");
+      if (!picked.length) return showMsg("Hãy nhập số câu (>0) ở ít nhất 1 ô mức độ trong bảng Ma trận.", "warn");
+
+      const title = $("eTitle").value.trim() || `Đề ${subj.name} ${grade} (Ma trận)`;
+      showAssembledPreview({
+        title, grade, subject: subjCode, subject_name: subj.name,
+        duration_min: parseInt($("eDuration").value || "45", 10),
+        shuffle_mode: $("eShuffleMode").value,
+        source: "matrix",
+        track_points: trackPoints,
+        questions: picked
+      });
+    });
+
+    $("btnMergeWordTracks").addEventListener("click", () => {
+      const grade = $("eGrade").value;
+      const subjCode = $("eSubject").value;
+      const subj = ((schoolData && schoolData.subjects) || {})[subjCode];
+      const tracks = (subj && subj.tracks) || { core: subjCode };
+      const merged = [];
+      const trackPoints = {};
+
+      Object.entries(tracks).forEach(([tk, tn]) => {
+        const parsed = wordTracksCache[tk];
+        if (!parsed || !parsed.questions.length) return;
+        const ptInp = $("trackUploaders").querySelector(`[data-track-pts="${tk}"]`);
+        const pt = Number((ptInp && ptInp.value) || 0);
+        const cloned = parsed.questions.map(q => ({ ...q }));
+        distributeTrackPoints(cloned, pt);
+        trackPoints[tn] = pt;
+        merged.push(...cloned);
+      });
+
+      if (!merged.length) return showMsg("Hãy chọn ít nhất 1 tệp Word (.docx) ở các ô phân môn phía trên.", "warn");
+      const title = $("eTitle").value.trim() || `Đề ${subj.name} ${grade} (Ghép Word)`;
+      showAssembledPreview({
+        title, grade, subject: subjCode, subject_name: subj.name,
+        duration_min: parseInt($("eDuration").value || "45", 10),
+        shuffle_mode: $("eShuffleMode").value,
+        source: "word_merge",
+        track_points: trackPoints,
+        questions: merged
+      });
+    });
+
+    $("btnPushTracksToBank").addEventListener("click", async () => {
+      const grade = $("eGrade").value;
+      const subjCode = $("eSubject").value;
+      let totalSaved = 0;
+      try {
+        for (const [tk, parsed] of Object.entries(wordTracksCache)) {
+          const valid = (parsed.questions || []).filter(q => q.errors.length === 0);
+          for (const q of valid) {
+            const item = {
+              ...q, status: "approved",
+              author_uid: currentUser.uid, author_email: currentUser.email || "",
+              created_at: Date.now()
+            };
+            delete item.errors; delete item.warnings;
+            await push(ref(db, `mobile_qbank/${grade}/${subjCode}/${tk}`), item);
+            totalSaved++;
+          }
+        }
+        if (!totalSaved) return showMsg("Chưa có câu hỏi hợp lệ nào để đẩy vào Ngân hàng.", "warn");
+        await writeAuditLog(currentUser, "PUSH_WORD_TO_QBANK", `${grade}/${subjCode}: +${totalSaved} câu (approved)`);
+        showMsg(`Đã đẩy ${totalSaved} câu hợp lệ vào Ngân hàng câu hỏi để tái sử dụng cho các kỳ sau!`, "ok");
+      } catch (e) {
+        showMsg("Lỗi đẩy vào Ngân hàng: " + (e.message || e), "err");
+      }
+    });
+
+    async function saveExamToVault(sealNow) {
+      if (!assembledExam) return;
+      const errCnt = assembledExam.questions.filter(q => q.errors && q.errors.length).length;
+      if (errCnt > 0) return showMsg(`Còn ${errCnt} câu bị lỗi (khung đỏ). Hãy sửa tệp Word gốc trước khi lưu Két sắt!`, "err");
+      if (sealNow && !isBoard()) return showMsg("Chỉ Hội đồng thi / Quản trị mới được quyền Niêm phong đề.", "err");
+
+      const examId = assembledExam.examId || (`EX_${assembledExam.subject}${assembledExam.grade}_${Date.now().toString(36).toUpperCase()}`);
+      const { cleanQuestions, answerKeys } = splitZeroAnswerLeak(assembledExam.questions);
+
+      const summary = {
+        total: cleanQuestions.length,
+        mc: cleanQuestions.filter(q => q.type === "mc").length,
+        tf: cleanQuestions.filter(q => q.type === "tf").length,
+        short: cleanQuestions.filter(q => q.type === "short").length,
+        track_points: assembledExam.track_points || {}
+      };
+
+      const catalogRec = {
+        examId,
+        title: assembledExam.title,
+        grade: assembledExam.grade,
+        subject: assembledExam.subject,
+        subject_name: assembledExam.subject_name,
+        duration_min: assembledExam.duration_min,
+        shuffle_mode: assembledExam.shuffle_mode,
+        sealed: Boolean(sealNow),
+        summary,
+        created_by: currentUser.email || currentUser.uid,
+        updated_at: Date.now()
+      };
+
+      try {
+        // Luu answer_keys truoc khi bat sealed: true (de thoa Rules)
+        await set(ref(db, `mobile_vault/answer_keys/${examId}`), {
+          examId,
+          subject: assembledExam.subject,
+          grade: assembledExam.grade,
+          track_points: assembledExam.track_points || {},
+          keys: answerKeys,
+          updated_at: Date.now()
+        });
+        await set(ref(db, `mobile_vault/papers/${examId}`), {
+          ...catalogRec,
+          questions: cleanQuestions
+        });
+        await set(ref(db, `mobile_vault/catalog/${examId}`), catalogRec);
+
+        await writeAuditLog(currentUser, sealNow ? "SEAL_EXAM_VAULT" : "SAVE_EXAM_DRAFT", `${examId} (${assembledExam.title}) | ${cleanQuestions.length} câu`);
+
+        if (sealNow) {
+          // CHONG NHIN TROM: Xoa sach DOM cau hoi ngay lap tuc va hien The Niem Phong
+          $("examReviewList").innerHTML = "";
+          $("examReviewPanel").classList.add("hidden");
+          $("sealedTitle").textContent = `${examId} — ${assembledExam.title}`;
+          const tpTxt = Object.entries(summary.track_points).map(([k, v]) => `${k}: ${v}đ`).join(" • ");
+          $("sealedSummary").textContent = `Khối ${assembledExam.grade} • ${assembledExam.subject_name} • ${summary.total} câu (${summary.mc} MC, ${summary.tf} Đ/S, ${summary.short} Điền ngắn) • ${tpTxt}`;
+          $("examSealedCard").classList.remove("hidden");
+          assembledExam = null;
+          showMsg(`Đã Niêm phong đề [${examId}] vào Két sắt thành công! Nội dung đã được đóng kín khỏi màn hình.`, "ok");
+        } else {
+          assembledExam.examId = examId;
+          showMsg(`Đã lưu bản nháp đề [${examId}] vào Két sắt (Chờ Hội đồng thi duyệt & Niêm phong).`, "ok");
+        }
+      } catch (e) {
+        showMsg("Lỗi lưu Két sắt (kiểm tra đã Publish Rules v4.1 chưa): " + (e.message || e), "err");
+      }
+    }
+
+    $("btnSaveDraftVault").addEventListener("click", () => saveExamToVault(false));
+    $("btnSealVault").addEventListener("click", () => {
+      if (!confirm("Xác nhận Niêm phong đề này? Sau khi Niêm phong, Tổ trưởng sẽ mất quyền đọc/sửa và nội dung câu hỏi sẽ ẩn kín khỏi màn hình.")) return;
+      saveExamToVault(true);
+    });
+    $("btnNewAssemble").addEventListener("click", () => {
+      $("examSealedCard").classList.add("hidden");
+      $("eTitle").value = "";
+    });
+
+    // ==================== TAB 3: VAULT CATALOG ====================
+    async function loadVaultCatalog() {
+      $("tblVault").innerHTML = '<tr><td colspan="5" style="color:var(--muted)">Đang tải Két sắt...</td></tr>';
+      try {
+        const snap = await get(ref(db, "mobile_vault/catalog"));
+        const all = snap.exists() ? Object.values(snap.val()) : [];
+        const allowed = allowedSubjects();
+        const visible = all
+          .filter(x => isBoard() || Boolean(allowed[x.subject]))
+          .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+
+        if (!visible.length) {
+          $("tblVault").innerHTML = '<tr><td colspan="5" style="color:var(--muted)">Két sắt chưa có đề thi nào thuộc phạm vi của bạn.</td></tr>';
+          return;
+        }
+        $("tblVault").innerHTML = visible.map(ex => {
+          const s = ex.summary || {};
+          const tp = Object.entries(s.track_points || {}).map(([k, v]) => `${k} ${v}đ`).join(" • ");
+          return `
+            <tr>
+              <td><b>${escapeHtml(ex.title)}</b><br/><code style="font-size:12px">${escapeHtml(ex.examId)}</code></td>
+              <td>Khối ${escapeHtml(ex.grade)}<br/><b>${escapeHtml(ex.subject_name || ex.subject)}</b></td>
+              <td style="font-size:12.5px">${s.total || 0} câu (${s.mc || 0} MC • ${s.tf || 0} Đ/S • ${s.short || 0} Điền ngắn)<br/>${escapeHtml(tp)}</td>
+              <td>${ex.sealed ? '<span class="badge badge-ok">🔒 Đã niêm phong</span>' : '<span class="badge badge-warn">📝 Chờ niêm phong</span>'}</td>
+              <td style="white-space:nowrap">
+                ${isBoard() && !ex.sealed ? `<button class="btn btn-ok btn-sm" data-v-act="seal" data-eid="${escapeHtml(ex.examId)}">🔒 Niêm phong</button>` : ""}
+                ${isBoard() ? `<button class="btn btn-outline btn-sm" data-v-act="reopen" data-eid="${escapeHtml(ex.examId)}">👁️ Mở duyệt</button>` : ""}
+                ${(!ex.sealed || isBoard()) ? `<button class="btn btn-danger btn-sm" data-v-act="del" data-eid="${escapeHtml(ex.examId)}">Xóa</button>` : ""}
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+        $("tblVault").querySelectorAll("[data-v-act]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const act = btn.dataset.vAct, eid = btn.dataset.eid;
+            try {
+              if (act === "seal") {
+                if (!confirm(`Niêm phong đề ${eid}?`)) return;
+                await update(ref(db, `mobile_vault/papers/${eid}`), { sealed: true, updated_at: Date.now() });
+                await update(ref(db, `mobile_vault/catalog/${eid}`), { sealed: true, updated_at: Date.now() });
+                await writeAuditLog(currentUser, "SEAL_EXAM_VAULT", eid);
+                showMsg(`Đã Niêm phong đề ${eid}.`, "ok");
+                await loadVaultCatalog();
+              } else if (act === "reopen") {
+                if (!confirm(`Mở xem lại nội dung đề ${eid}? Hành động này sẽ được ghi vào Nhật ký Kiểm toán — hãy chắc chắn KHÔNG bật máy chiếu!`)) return;
+                const [pSnap, kSnap] = await Promise.all([
+                  get(ref(db, `mobile_vault/papers/${eid}`)),
+                  get(ref(db, `mobile_vault/answer_keys/${eid}`))
+                ]);
+                if (!pSnap.exists()) return showMsg("Không tìm thấy dữ liệu đề.", "err");
+                const paper = pSnap.val();
+                const keys = (kSnap.exists() && kSnap.val().keys) || {};
+                const fullQs = (paper.questions || []).map(q => {
+                  const k = keys[q.qKey] || {};
+                  return {
+                    ...q,
+                    correct_index: k.correct_index ?? -1,
+                    tf_answers: k.tf_answers || [],
+                    short_answer: k.short_answer || "",
+                    hdg: k.hdg || "",
+                    reverse_check: q.reverse_check ? { ...q.reverse_check, correct_index: k.reverse_correct_index ?? -1 } : null,
+                    errors: [], warnings: []
+                  };
+                });
+                await writeAuditLog(currentUser, "REOPEN_VAULT_REVIEW", `Mở duyệt lại đề ${eid}`);
+                document.querySelector('.tab-btn[data-tab="tabAssemble"]').click();
+                showAssembledPreview({
+                  examId: eid,
+                  title: paper.title,
+                  grade: paper.grade,
+                  subject: paper.subject,
+                  subject_name: paper.subject_name,
+                  duration_min: paper.duration_min,
+                  shuffle_mode: paper.shuffle_mode,
+                  track_points: (paper.summary && paper.summary.track_points) || {},
+                  questions: fullQs
+                });
+              } else if (act === "del") {
+                if (!confirm(`Xóa hoàn toàn đề ${eid} khỏi Két sắt?`)) return;
+                await remove(ref(db, `mobile_vault/catalog/${eid}`));
+                await remove(ref(db, `mobile_vault/papers/${eid}`));
+                await remove(ref(db, `mobile_vault/answer_keys/${eid}`));
+                await writeAuditLog(currentUser, "DELETE_EXAM_VAULT", eid);
+                await loadVaultCatalog();
+              }
+            } catch (e) {
+              showMsg("Lỗi thao tác Két sắt: " + (e.message || e), "err");
+            }
+          });
+        });
+      } catch (e) {
+        $("tblVault").innerHTML = `<tr><td colspan="5" style="color:#b91c1c">Lỗi đọc Két sắt: ${escapeHtml(e.message || e)}</td></tr>`;
+      }
+    }
+    $("btnReloadVault").addEventListener("click", loadVaultCatalog);
+
+    // ==================== BOOTSTRAP ====================
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) { location.href = "./index.html"; return; }
+      currentUser = user;
+      currentProfile = await loadUserProfile(user.uid);
+      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board", "dept_head", "subject_teacher"])) {
+        showMsg("Bạn không có quyền truy cập phân hệ Ngân hàng Câu hỏi.", "err");
+        return;
+      }
+      $("staffInfo").textContent = currentProfile.name || user.email;
+      const scSnap = await get(ref(db, "mobile_school"));
+      schoolData = scSnap.exists() ? scSnap.val() : { subjects: {} };
+
+      $("mainContent").classList.remove("hidden");
+      populateBankDropdowns();
+      if (canAssemble()) {
+        $("assembleWorkspace").classList.remove("hidden");
+        populateAssembleSubjects();
+      } else {
+        $("assembleNoPerm").classList.remove("hidden");
+      }
+    });
+  </script>
+</body>
+</html>

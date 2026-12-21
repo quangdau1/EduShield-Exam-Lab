@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản trị Hệ thống & Phân quyền — EduShield Portal</title>
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>⚙️</span>
+      <div>
+        Quản trị Hệ thống & Phân quyền (RBAC)
+        <small>Danh mục Khối/Lớp • Môn đơn & Môn tích hợp (KHTN, LS&ĐL) • 7 Vai trò • Nhật ký Kiểm toán</small>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <a href="./index.html" class="btn btn-outline btn-sm">← Về Cổng chính</a>
+      <span id="adminInfo" style="font-size:13px;opacity:.9"></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="msgBox" class="alert hidden"></div>
+
+    <div id="mainContent" class="hidden">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="tabCatalog">1. Khối/Lớp & Môn tích hợp</button>
+        <button class="tab-btn" data-tab="tabUsers">2. Nhân sự & Phân quyền (7 vai trò)</button>
+        <button class="tab-btn" data-tab="tabAudit">3. Nhật ký Kiểm toán</button>
+      </div>
+
+      <section id="tabCatalog" class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+          <h3 style="margin:0">Cấu hình Trường học, Khối/Lớp & Môn học (GDPT 2018)</h3>
+          <button id="btnSeedDefault" class="btn btn-ok btn-sm">⚡ Nạp mẫu chuẩn THCS GDPT 2018 (có KHTN & LS&ĐL)</button>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:16px">
+          <div>
+            <label for="inpSchoolName">Tên trường</label>
+            <input id="inpSchoolName" type="text" placeholder="Trường TH & THCS..." />
+          </div>
+          <div>
+            <label for="inpYear">Năm học</label>
+            <input id="inpYear" type="text" placeholder="2026-2027" />
+          </div>
+          <div style="display:flex;align-items:flex-end">
+            <button id="btnSaveSchoolMeta" class="btn btn-primary">Lưu thông tin chung</button>
+          </div>
+        </div>
+
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0" />
+
+        <div class="form-grid" style="align-items:end;margin-bottom:12px">
+          <div>
+            <label for="inpNewClass">Thêm lớp mới (VD: 8C, 9A)</label>
+            <input id="inpNewClass" type="text" placeholder="8C" />
+          </div>
+          <div>
+            <label for="selClassGrade">Thuộc khối</label>
+            <select id="selClassGrade">
+              <option value="6">Khối 6</option>
+              <option value="7">Khối 7</option>
+              <option value="8" selected>Khối 8</option>
+              <option value="9">Khối 9</option>
+            </select>
+          </div>
+          <div>
+            <button id="btnAddClass" class="btn btn-outline">+ Thêm lớp</button>
+          </div>
+        </div>
+        <div id="classListBox" style="margin-bottom:18px;display:flex;flex-wrap:wrap;gap:8px"></div>
+
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0" />
+
+        <h4 style="margin:0 0 10px">Danh mục Môn đơn & Môn Tích hợp</h4>
+        <div class="form-grid" style="align-items:end;margin-bottom:12px">
+          <div>
+            <label for="inpSubjCode">Mã môn (viết liền, hoa)</label>
+            <input id="inpSubjCode" type="text" placeholder="VD: KHTN hoặc TOAN" />
+          </div>
+          <div>
+            <label for="inpSubjName">Tên môn học</label>
+            <input id="inpSubjName" type="text" placeholder="VD: Khoa học tự nhiên" />
+          </div>
+          <div>
+            <label for="selSubjType">Loại môn</label>
+            <select id="selSubjType">
+              <option value="single">Đơn môn</option>
+              <option value="integrated">Môn tích hợp (nhiều phân môn)</option>
+            </select>
+          </div>
+          <div>
+            <label for="inpSubjTracks">Phân môn (nếu tích hợp: mã:Tên, cách bằng dấu phẩy)</label>
+            <input id="inpSubjTracks" type="text" placeholder="vat_li:Vật lí, hoa_hoc:Hóa học, sinh_hoc:Sinh học" />
+          </div>
+          <div>
+            <button id="btnAddSubject" class="btn btn-primary">+ Lưu môn học</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Mã môn</th><th>Tên môn</th><th>Phân loại</th><th>Các phân môn / Mạch kiến thức</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody id="tblSubjects"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tabUsers" class="card hidden">
+        <h3 style="margin-top:0">Cấp tài khoản mới hoặc cập nhật phân quyền 7 vai trò</h3>
+        <div class="alert alert-info">
+          • <b>Tạo mới / Liên kết tài khoản sẵn có:</b> Nhập Họ tên + Email + Mật khẩu (≥6 ký tự). Nếu Email đã có trên Firebase Auth và khớp mật khẩu, hệ thống sẽ <b>tự động liên kết quyền</b>.<br/>
+          • <b>Sửa quyền người đã có trong bảng:</b> Bấm nút <b>Sửa quyền</b> ở dòng tương ứng bên dưới.
+        </div>
+
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px;background:#f8fafc;margin-bottom:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+            <b>📥 Nhập hàng loạt Danh bạ Giáo viên từ Excel (.xlsx, .xls) hoặc CSV (Chỉ cần Họ tên, Email, Mật khẩu — không cần gắn vai trò/lớp trước)</b>
+            <button type="button" id="btnDlStaffTpl" class="btn btn-outline btn-sm">📄 Tải tệp mẫu Excel GV</button>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <input id="staffFileInp" type="file" accept=".xlsx,.xls,.csv,.txt" style="max-width:360px;background:#fff" />
+            <button type="button" id="btnRunBatchStaff" class="btn btn-ok btn-sm" disabled>⚡ Nhập hàng loạt vào hệ thống</button>
+            <span id="batchStaffStatus" style="font-size:13px;font-weight:600;color:#334155"></span>
+          </div>
+          <div id="batchStaffPreview" style="max-height:220px;overflow-y:auto;margin-top:10px"></div>
+        </div>
+
+        <div id="editBanner" class="alert alert-warn hidden" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <span id="editBannerTxt"></span>
+          <button type="button" id="btnCancelEdit" class="btn btn-outline btn-sm">Hủy sửa — Chuyển sang tạo người mới</button>
+        </div>
+
+        <input id="editUid" type="hidden" />
+        <div class="form-grid" style="margin-bottom:12px">
+          <div>
+            <label for="inpStaffName">Họ và tên thầy/cô</label>
+            <input id="inpStaffName" type="text" placeholder="Nguyễn Thị Bích Liên" />
+          </div>
+          <div>
+            <label for="inpStaffEmail">Email đăng nhập</label>
+            <input id="inpStaffEmail" type="email" placeholder="lien@gmail.com" />
+          </div>
+          <div>
+            <label for="inpStaffPass">Mật khẩu (≥6 ký tự — bỏ trống nếu chỉ sửa quyền)</label>
+            <div style="display:flex;gap:6px">
+              <input id="inpStaffPass" type="text" placeholder="VD: 123456@ hoặc bấm Tạo" />
+              <button type="button" id="btnGenPass" class="btn btn-outline btn-sm" style="white-space:nowrap">🎲 Tạo</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px">
+          <label>Vai trò được cấp (chọn nhiều vai trò nếu kiêm nhiệm)</label>
+          <div id="chkRoles" class="chk-group"></div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px">
+          <div>
+            <label>Phạm vi Môn học (cho Tổ trưởng / GVBM)</label>
+            <div id="chkSubjects" class="chk-group"></div>
+          </div>
+          <div>
+            <label>Phạm vi Phân môn tích hợp (cho GV Vật lí / Hóa / Sinh / Sử / Địa)</label>
+            <div id="chkTracks" class="chk-group"></div>
+          </div>
+          <div>
+            <label>Phạm vi Lớp dạy / Lớp chủ nhiệm</label>
+            <div id="chkClasses" class="chk-group"></div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+          <button id="btnSaveUser" class="btn btn-primary">➕ Tạo / Liên kết tài khoản</button>
+          <button id="btnResetUserForm" class="btn btn-outline">Làm mới biểu mẫu</button>
+          <span id="inlineStatus" style="font-size:13.5px;font-weight:600"></span>
+        </div>
+
+        <div style="overflow-x:auto;margin-top:14px">
+          <table>
+            <thead>
+              <tr><th>Họ tên & Email</th><th>Vai trò</th><th>Phạm vi (Môn / Phân môn / Lớp)</th><th>Trạng thái</th><th>Thao tác</th></tr>
+            </thead>
+            <tbody id="tblUsers"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tabAudit" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <h3 style="margin:0">Nhật ký Kiểm toán (Chỉ ghi nối — Không thể xóa sửa)</h3>
+          <button id="btnReloadAudit" class="btn btn-outline btn-sm">↻ Tải lại</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>Thời gian</th><th>Người thực hiện</th><th>Hành động</th><th>Chi tiết</th></tr>
+            </thead>
+            <tbody id="tblAudit"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import {
+      auth, db, ref, get, set, update, remove,
+      onAuthStateChanged, provisionStaffAccount
+    } from "./shared/firebase-core.js";
+    import {
+      ROLES, DEFAULT_CURRICULUM, escapeHtml, hasRole, hasAnyRole,
+      getRoleBadgesHtml, loadUserProfile, writeAuditLog
+    } from "./shared/rbac.js";
+    import { readSpreadsheetFile, parseStaffRows, downloadStaffTemplate } from "./shared/excel-io.js";
+
+    const $ = id => document.getElementById(id);
+    let currentUser = null;
+    let currentProfile = null;
+    let schoolData = null;
+    let usersMap = {};
+
+    function showMsg(text, kind = "info") {
+      const box = $("msgBox");
+      box.className = "alert alert-" + kind;
+      box.textContent = text;
+      box.classList.remove("hidden");
+      const st = $("inlineStatus");
+      if (st) {
+        st.textContent = text;
+        st.style.color = kind === "err" ? "#b91c1c" : kind === "warn" ? "#b45309" : "#15803d";
+      }
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["tabCatalog", "tabUsers", "tabAudit"].forEach(id => $(id).classList.toggle("hidden", id !== target));
+        if (target === "tabAudit") loadAuditLogs();
+      });
+    });
+
+    function renderRoleCheckboxes(selected = {}) {
+      $("chkRoles").innerHTML = Object.entries(ROLES).map(([k, v]) => `
+        <label class="chk-item">
+          <input type="checkbox" name="role" value="${k}" ${selected[k] ? "checked" : ""} />
+          <span>${escapeHtml(v.label)}</span>
+        </label>
+      `).join("");
+    }
+
+    function renderScopeCheckboxes(scopes = {}) {
+      const subjects = (schoolData && schoolData.subjects) || {};
+      const classes = (schoolData && schoolData.classes) || {};
+      const selSubj = scopes.subjects || {};
+      const selTracks = scopes.sub_subjects || {};
+      const selClasses = scopes.classes || {};
+
+      $("chkSubjects").innerHTML = Object.entries(subjects).map(([code, s]) => `
+        <label class="chk-item">
+          <input type="checkbox" name="subj" value="${escapeHtml(code)}" ${selSubj[code] ? "checked" : ""} />
+          <span>${escapeHtml(s.name)} (${escapeHtml(code)})</span>
+        </label>
+      `).join("") || '<span style="color:var(--muted);font-size:12.5px">Chưa có môn học (hãy nạp mẫu ở Tab 1)</span>';
+
+      const trackItems = [];
+      Object.entries(subjects).forEach(([code, s]) => {
+        if (s.type === "integrated" && s.tracks) {
+          Object.entries(s.tracks).forEach(([tk, tName]) => {
+            trackItems.push(`
+              <label class="chk-item">
+                <input type="checkbox" name="track" value="${escapeHtml(tk)}" ${selTracks[tk] ? "checked" : ""} />
+                <span>${escapeHtml(code)} → ${escapeHtml(tName)}</span>
+              </label>
+            `);
+          });
+        }
+      });
+      $("chkTracks").innerHTML = trackItems.join("") || '<span style="color:var(--muted);font-size:12.5px">Chưa có môn tích hợp</span>';
+
+      $("chkClasses").innerHTML = Object.keys(classes).sort().map(c => `
+        <label class="chk-item">
+          <input type="checkbox" name="cls" value="${escapeHtml(c)}" ${selClasses[c] ? "checked" : ""} />
+          <span>${escapeHtml(c)}</span>
+        </label>
+      `).join("") || '<span style="color:var(--muted);font-size:12.5px">Chưa có lớp</span>';
+    }
+
+    async function loadCatalog() {
+      const snap = await get(ref(db, "mobile_school"));
+      schoolData = snap.exists() ? snap.val() : { school_name: "", academic_year: "2026-2027", classes: {}, subjects: {} };
+      $("inpSchoolName").value = schoolData.school_name || "";
+      $("inpYear").value = schoolData.academic_year || "2026-2027";
+
+      const clsObj = schoolData.classes || {};
+      $("classListBox").innerHTML = Object.keys(clsObj).sort().map(c => `
+        <span class="badge" style="background:#334155;display:inline-flex;align-items:center;gap:6px">
+          Lớp ${escapeHtml(c)} (K${escapeHtml(clsObj[c].grade)})
+          <button data-del-class="${escapeHtml(c)}" style="background:none;border:none;color:#fca5a5;cursor:pointer;font-weight:700;padding:0">×</button>
+        </span>
+      `).join("") || '<span style="color:var(--muted);font-size:13px">Chưa có lớp nào.</span>';
+
+      $("classListBox").querySelectorAll("[data-del-class]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const c = btn.dataset.delClass;
+          if (!confirm(`Xóa lớp ${c} khỏi danh mục?`)) return;
+          await remove(ref(db, `mobile_school/classes/${c}`));
+          await writeAuditLog(currentUser, "DELETE_CLASS", `Xóa lớp ${c}`);
+          await loadCatalog();
+        });
+      });
+
+      const subjs = schoolData.subjects || {};
+      $("tblSubjects").innerHTML = Object.entries(subjs).map(([code, s]) => {
+        const tracksTxt = Object.entries(s.tracks || {}).map(([tk, tn]) => `${tn} (${tk})`).join(" • ");
+        return `
+          <tr>
+            <td><b>${escapeHtml(code)}</b></td>
+            <td>${escapeHtml(s.name)}</td>
+            <td>${s.type === "integrated" ? '<span class="badge badge-warn">Tích hợp</span>' : '<span class="badge badge-muted">Đơn môn</span>'}</td>
+            <td>${escapeHtml(tracksTxt)}</td>
+            <td><button class="btn btn-outline btn-sm" data-del-subj="${escapeHtml(code)}">Xóa</button></td>
+          </tr>
+        `;
+      }).join("") || '<tr><td colspan="5" style="color:var(--muted)">Chưa có môn học nào.</td></tr>';
+
+      $("tblSubjects").querySelectorAll("[data-del-subj]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const code = btn.dataset.delSubj;
+          if (!confirm(`Xóa môn ${code}?`)) return;
+          await remove(ref(db, `mobile_school/subjects/${code}`));
+          await writeAuditLog(currentUser, "DELETE_SUBJECT", `Xóa môn ${code}`);
+          await loadCatalog();
+        });
+      });
+
+      renderScopeCheckboxes();
+    }
+
+    async function loadUsers() {
+      const snap = await get(ref(db, "mobile_users"));
+      usersMap = snap.exists() ? snap.val() : {};
+      const canEdit = hasRole(currentProfile, "sys_admin");
+
+      $("tblUsers").innerHTML = Object.entries(usersMap).map(([uid, u]) => {
+        const sc = u.scopes || {};
+        const sTxt = Object.keys(sc.subjects || {}).filter(k => sc.subjects[k]).join(", ") || "—";
+        const tTxt = Object.keys(sc.sub_subjects || {}).filter(k => sc.sub_subjects[k]).join(", ") || "—";
+        const cTxt = Object.keys(sc.classes || {}).filter(k => sc.classes[k]).join(", ") || "—";
+        return `
+          <tr>
+            <td><b>${escapeHtml(u.name || "")}</b><br/><span style="color:var(--muted);font-size:12.5px">${escapeHtml(u.email || uid)}</span></td>
+            <td>${getRoleBadgesHtml(u)}</td>
+            <td style="font-size:12.5px">Môn: <b>${escapeHtml(sTxt)}</b><br/>Phân môn: ${escapeHtml(tTxt)}<br/>Lớp: ${escapeHtml(cTxt)}</td>
+            <td>${u.disabled ? '<span class="badge badge-danger">Đã khóa</span>' : '<span class="badge badge-ok">Hoạt động</span>'}</td>
+            <td>
+              ${canEdit ? `
+                <button class="btn btn-outline btn-sm" data-edit-uid="${escapeHtml(uid)}">Sửa quyền</button>
+                <button class="btn btn-outline btn-sm" data-toggle-uid="${escapeHtml(uid)}">${u.disabled ? "Mở lại" : "Khóa"}</button>
+              ` : '<span style="color:var(--muted);font-size:12px">Chỉ xem</span>'}
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      $("tblUsers").querySelectorAll("[data-edit-uid]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const uid = btn.dataset.editUid;
+          const u = usersMap[uid];
+          if (!u) return;
+          $("editUid").value = uid;
+          $("inpStaffName").value = u.name || "";
+          $("inpStaffEmail").value = u.email || "";
+          $("inpStaffEmail").disabled = true;
+          $("inpStaffPass").value = "";
+          $("inpStaffPass").disabled = true;
+          $("btnGenPass").disabled = true;
+          $("editBannerTxt").textContent = `⚠️ ĐANG SỬA QUYỀN CHO: ${u.name || ""} (${u.email || uid})`;
+          $("editBanner").classList.remove("hidden");
+          $("btnSaveUser").textContent = "💾 Cập nhật quyền tài khoản này";
+          renderRoleCheckboxes(u.roles || {});
+          renderScopeCheckboxes(u.scopes || {});
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+      });
+
+      $("tblUsers").querySelectorAll("[data-toggle-uid]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const uid = btn.dataset.toggleUid;
+          if (uid === currentUser.uid) return showMsg("Không thể tự khóa chính tài khoản Quản trị đang đăng nhập.", "warn");
+          const nextDisabled = !usersMap[uid].disabled;
+          await update(ref(db, `mobile_users/${uid}`), { disabled: nextDisabled });
+          await writeAuditLog(currentUser, nextDisabled ? "DISABLE_USER" : "ENABLE_USER", `${usersMap[uid].email} (${uid})`);
+          showMsg(`Đã ${nextDisabled ? "khóa" : "mở lại"} tài khoản ${usersMap[uid].email}.`, "ok");
+          await loadUsers();
+        });
+      });
+    }
+
+    async function loadAuditLogs() {
+      $("tblAudit").innerHTML = '<tr><td colspan="4" style="color:var(--muted)">Đang tải nhật ký...</td></tr>';
+      try {
+        const snap = await get(ref(db, "mobile_audit_logs"));
+        const raw = snap.exists() ? Object.values(snap.val()) : [];
+        raw.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        $("tblAudit").innerHTML = raw.slice(0, 80).map(l => `
+          <tr>
+            <td style="white-space:nowrap">${new Date(l.ts || 0).toLocaleString("vi-VN")}</td>
+            <td>${escapeHtml(l.email || l.uid)}</td>
+            <td><span class="badge badge-muted">${escapeHtml(l.action)}</span></td>
+            <td>${escapeHtml(l.detail)}</td>
+          </tr>
+        `).join("") || '<tr><td colspan="4" style="color:var(--muted)">Chưa có nhật ký nào.</td></tr>';
+      } catch (e) {
+        $("tblAudit").innerHTML = `<tr><td colspan="4" style="color:#b91c1c">Lỗi đọc nhật ký: ${escapeHtml(e.message || e)}</td></tr>`;
+      }
+    }
+
+    function resetUserForm() {
+      $("editUid").value = "";
+      $("inpStaffName").value = "";
+      $("inpStaffEmail").value = "";
+      $("inpStaffEmail").disabled = false;
+      $("inpStaffPass").value = "";
+      $("inpStaffPass").disabled = false;
+      $("btnGenPass").disabled = false;
+      $("editBanner").classList.add("hidden");
+      $("btnSaveUser").textContent = "➕ Tạo / Liên kết tài khoản";
+      $("inlineStatus").textContent = "";
+      renderRoleCheckboxes({});
+      renderScopeCheckboxes({});
+    }
+
+    $("btnGenPass").addEventListener("click", () => {
+      if ($("inpStaffPass").disabled) return;
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+      let p = "ES@";
+      for (let i = 0; i < 6; i++) p += chars[Math.floor(Math.random() * chars.length)];
+      $("inpStaffPass").value = p;
+    });
+
+    $("btnSeedDefault").addEventListener("click", async () => {
+      if (!confirm("Nạp danh mục mẫu chuẩn THCS GDPT 2018 (Khối 6-9, Toán, Tin học, KHTN [Lí/Hóa/Sinh], LS&ĐL [Sử/Địa]...)?")) return;
+      await set(ref(db, "mobile_school"), DEFAULT_CURRICULUM);
+      await writeAuditLog(currentUser, "SEED_CURRICULUM", "Nạp mẫu chuẩn THCS GDPT 2018");
+      showMsg("Đã nạp mẫu danh mục trường học & môn tích hợp thành công!", "ok");
+      await loadCatalog();
+    });
+
+    $("btnSaveSchoolMeta").addEventListener("click", async () => {
+      const school_name = $("inpSchoolName").value.trim();
+      const academic_year = $("inpYear").value.trim();
+      await update(ref(db, "mobile_school"), { school_name, academic_year });
+      await writeAuditLog(currentUser, "UPDATE_SCHOOL_META", `${school_name} (${academic_year})`);
+      showMsg("Đã lưu thông tin trường học.", "ok");
+    });
+
+    $("btnAddClass").addEventListener("click", async () => {
+      const c = $("inpNewClass").value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "");
+      const grade = $("selClassGrade").value;
+      if (!c) return showMsg("Nhập tên lớp hợp lệ (VD: 8C).", "warn");
+      await set(ref(db, `mobile_school/classes/${c}`), { grade, name: c });
+      await writeAuditLog(currentUser, "ADD_CLASS", `Thêm lớp ${c} (Khối ${grade})`);
+      $("inpNewClass").value = "";
+      await loadCatalog();
+    });
+
+    $("btnAddSubject").addEventListener("click", async () => {
+      const code = $("inpSubjCode").value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "");
+      const name = $("inpSubjName").value.trim();
+      const type = $("selSubjType").value;
+      if (!code || !name) return showMsg("Nhập đủ Mã môn và Tên môn.", "warn");
+      let tracks = { core: name };
+      if (type === "integrated") {
+        const raw = $("inpSubjTracks").value.trim();
+        if (!raw) return showMsg("Môn tích hợp cần nhập ít nhất 2 phân môn dạng mã:Tên (VD: vat_li:Vật lí, hoa_hoc:Hóa học).", "warn");
+        tracks = {};
+        raw.split(",").forEach(part => {
+          const [tk, tn] = part.split(":").map(x => (x || "").trim());
+          if (tk && tn) tracks[tk.toLowerCase().replace(/[^a-z0-9_]/g, "_")] = tn;
+        });
+        if (Object.keys(tracks).length < 2) return showMsg("Môn tích hợp cần tối thiểu 2 phân môn hợp lệ.", "warn");
+      }
+      await set(ref(db, `mobile_school/subjects/${code}`), { name, type, tracks });
+      await writeAuditLog(currentUser, "SAVE_SUBJECT", `${code} - ${name} (${type})`);
+      $("inpSubjCode").value = ""; $("inpSubjName").value = ""; $("inpSubjTracks").value = "";
+      showMsg(`Đã lưu môn ${name} (${code}).`, "ok");
+      await loadCatalog();
+    });
+
+    $("btnResetUserForm").addEventListener("click", resetUserForm);
+    $("btnCancelEdit").addEventListener("click", resetUserForm);
+    $("btnReloadAudit").addEventListener("click", loadAuditLogs);
+
+    $("btnSaveUser").addEventListener("click", async () => {
+      if (!hasRole(currentProfile, "sys_admin")) return showMsg("Chỉ Quản trị hệ thống (sys_admin) mới được sửa phân quyền nhân sự.", "err");
+      const name = $("inpStaffName").value.trim();
+      const email = $("inpStaffEmail").value.trim();
+      const pass = $("inpStaffPass").value.trim();
+      let uid = $("editUid").value.trim();
+      if (!name || !email) return showMsg("Nhập đủ Họ tên và Email.", "warn");
+
+      const roles = {};
+      document.querySelectorAll('input[name="role"]:checked').forEach(el => { roles[el.value] = true; });
+      // Vai tro co the de trong (ho so GV goc) va phan cong linh hoat o tung ky thi
+
+      if (uid && uid === currentUser.uid && !roles.sys_admin) {
+        return showMsg("Đã chặn an toàn: Không thể tự gỡ bỏ quyền Quản trị hệ thống của chính tài khoản đang đăng nhập!", "err");
+      }
+
+      const subjects = {};
+      document.querySelectorAll('input[name="subj"]:checked').forEach(el => { subjects[el.value] = true; });
+      const sub_subjects = {};
+      document.querySelectorAll('input[name="track"]:checked').forEach(el => { sub_subjects[el.value] = true; });
+      const classes = {};
+      document.querySelectorAll('input[name="cls"]:checked').forEach(el => { classes[el.value] = true; });
+
+      $("btnSaveUser").disabled = true;
+      try {
+        let linked = false;
+        if (!uid) {
+          if (pass.length < 6) return showMsg("Cần nhập mật khẩu tối thiểu 6 ký tự.", "warn");
+          const res = await provisionStaffAccount(email, pass);
+          uid = res.uid;
+          linked = Boolean(res.linkedExisting);
+        }
+        const prev = usersMap[uid] || {};
+        await set(ref(db, `mobile_users/${uid}`), {
+          name,
+          email,
+          disabled: Boolean(prev.disabled),
+          roles,
+          scopes: { subjects, sub_subjects, classes },
+          note: prev.note || "",
+            created_at: prev.created_at || Date.now(),
+          updated_at: Date.now()
+        });
+        const act = prev.email ? "UPDATE_USER_RBAC" : (linked ? "LINK_EXISTING_USER_RBAC" : "CREATE_USER_RBAC");
+        await writeAuditLog(currentUser, act, `${email} | roles=${Object.keys(roles).join(",")}`);
+        showMsg(linked
+          ? `Đã tự động liên kết tài khoản sẵn có ${name} (${email}) và gán quyền thành công!`
+          : `Đã lưu thành công: ${name} (${email})!`, "ok");
+        resetUserForm();
+        await loadUsers();
+      } catch (e) {
+        let reason = e.code || e.message || String(e);
+        if (reason.includes("email-already-in-use-wrong-pass")) {
+          reason = "Email này đã có trên Firebase Auth với mật khẩu khác. Hãy nhập đúng mật khẩu cũ của email này để tự liên kết, hoặc đổi sang email khác (VD: bichlien@gmail.com).";
+        }
+        showMsg("Lỗi lưu tài khoản: " + reason, "err");
+      } finally {
+        $("btnSaveUser").disabled = false;
+      }
+    });
+
+    let pendingBatchStaff = [];
+    $("btnDlStaffTpl").addEventListener("click", () => downloadStaffTemplate());
+    $("staffFileInp").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const { rows } = await readSpreadsheetFile(file);
+        pendingBatchStaff = parseStaffRows(rows, (schoolData && schoolData.subjects) || {});
+        const okCnt = pendingBatchStaff.filter(x => x.errors.length === 0).length;
+        const errCnt = pendingBatchStaff.length - okCnt;
+        $("batchStaffStatus").textContent = `Đã đọc ${pendingBatchStaff.length} dòng (${okCnt} hợp lệ, ${errCnt} lỗi)`;
+        $("btnRunBatchStaff").disabled = okCnt === 0;
+        $("batchStaffPreview").innerHTML = pendingBatchStaff.length ? `
+          <table>
+            <thead><tr><th>Dòng</th><th>Họ tên & Email</th><th>Vai trò</th><th>Phạm vi</th><th>Kiểm tra</th></tr></thead>
+            <tbody>${pendingBatchStaff.map(st => `
+              <tr style="${st.errors.length ? "background:#fef2f2" : ""}">
+                <td>${st.rowNum}</td>
+                <td><b>${escapeHtml(st.name)}</b><br/><small>${escapeHtml(st.email)}</small></td>
+                <td>${Object.keys(st.roles || {}).length ? getRoleBadgesHtml(st) : `<span class="badge badge-muted">Hồ sơ gốc (Chờ phân kỳ thi)</span>`}</td>
+                <td style="font-size:12px">${escapeHtml(st.note || "Phân công linh hoạt theo kỳ thi")}</td>
+                <td>${st.errors.length ? `<span style="color:#b91c1c;font-size:12px">❌ ${escapeHtml(st.errors.join(", "))}</span>` : '<span style="color:#15803d;font-size:12px">✅ Hợp lệ</span>'}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>` : '<div class="alert alert-warn">Không tìm thấy dữ liệu giáo viên hợp lệ trong tệp.</div>';
+      } catch (err) {
+        showMsg("Lỗi đọc tệp danh sách GV: " + (err.message || err), "err");
+      }
+    });
+
+    $("btnRunBatchStaff").addEventListener("click", async () => {
+      if (!hasRole(currentProfile, "sys_admin")) return showMsg("Chỉ Quản trị hệ thống (sys_admin) mới được nhập hàng loạt nhân sự.", "err");
+      const valid = pendingBatchStaff.filter(x => x.errors.length === 0);
+      if (!valid.length) return;
+      if (!confirm(`Tạo / liên kết hàng loạt ${valid.length} tài khoản giáo viên? Phiên Quản trị của bạn sẽ giữ nguyên.`)) return;
+
+      $("btnRunBatchStaff").disabled = true;
+      let done = 0, linked = 0, failed = 0;
+      const failMsgs = [];
+      for (let i = 0; i < valid.length; i++) {
+        const st = valid[i];
+        $("batchStaffStatus").textContent = `Đang xử lý ${i + 1}/${valid.length}: ${st.email}...`;
+        try {
+          const res = await provisionStaffAccount(st.email, st.password);
+          const prev = usersMap[res.uid] || {};
+          await set(ref(db, `mobile_users/${res.uid}`), {
+            name: st.name,
+            email: st.email,
+            disabled: Boolean(prev.disabled),
+            roles: st.roles,
+            scopes: st.scopes,
+            note: st.note || prev.note || "",
+            created_at: prev.created_at || Date.now(),
+            updated_at: Date.now()
+          });
+          done++;
+          if (res.linkedExisting) linked++;
+        } catch (err) {
+          failed++;
+          failMsgs.push(`${st.email}: ${err.code || err.message}`);
+        }
+      }
+      await writeAuditLog(currentUser, "BATCH_IMPORT_STAFF", `Thành công ${done} (liên kết ${linked}), lỗi ${failed}`);
+      $("batchStaffStatus").textContent = `Hoàn tất: ${done} thành công (${linked} liên kết sẵn), ${failed} lỗi.`;
+      showMsg(failed ? `Nhập xong ${done} GV, có ${failed} dòng lỗi: ${failMsgs.slice(0, 3).join(" | ")}` : `Đã nhập thành công toàn bộ ${done} tài khoản giáo viên!`, failed ? "warn" : "ok");
+      pendingBatchStaff = [];
+      $("staffFileInp").value = "";
+      $("batchStaffPreview").innerHTML = "";
+      await loadUsers();
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) { location.href = "./index.html"; return; }
+      currentUser = user;
+      currentProfile = await loadUserProfile(user.uid);
+      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board"])) {
+        showMsg("Bạn không có quyền truy cập phân hệ Quản trị Hệ thống.", "err");
+        return;
+      }
+      $("adminInfo").textContent = `${currentProfile.name || user.email}`;
+      $("mainContent").classList.remove("hidden");
+      renderRoleCheckboxes({});
+      await loadCatalog();
+      await loadUsers();
+    });
+  </script>
+</body>
+</html>

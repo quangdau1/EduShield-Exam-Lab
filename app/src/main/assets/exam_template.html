@@ -62,6 +62,9 @@
   /* Smart Touch-Spotlight Curtain (chi lo vung cham ngon tay, buong tay 1.2s tu mo) */
   #spotCurtain { position: fixed; inset: 0; pointer-events: none; z-index: 32; display: none; transition: opacity 0.12s ease; }
   #spotHint { position: fixed; left: 50%; top: 52%; transform: translate(-50%, -50%); background: rgba(31,58,82,0.92); color: #fff; padding: 10px 18px; border-radius: 22px; font-size: 13px; font-weight: 700; pointer-events: none; z-index: 33; display: none; box-shadow: 0 4px 14px rgba(0,0,0,0.35); text-align: center; }
+.es-word-table { border-collapse: collapse; margin: 8px 0; font-size: 13px; max-width: 100%; background: #fff; }
+.es-word-table th, .es-word-table td { border: 1px solid #94a3b8; padding: 5px 8px; text-align: left; }
+.es-word-table th { background: #f1f5f9; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -96,8 +99,8 @@ function escapeHtml(s) {
 }
 
 function safeMathHtml(raw) {
-  const parts = String(raw || "").split(/(<img\s+[^>]*src="data:image\/[^"]+"[^>]*>|<br\s*\/?>)/gi);
-  return parts.map(p => (/^<img\s/i.test(p) || /^<br\s*\/?>$/i.test(p)) ? p : escapeHtml(p)).join("");
+  const parts = String(raw || "").split(/(<img\s+[^>]*src="data:image\/[^"]+"[^>]*>|<\/?(?:table(?:\s+class="es-word-table")?|thead|tbody|tr|th(?:\s+colspan="\d+")?|td(?:\s+colspan="\d+")?|b|strong|i|em|u|sup|sub|br\s*\/?)>)/gi);
+  return parts.map(p => (/^<(?:img\s|\/?(?:table|thead|tbody|tr|th|td|b|strong|i|em|u|sup|sub|br)\b)/i.test(p) && !/\bon\w+\s*=|javascript:/i.test(p)) ? p : escapeHtml(p)).join("");
 }
 
 function hashSeed(str) {
@@ -494,7 +497,10 @@ window.computeScore = () => {
     if (q.type === "mc") {
       pts = (answers[q.id] === q.correct) ? 1.0 : 0.0;
     } else if (q.type === "fill") {
-      pts = (String(answers[q.id] || "").trim().toLowerCase() === String(q.fill_answer || "").trim().toLowerCase()) ? 1.0 : 0.0;
+      const normTok = v => String(v || "").trim().toLowerCase().replace(/\s+/g, "").replace(/,/g, ".");
+      const uTok = normTok(answers[q.id]);
+      const accList = String(q.fill_answer || "").split("|").map(normTok).filter(Boolean);
+      pts = (uTok && accList.some(k => k === uTok || (!Number.isNaN(Number(k)) && !Number.isNaN(Number(uTok)) && Math.abs(Number(k) - Number(uTok)) < 1e-9))) ? 1.0 : 0.0;
     } else if (q.type === "tf") {
       const subAns = answers[q.id] || {};
       const subs = q.sub_items || [];
@@ -512,7 +518,16 @@ window.computeScore = () => {
   }
 
   const score10 = maxPts > 0 ? ((earned / maxPts) * 10).toFixed(2) : "0.00";
-  const summary = `${score10}đ (${earned.toFixed(2)}/${maxPts.toFixed(0)}đ gốc)`;
+  const isZeroLeak = Boolean(CFG.exam && CFG.exam.zero_answer_leak) ||
+    (qs.length > 0 && qs.every(q =>
+      (q.type === "mc" && (q.correct === undefined || q.correct === null || q.correct < 0)) ||
+      (q.type === "fill" && !q.fill_answer) ||
+      (q.type === "tf" && (q.sub_items || []).every(s => s.is_true === undefined))
+    ));
+  const answeredCnt = qs.filter(q => isQuestionAnswered(q)).length;
+  const summary = isZeroLeak
+    ? `Đã nộp ${answeredCnt}/${qs.length} câu (Chờ điểm tạm thời)`
+    : `${score10}đ (${earned.toFixed(2)}/${maxPts.toFixed(0)}đ gốc)`;
   let anomaly = "";
   if (advTot > 0 && advOk === advTot && basicTot > 0 && basicOk === 0) {
     anomaly = "Đúng hết câu khó nhưng sai hết câu cơ bản";
