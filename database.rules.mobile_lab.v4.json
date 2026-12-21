@@ -8,7 +8,7 @@
       ".read": "auth != null && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true || !root.child('mobile_users').exists())",
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && ((auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true) || (!root.child('mobile_users').exists() && auth.uid === $uid))"
+        ".write": "auth != null && ((root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true) || (!root.child('mobile_users').exists() && auth.uid === $uid))"
       }
     },
     "mobile_qbank": {
@@ -45,6 +45,20 @@
         }
       }
     },
+    "mobile_quick_exams": {
+      "$ownerUid": {
+        ".read": "auth != null && auth.uid === $ownerUid && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true",
+        ".write": "auth != null && auth.uid === $ownerUid && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true"
+      }
+    },
+    "mobile_org_exams": {
+      "$scope": {
+        "$orgId": {
+          ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (($scope === 'ward' && root.child('mobile_users').child(auth.uid).child('roles').child('ward_admin').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('ward_id').val() === $orgId) || ($scope === 'dept' && root.child('mobile_users').child(auth.uid).child('roles').child('dept_admin').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('province_id').val() === $orgId))",
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (($scope === 'ward' && root.child('mobile_users').child(auth.uid).child('roles').child('ward_admin').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('ward_id').val() === $orgId) || ($scope === 'dept' && root.child('mobile_users').child(auth.uid).child('roles').child('dept_admin').val() === true && root.child('mobile_users').child(auth.uid).child('scopes').child('province_id').val() === $orgId))"
+        }
+      }
+    },
     "mobile_cycles": {
       ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true",
       ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)"
@@ -59,47 +73,51 @@
       "$sessionId": {
         "meta": {
           ".read": true,
-          ".write": "auth != null"
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (!data.exists() || data.child('visibility').val() !== 'owner_only' || data.child('owner_uid').val() === auth.uid)"
         },
         "exam_content": {
           ".read": true,
-          ".write": "auth != null"
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (!root.child('mobile_sessions').child($sessionId).child('meta').exists() || root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)"
         },
         "roster": {
           ".read": true,
-          ".write": "auth != null"
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (!root.child('mobile_sessions').child($sessionId).child('meta').exists() || root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)"
         },
         "info": {
           ".read": true,
-          ".write": "auth != null"
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (!root.child('mobile_sessions').child($sessionId).child('meta').exists() || root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)"
         },
         "students": {
-          ".read": "auth != null",
-          ".write": "auth != null",
+          ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
           "$studentKey": {
             ".read": true,
-            ".write": "auth != null || (!data.exists() || data.child('state').val() !== 'submitted')"
+            ".write": "(auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)) || (!data.exists() || data.child('state').val() !== 'submitted')"
           }
         },
         "provisional_results": {
-          ".read": true,
+          ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
           "$sbdKey": {
-            ".write": "auth != null"
+            ".read": true,
+            ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)"
           }
         },
         "official_results": {
-          ".read": "auth != null || root.child('mobile_sessions').child($sessionId).child('meta').child('official_published').val() === true",
-          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)"
+          ".read": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
+          ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && ((root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() === 'owner_only' && root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid) || (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)))",
+          "$sbdKey": {
+            ".read": "root.child('mobile_sessions').child($sessionId).child('meta').child('official_published').val() === true"
+          }
         }
       }
     },
     "mobile_evidence": {
       "$sessionId": {
-        ".read": "auth != null",
-        ".write": "auth != null",
+        ".read": "auth != null && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
+        ".write": "auth != null && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
         "$studentKey": {
           "$photoId": {
-            ".read": "auth != null",
+            ".read": "auth != null && (root.child('mobile_sessions').child($sessionId).child('meta').child('visibility').val() !== 'owner_only' || root.child('mobile_sessions').child($sessionId).child('meta').child('owner_uid').val() === auth.uid)",
             ".write": "auth != null || !data.exists()"
           }
         }

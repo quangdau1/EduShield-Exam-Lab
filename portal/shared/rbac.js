@@ -50,6 +50,15 @@ export const MODULES = [
     roles: ["sys_admin", "exam_board", "proctor"]
   },
   {
+    id: "kiemtranhanh",
+    title: "Kiểm tra nhanh 1 lớp (GVBM / GVCN độc lập)",
+    desc: "Mở bài kiểm tra 15p / 1 tiết / khảo sát 1 lớp trong 1 màn hình, mã phòng ngắn; kết quả khóa kín chỉ chảy về đúng người tổ chức.",
+    href: "./kiemtranhanh.html",
+    icon: "⚡",
+    ready: true,
+    phase: "v4.5",
+    roles: ["sys_admin", "exam_board", "dept_head", "subject_teacher", "homeroom_teacher"]
+  },  {
     id: "baocao",
     title: "Báo cáo Phân môn (GVBM) & Tổng hợp Lớp (GVCN)",
     desc: "Chẩn đoán lỗ hổng kiến thức theo bài học/mức độ [NB..ST], tách điểm phân môn KHTN/LS&ĐL, bảng điểm đa môn.",
@@ -159,4 +168,74 @@ export async function writeAuditLog(user, action, detail) {
   } catch (e) {
     console.warn("Audit log skip:", e?.message || e);
   }
+}
+
+// === [3 CHAN CAM MO RONG v4.5: 5 CAP TO CHUC + MA TRAN LOP x MON + KHOA OWNER_ONLY] ===
+export const ORG_SCOPES = {
+  subject_teacher:  { code: "subject_teacher",  label: "Giáo viên Bộ môn",     level: 1 },
+  homeroom_teacher: { code: "homeroom_teacher", label: "Giáo viên Chủ nhiệm",  level: 2 },
+  school:           { code: "school",           label: "Nhà trường",            level: 3 },
+  ward:             { code: "ward",             label: "Cấp Xã / Phường",       level: 4 },
+  dept:             { code: "dept",             label: "Cấp Sở GD&ĐT",          level: 5 }
+};
+
+export function getTeachingMap(profile) {
+  const map = {};
+  const ta = (profile && profile.scopes && profile.scopes.teaching_assignments) || null;
+  if (ta && typeof ta === "object" && Object.keys(ta).length > 0) {
+    for (const [cls, subObj] of Object.entries(ta)) {
+      const cKey = String(cls).trim().toUpperCase();
+      if (!cKey || !subObj || typeof subObj !== "object") continue;
+      map[cKey] = {};
+      for (const [sub, val] of Object.entries(subObj)) {
+        if (!val) continue;
+        map[cKey][String(sub).trim().toUpperCase()] = Array.isArray(val) ? val : (val === true ? ["core"] : Object.keys(val).filter(k => val[k]));
+      }
+    }
+    return map;
+  }
+  const clsObj = (profile && profile.scopes && profile.scopes.classes) || {};
+  const subObj = (profile && profile.scopes && profile.scopes.subjects) || {};
+  const trkObj = (profile && profile.scopes && profile.scopes.sub_subjects) || {};
+  const clsList = Object.keys(clsObj).filter(k => clsObj[k]);
+  const subList = Object.keys(subObj).filter(k => subObj[k]);
+  const trkList = Object.keys(trkObj).filter(k => trkObj[k]);
+  clsList.forEach(c => {
+    const cKey = String(c).trim().toUpperCase();
+    map[cKey] = {};
+    subList.forEach(s => {
+      map[cKey][String(s).trim().toUpperCase()] = trkList.length ? trkList : ["core"];
+    });
+  });
+  return map;
+}
+
+export function canTeachClassSubject(profile, className, subjectCode, trackKey = "ALL") {
+  const roles = (profile && profile.roles) || {};
+  if (roles.sys_admin || roles.exam_board) return true;
+  const cKey = String(className || "").trim().toUpperCase();
+  const sKey = String(subjectCode || "").trim().toUpperCase();
+  const tMap = getTeachingMap(profile);
+  const clsKeys = Object.keys(tMap);
+  if (!clsKeys.length) {
+    const subs = (profile && profile.scopes && profile.scopes.subjects) || {};
+    return Boolean(subs[sKey]);
+  }
+  if (!tMap[cKey] || !tMap[cKey][sKey]) return false;
+  if (!trackKey || trackKey === "ALL" || trackKey === "core") return true;
+  return tMap[cKey][sKey].includes(trackKey) || tMap[cKey][sKey].includes("core");
+}
+
+export function canViewByOwnership(profile, uid, meta) {
+  if (!meta) return false;
+  const vis = meta.visibility || "school_internal";
+  const scope = meta.organizer_scope || "school";
+  if (vis === "owner_only" || scope === "subject_teacher" || scope === "homeroom_teacher") {
+    return Boolean(uid && meta.owner_uid && meta.owner_uid === uid);
+  }
+  const roles = (profile && profile.roles) || {};
+  if (scope === "school") return Boolean(roles.sys_admin || roles.exam_board || meta.published_internal === true);
+  if (scope === "ward")   return Boolean(roles.ward_admin || (uid && meta.owner_uid === uid));
+  if (scope === "dept")   return Boolean(roles.dept_admin || (uid && meta.owner_uid === uid));
+  return Boolean(uid && meta.owner_uid === uid);
 }

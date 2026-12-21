@@ -73,6 +73,7 @@
         </div>
       </div>
 
+      <div id="hdStepperBar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;font-size:12.5px"></div>
       <div class="tabs">
         <button class="tab-btn active" data-tab="tabRooms">1. Danh sách HS & Phân phòng cố định</button>
         <button class="tab-btn" data-tab="tabSlots">2. Lịch Ca thi Đa môn & Phân công Giám thị</button>
@@ -95,6 +96,13 @@
             <button type="button" id="btnLoadStuAppend" class="btn btn-outline btn-sm">➕ Nạp gộp thêm vào DS</button>
           </div>
           <div id="stuFileStatus" style="font-size:13px;font-weight:600;margin-top:8px"></div>
+          <div id="hdBankTools" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1">
+            <b style="font-size:12.5px;color:#0f766e">⚡ Kho dùng chung & Kế thừa:</b>
+            <button type="button" id="btnHdLoadFromBank" class="btn btn-ok btn-sm">🎒 Lấy HS từ Kho cả năm (theo Khối)</button>
+            <button type="button" id="btnHdSaveToBank" class="btn btn-outline btn-sm">💾 Lưu DS này vào Kho cả năm</button>
+            <select id="selInheritCycle" style="max-width:210px;padding:4px 8px;font-size:12.5px"></select>
+            <button type="button" id="btnHdInheritCycle" class="btn btn-outline btn-sm">📋 Kế thừa DS từ kỳ thi đó</button>
+          </div>
           <div style="font-size:12.5px;color:var(--muted);margin-top:6px">
             Tự động nhận diện cột <code>SBD / Mã HS</code>, <code>Họ và tên</code>, <code>Ngày sinh</code> (không bị nhầm sang cột Lớp), <code>Lớp</code> (tự trích từ mã <code>NH8B1001 → 8B</code> nếu thiếu) và <code>Ghi chú</code>.
           </div>
@@ -146,7 +154,10 @@
 
       <!-- ==================== TAB 2: LICH CA DA MON & DONG BO THOI GIAN ==================== -->
       <section id="tabSlots" class="card hidden">
-        <h3 style="margin-top:0">Bước 2: Tạo Ca thi theo môn, Đồng bộ Khung giờ & Phân công Giám thị</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <h3 style="margin:0">Bước 2: Tạo Ca thi theo môn, Đồng bộ Khung giờ & Phân công Giám thị</h3>
+          <button type="button" id="btnAutoAssignProctors" class="btn btn-ok btn-sm">⚡ Tự phân công Giám thị chéo môn</button>
+        </div>
         <div class="form-grid" style="margin-bottom:12px">
           <div>
             <label for="slCode">Mã ca môn (viết liền, hoa)</label>
@@ -166,6 +177,7 @@
           <div>
             <label for="slPin">Mã PIN mở khóa phòng (chỉ lưu mã băm SHA-256)</label>
             <input id="slPin" type="text" value="5678" />
+            <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;font-weight:600;color:#0f766e"><input id="chkShortRoomCode" type="checkbox" checked style="width:auto" /> Mã phòng ngắn dễ gõ (VD: TOAN8-P01)</label>
           </div>
         </div>
 
@@ -228,6 +240,7 @@
             <select id="ctrlSlotSelect" style="width:auto;min-width:220px"></select>
             <button id="btnPublishAllRooms" class="btn btn-ok">🚀 Phát đề đồng loạt</button>
             <button id="btnExtendAllRooms" class="btn btn-outline">⏱️ Bù giờ tất cả (+5p)</button>
+            <button id="btnBackfillProv" class="btn btn-outline">⚡ Chấm tạm bù</button>
             <button id="btnFinishAllRooms" class="btn btn-danger">🏁 Kết thúc & Xóa đề</button>
           </div>
         </div>
@@ -344,7 +357,13 @@
     }
 
     function sessionIdOf(cycleId, slotCode, roomCode) {
-      return `${cycleId}_${slotCode}_${roomCode}`.replace(/[^A-Za-z0-9_-]/g, "");
+      const useShort = document.getElementById("chkShortRoomCode") && document.getElementById("chkShortRoomCode").checked;
+      if (useShort) {
+        const s = String(slotCode || "CA").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+        const r = String(roomCode || "P01").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        return s + "-" + r;
+      }
+      return (cycleId + "_" + slotCode + "_" + roomCode).replace(/[^A-Za-z0-9_-]/g, "");
     }
 
     async function loadInitialData() {
@@ -634,7 +653,8 @@
             </table>
           </div>`;
       }).join("");
-      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>In DS Phòng thi</title></head><body style="font-family:Segoe UI,Arial,sans-serif">${pages}</body></html>`);
+      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>In DS Phòng thi</title></head><body style="font-family:Segoe UI,Arial,sans-serif">${pages}  <script type="module" src="./shared/v45-hoidong.js"></script>
+</body></html>`);
       w.document.close();
       w.print();
     });

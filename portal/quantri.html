@@ -53,6 +53,27 @@
           </div>
         </div>
 
+        
+        <div id="orgIdentityBox" style="border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:12px 14px;margin-bottom:14px">
+          <div style="font-weight:700;font-size:13.5px;color:#1e3a8a;margin-bottom:8px">🏛️ Định danh 5 cấp quản lý (Chân cắm mở rộng Trường / Xã-Phường / Sở GD&ĐT)</div>
+          <div class="form-grid" style="align-items:end">
+            <div><label for="inpProvId">Mã Sở / Tỉnh-TP</label><input id="inpProvId" type="text" placeholder="VD: HP" /></div>
+            <div><label for="inpWardId">Mã Xã / Phường</label><input id="inpWardId" type="text" placeholder="VD: NAMHAI" /></div>
+            <div><label for="inpSchoolId">Mã Trường</label><input id="inpSchoolId" type="text" placeholder="VD: THCS_NAMHAI" /></div>
+            <div>
+              <label for="selSchoolLevel">Cấp học</label>
+              <select id="selSchoolLevel">
+                <option value="TH_THCS">Tiểu học & THCS</option>
+                <option value="TH">Tiểu học</option>
+                <option value="THCS">THCS</option>
+                <option value="THPT">THPT (Trực thuộc Sở)</option>
+              </select>
+            </div>
+            <div><button type="button" id="btnSaveOrgIdentity" class="btn btn-primary btn-sm">💾 Lưu định danh 5 cấp</button></div>
+          </div>
+          <div id="orgIdentityStatus" style="font-size:12.5px;margin-top:6px;color:#1e40af"></div>
+        </div>
+
         <hr style="border:none;border-top:1px solid #e2e8f0;margin:16px 0" />
 
         <div class="form-grid" style="align-items:end;margin-bottom:12px">
@@ -109,6 +130,25 @@
             </thead>
             <tbody id="tblSubjects"></tbody>
           </table>
+        </div>
+      
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:18px 0" />
+        <div id="studentBankPanel" style="border:1px solid #cbd5e1;border-radius:12px;padding:14px 16px;background:#f8fafc">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
+            <div>
+              <h4 style="margin:0">🎒 Kho Học sinh Dùng chung cả năm học (Nạp 1 lần — Dùng mọi kỳ thi & Kiểm tra nhanh)</h4>
+              <div style="font-size:12.5px;color:var(--muted)">Lưu tập trung theo Lớp/Khối. Kỳ thi sau chỉ cần chọn Khối/Lớp không phải nạp lại Excel.</div>
+            </div>
+            <button type="button" id="btnQtDlStuTpl" class="btn btn-outline btn-sm">📄 Tải tệp mẫu Excel HS</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+            <input id="qtBankFile" type="file" accept=".xlsx,.xls,.csv,.txt" style="max-width:300px;background:#fff" />
+            <button type="button" id="btnQtBankMerge" class="btn btn-ok btn-sm">➕ Nạp gộp vào Kho cả năm</button>
+            <button type="button" id="btnQtBankReplace" class="btn btn-outline btn-sm">🔄 Thay thế toàn bộ Kho</button>
+            <button type="button" id="btnQtBankReload" class="btn btn-outline btn-sm">↻ Xem lại</button>
+          </div>
+          <div id="qtBankStatus" style="font-size:13px;font-weight:600;color:#0f766e">Đang tải Kho Học sinh...</div>
+          <div id="qtBankChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div>
         </div>
       </section>
 
@@ -180,6 +220,17 @@
           <button id="btnSaveUser" class="btn btn-primary">➕ Tạo / Liên kết tài khoản</button>
           <button id="btnResetUserForm" class="btn btn-outline">Làm mới biểu mẫu</button>
           <span id="inlineStatus" style="font-size:13.5px;font-weight:600"></span>
+        </div>
+
+        
+        <div id="teachMatrixBox" style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:12px 14px;margin-top:14px">
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:6px">🎯 Phân công giảng dạy chính xác theo cặp Lớp × Môn (chống GV kiêm nhiệm nhìn nhầm lớp/môn)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+            <div style="min-width:220px;flex:1"><label for="selTmUser" style="font-size:12.5px">Chọn Giáo viên</label><select id="selTmUser"></select></div>
+            <div style="min-width:260px;flex:2"><label for="inpTmExpr" style="font-size:12.5px">Cú pháp Lớp:Môn (VD: <code>8A:TOAN; 8B:TOAN; 8C:TIN</code> hoặc <code>8A:KHTN(vatli)</code>)</label><input id="inpTmExpr" type="text" placeholder="8A:TOAN; 8C:TIN" /></div>
+            <button type="button" id="btnSaveTm" class="btn btn-primary btn-sm">💾 Lưu phân công Lớp×Môn</button>
+          </div>
+          <div id="tmStatus" style="font-size:12.5px;margin-top:6px;color:#475569"></div>
         </div>
 
         <div style="overflow-x:auto;margin-top:14px">
@@ -648,5 +699,6 @@
       await loadUsers();
     });
   </script>
+  <script type="module" src="./shared/v45-quantri.js"></script>
 </body>
 </html>

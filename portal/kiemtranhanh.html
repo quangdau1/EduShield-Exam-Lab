@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kiểm tra nhanh 1 lớp (Khóa kín người tổ chức) — EduShield Portal</title>
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    .quick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+    .lock-banner { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; border-radius: 10px; padding: 10px 14px; font-size: 13px; margin-bottom: 14px; }
+    .code-big { font-size: 28px; font-weight: 900; letter-spacing: 2px; color: #1d4ed8; font-family: Consolas, monospace; }
+    .kpi-strip { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0 14px; }
+    .kpi-pill { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px; font-size: 13px; }
+    .kpi-pill b { font-size: 17px; margin-right: 4px; }
+    #quickQrBox { display: inline-block; padding: 10px; background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; }
+    .sess-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; background: #fff; flex-wrap: wrap; }
+    .sess-item.active { border-color: #2563eb; background: #eff6ff; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>⚡</span>
+      <div>
+        Kiểm tra nhanh 1 lớp (15 phút / 1 tiết / Khảo sát)
+        <small>1 màn hình duy nhất • Mã phòng ngắn • Kết quả khóa kín chỉ chảy về đúng tài khoản tổ chức</small>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <a href="./index.html" class="btn btn-outline btn-sm">← Về Cổng chính</a>
+      <span id="userInfo" style="font-size:13px;opacity:.9"></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="msgBox" class="alert hidden"></div>
+
+    <div id="mainContent" class="hidden">
+      <div class="lock-banner">
+        🔒 <b>Chế độ Khóa kín chủ sở hữu (owner_only):</b> Mọi bài kiểm tra tạo tại đây lưu vào kho riêng của tài khoản <b id="ownerEmailLbl"></b>. Giáo viên khác, GVCN, BGH, Xã/Phường hay Sở đều <b>không nhìn thấy</b> đề thi và kết quả của bạn.
+      </div>
+
+      <div class="quick-grid">
+        <!-- COT TRAI: TAO PHONG KIEM TRA NHANH 1 CHAM -->
+        <section class="card" style="margin:0">
+          <h3 style="margin-top:0">1. Tạo phòng Kiểm tra nhanh</h3>
+
+          <div class="form-grid" style="margin-bottom:10px">
+            <div>
+              <label for="qScope">Tư cách tổ chức</label>
+              <select id="qScope"></select>
+            </div>
+            <div>
+              <label for="qTitle">Tên bài kiểm tra</label>
+              <input id="qTitle" type="text" placeholder="VD: KT 15p Toán 8A - Chương 2" />
+            </div>
+          </div>
+
+          <div class="form-grid" style="margin-bottom:10px">
+            <div>
+              <label for="qSubject">Môn học / Nội dung</label>
+              <select id="qSubject"></select>
+            </div>
+            <div>
+              <label for="qDuration">Thời lượng (phút)</label>
+              <input id="qDuration" type="number" min="3" max="180" value="15" />
+            </div>
+            <div>
+              <label for="qProfile">Chế độ coi thi</label>
+              <select id="qProfile">
+                <option value="assessment" selected>🔒 Kiểm tra đánh giá (Khóa màn hình + Zero-Leak)</option>
+                <option value="practice">📘 Luyện tập / Khảo sát (Nới lỏng)</option>
+              </select>
+            </div>
+            <div>
+              <label for="qPin">Mã PIN mở khóa</label>
+              <input id="qPin" type="text" value="5678" />
+            </div>
+          </div>
+
+          <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;margin-bottom:12px">
+            <b>📄 Bước A — Chọn Đề thi (Word .docx / .txt hoặc chọn từ Két sắt)</b>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+              <input id="qDocxFile" type="file" accept=".docx,.txt" style="max-width:260px;background:#fff" />
+              <button id="btnParseQuickDocx" type="button" class="btn btn-primary btn-sm">📥 Nạp tệp đề</button>
+            </div>
+            <div id="vaultPickRow" class="hidden" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <select id="qVaultSelect" style="flex:1;min-width:200px"></select>
+              <button id="btnLoadVaultQuick" type="button" class="btn btn-outline btn-sm">Lấy từ Két sắt</button>
+            </div>
+            <div id="qPaperStatus" style="font-size:13px;font-weight:600;margin-top:8px;color:#475569">Chưa nạp đề nào.</div>
+          </div>
+
+          <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;margin-bottom:12px">
+            <b>👥 Bước B — Chọn Danh sách Học sinh (1 lớp)</b>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+              <select id="qClassSelect" style="flex:1;min-width:170px"></select>
+              <button id="btnPickBankClass" type="button" class="btn btn-ok btn-sm">⚡ Lấy từ Kho HS cả năm</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+              <input id="qStuFile" type="file" accept=".xlsx,.xls,.csv,.txt" style="max-width:230px;background:#fff" />
+              <button id="btnLoadQuickStu" type="button" class="btn btn-outline btn-sm">📥 Nạp Excel riêng</button>
+              <button id="btnDlQuickStuTpl" type="button" class="btn btn-outline btn-sm">Mẫu Excel</button>
+            </div>
+            <div id="qRosterStatus" style="font-size:13px;font-weight:600;margin-top:8px;color:#475569">Chưa chọn lớp nào (HS vẫn có thể tự nhập SBD nếu bỏ trống).</div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btnCreateQuickWaiting" type="button" class="btn btn-outline">🟡 Mở Phòng Chờ</button>
+            <button id="btnCreateQuickRun" type="button" class="btn btn-ok" style="flex:1">🚀 Mở phòng & Phát đề ngay</button>
+          </div>
+        </section>
+
+        <!-- COT PHAI: DANH SACH PHONG RIENG CUA TOI -->
+        <section class="card" style="margin:0">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <h3 style="margin:0">2. Các phòng Kiểm tra của riêng tôi</h3>
+            <button id="btnReloadMySessions" type="button" class="btn btn-outline btn-sm">↻ Tải lại</button>
+          </div>
+          <div id="mySessionsList" style="max-height:460px;overflow-y:auto"></div>
+        </section>
+      </div>
+
+      <!-- BANG DIEU KHIEN & CHAM DIEM PHONG DANG CHON -->
+      <section id="livePanel" class="card hidden" style="margin-top:16px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:14px">
+          <div>
+            <div style="font-size:12px;color:#475569;font-weight:700;text-transform:uppercase">Mã phòng ngắn cho Học sinh</div>
+            <div id="liveCode" class="code-big">—</div>
+            <div id="liveTitle" style="font-size:15px;font-weight:700;margin-top:2px"></div>
+            <div id="liveClock" style="font-size:14px;font-weight:700;color:#0f766e;margin-top:4px">Đồng hồ: --:--</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+              <button id="btnLiveStart" class="btn btn-ok btn-sm">🚀 Phát đề</button>
+              <button id="btnLivePlus5" class="btn btn-outline btn-sm">⏱️ +5 phút</button>
+              <button id="btnLiveFinish" class="btn btn-danger btn-sm">🏁 Kết thúc & Xóa đề</button>
+              <button id="btnLiveBackfill" class="btn btn-outline btn-sm">⚡ Chấm tạm bù</button>
+              <button id="btnLivePublishOff" class="btn btn-primary btn-sm">✅ Chốt & Công bố Điểm Chính Thức</button>
+              <button id="btnLiveExportXlsx" class="btn btn-ok btn-sm">📥 Xuất Excel Điểm</button>
+            </div>
+          </div>
+          <div style="text-align:center">
+            <div id="quickQrBox"></div>
+            <div style="font-size:12px;color:#475569;margin-top:4px">HS quét QR vào Web hoặc nhập mã phòng trên App</div>
+          </div>
+        </div>
+
+        <div id="liveKpis" class="kpi-strip"></div>
+
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th><th>SBD</th><th>Họ và tên</th><th>Lớp</th><th>Trạng thái</th>
+                <th>Vi phạm / RR</th><th>Điểm Tạm</th><th>Điểm Chính thức</th><th>Phân môn</th><th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="liveTblBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { auth, db, ref, get, set, update, remove, onValue, onAuthStateChanged } from "./shared/firebase-core.js";
+    import { escapeHtml, hasRole, hasAnyRole, loadUserProfile, getTeachingMap } from "./shared/rbac.js";
+    import { parseAnyQuestionFile, splitZeroAnswerLeak } from "./shared/docx-parser.js";
+    import { gradeSubmission, formatTrackBreakdown, sha256Hex } from "./shared/grader.js";
+    import { initServerTimeSync, serverNow, formatCountdown } from "./shared/time-sync.js";
+    import { readSpreadsheetFile, parseStudentRows, downloadStudentTemplate } from "./shared/excel-io.js";
+    import { loadStudentBank, groupStudentBankByClass, generateShortRoomCode, buildOwnerMeta, toSbdKey } from "./shared/student-bank.js";
+
+    const $ = id => document.getElementById(id);
+    const WEB_STUDENT_URL = "https://quangdau1.github.io/EduShield-Exam-Lab/index-v2.html";
+
+    let currentUser = null;
+    let currentProfile = null;
+    let schoolData = {};
+    let bankByClass = {};
+    let myQuickMap = {};
+    let draftedPaper = null; // { title, questions, answerKeys, duration_min }
+    let draftedRoster = {};  // { sbdKey: { sbd, name, dob, class_name } }
+    let draftedClassName = "";
+
+    let activeSid = "";
+    let activeMeta = {};
+    let activeStudents = {};
+    let activeProv = {};
+    let activeOff = {};
+    let unsubFns = [];
+    let clockTimer = null;
+
+    function showMsg(text, kind = "info") {
+      const box = $("msgBox");
+      box.className = "alert alert-" + kind;
+      box.textContent = text;
+      box.classList.remove("hidden");
+    }
+
+    function toClientQuestions(cleanQs) {
+      const lvTier = lv => (lv === "VDC" || lv === "ĐG" || lv === "ST") ? 3 : ((lv === "VD" || lv === "PT" || lv === "ToH") ? 2 : 1);
+      return (cleanQs || []).map((q, idx) => {
+        const qId = q.qKey || `Q${idx + 1}`;
+        const cType = q.type === "short" ? "fill" : q.type;
+        const subItems = (q.tf_statements || []).map((st, si) => ({
+          key: st.key || String.fromCharCode(97 + si),
+          text: st.html || st.text || ""
+        }));
+        return {
+          id: qId,
+          qKey: qId,
+          num: idx + 1,
+          type: cType,
+          text: q.stem_html || q.text || "",
+          stem_html: q.stem_html || q.text || "",
+          options: q.options || [],
+          pinned_indices: q.pinned_indices || [],
+          sub_items: subItems,
+          tf_statements: q.tf_statements || [],
+          sub_subject: q.sub_subject || "core",
+          sub_subject_name: q.sub_subject_name || "",
+          level: q.level || "TH",
+          difficulty_tier: lvTier(q.level || "TH"),
+          topic: q.topic || "",
+          points: Number(q.points || 0)
+        };
+      });
+    }
+
+    function extractGradeResult(paperQs, answerKeys, rawAns) {
+      const g = gradeSubmission(paperQs || [], answerKeys || {}, rawAns || {});
+      const score10 = Number(g.score_10 ?? g.score10 ?? g.score ?? 0);
+      const trackScores = g.track_scores || g.trackScores || {};
+      const trackText = g.track_text || g.trackText || formatTrackBreakdown(trackScores) || "";
+      const itemResults = g.item_results || g.itemResults || {};
+      return { score10: Math.round((score10 + Number.EPSILON) * 100) / 100, trackScores, trackText, itemResults };
+    }
+
+    function populateScopeAndDropdowns() {
+      const scopeOpts = [];
+      if (hasRole(currentProfile, "subject_teacher") || hasRole(currentProfile, "dept_head")) {
+        scopeOpts.push('<option value="subject_teacher">Giáo viên Bộ môn (chỉ tôi thấy)</option>');
+      }
+      if (hasRole(currentProfile, "homeroom_teacher")) {
+        scopeOpts.push('<option value="homeroom_teacher">Giáo viên Chủ nhiệm (chỉ tôi thấy)</option>');
+      }
+      if (hasAnyRole(currentProfile, ["sys_admin", "exam_board"])) {
+        scopeOpts.push('<option value="subject_teacher">Cá nhân (GVBM/GVCN — chỉ tôi thấy)</option>');
+        scopeOpts.push('<option value="school">Nhà trường (chỉ tôi thấy — owner_only)</option>');
+      }
+      if (!scopeOpts.length) scopeOpts.push('<option value="subject_teacher">Cá nhân (chỉ tôi thấy)</option>');
+      $("qScope").innerHTML = scopeOpts.join("");
+
+      // Mon hoc
+      const subjects = (schoolData && schoolData.subjects) || {};
+      const isAdmin = hasAnyRole(currentProfile, ["sys_admin", "exam_board"]);
+      const allowSubs = (currentProfile && currentProfile.scopes && currentProfile.scopes.subjects) || {};
+      const subEntries = Object.entries(subjects).filter(([code]) => isAdmin || hasRole(currentProfile, "homeroom_teacher") || allowSubs[code]);
+      $("qSubject").innerHTML = subEntries.map(([code, obj]) =>
+        `<option value="${escapeHtml(code)}">${escapeHtml(code)} — ${escapeHtml(obj.name || code)}</option>`
+      ).join("") + '<option value="KHAOSAT">KHAOSAT — Khảo sát / Sinh hoạt lớp</option>';
+
+      // Lop tu Kho HS dung chung
+      const tMap = getTeachingMap(currentProfile);
+      const allowClsSet = isAdmin ? null : new Set([
+        ...Object.keys(tMap),
+        ...Object.keys((currentProfile && currentProfile.scopes && currentProfile.scopes.classes) || {}).filter(k => currentProfile.scopes.classes[k]).map(k => k.toUpperCase())
+      ]);
+      const clsNames = Object.keys(bankByClass).sort().filter(c => !allowClsSet || allowClsSet.size === 0 || allowClsSet.has(c));
+      $("qClassSelect").innerHTML = clsNames.length
+        ? clsNames.map(c => `<option value="${escapeHtml(c)}">Lớp ${escapeHtml(c)} (${bankByClass[c].length} HS)</option>`).join("")
+        : '<option value="">(Kho HS cả năm chưa có dữ liệu — hãy nạp Excel ở Quản trị hoặc bên dưới)</option>';
+    }
+
+    async function loadVaultOptionsIfAllowed() {
+      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board", "dept_head"])) return;
+      try {
+        const snap = await get(ref(db, "mobile_vault/catalog"));
+        if (!snap.exists()) return;
+        const exams = Object.values(snap.val()).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+        if (!exams.length) return;
+        $("qVaultSelect").innerHTML = exams.map(ex =>
+          `<option value="${escapeHtml(ex.examId)}">[${escapeHtml(ex.subject || "")}] ${escapeHtml(ex.title || ex.examId)}</option>`
+        ).join("");
+        $("vaultPickRow").classList.remove("hidden");
+      } catch {}
+    }
+
+    async function loadMyQuickSessions() {
+      const snap = await get(ref(db, `mobile_quick_exams/${currentUser.uid}`));
+      myQuickMap = snap.exists() ? snap.val() : {};
+      const list = Object.values(myQuickMap).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+      $("mySessionsList").innerHTML = list.map(s => {
+        const isAct = s.sessionId === activeSid;
+        const stTag = s.status === "running"
+          ? '<span class="badge badge-ok">Đang thi</span>'
+          : (s.status === "finished" ? '<span class="badge badge-muted">Đã kết thúc</span>' : '<span class="badge badge-warn">Phòng chờ</span>');
+        return `<div class="sess-item ${isAct ? "active" : ""}">
+          <div>
+            <b>${escapeHtml(s.sessionId)}</b> ${stTag}
+            <div style="font-size:13px;font-weight:600;margin-top:2px">${escapeHtml(s.title || "")}</div>
+            <div style="font-size:12px;color:#475569">Lớp: ${escapeHtml(s.class_name || "Tự do")} • ${s.duration_min || 15}p • ${Object.keys(s.roster || {}).length} HS</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn btn-primary btn-sm" data-open-sid="${escapeHtml(s.sessionId)}">Mở</button>
+            <button type="button" class="btn btn-outline btn-sm" data-del-sid="${escapeHtml(s.sessionId)}">Xóa</button>
+          </div>
+        </div>`;
+      }).join("") || '<p style="color:var(--muted);font-size:13.5px">Bạn chưa tạo bài kiểm tra nhanh nào.</p>';
+
+      $("mySessionsList").querySelectorAll("[data-open-sid]").forEach(b =>
+        b.addEventListener("click", () => openLiveSession(b.dataset.openSid))
+      );
+      $("mySessionsList").querySelectorAll("[data-del-sid]").forEach(b =>
+        b.addEventListener("click", async () => {
+          const sid = b.dataset.delSid;
+          if (!confirm(`Xóa hoàn toàn phòng kiểm tra nhanh [${sid}] khỏi kho riêng của bạn?`)) return;
+          await Promise.all([
+            remove(ref(db, `mobile_quick_exams/${currentUser.uid}/${sid}`)),
+            remove(ref(db, `mobile_sessions/${sid}`))
+          ]);
+          if (activeSid === sid) { clearLiveWatchers(); $("livePanel").classList.add("hidden"); activeSid = ""; }
+          showMsg(`Đã xóa phòng [${sid}].`, "ok");
+          await loadMyQuickSessions();
+        })
+      );
+    }
+
+    function clearLiveWatchers() {
+      unsubFns.forEach(fn => { try { fn(); } catch {} });
+      unsubFns = [];
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+
+    function openLiveSession(sid) {
+      const qRec = myQuickMap[sid];
+      if (!qRec) return;
+      clearLiveWatchers();
+      activeSid = sid;
+      activeMeta = {};
+      activeStudents = {};
+      activeProv = {};
+      activeOff = {};
+
+      $("livePanel").classList.remove("hidden");
+      $("liveCode").textContent = sid;
+      $("liveTitle").textContent = `${qRec.title} • Lớp ${qRec.class_name || "Tự do"} (${qRec.duration_min || 15} phút)`;
+
+      const qrBox = $("quickQrBox");
+      qrBox.innerHTML = "";
+      const qrUrl = `${WEB_STUDENT_URL}?session=${encodeURIComponent(sid)}`;
+      if (window.QRCode) new window.QRCode(qrBox, { text: qrUrl, width: 138, height: 138 });
+
+      unsubFns.push(onValue(ref(db, `mobile_sessions/${sid}/meta`), s => {
+        activeMeta = s.exists() ? s.val() : {};
+        renderLiveTable();
+      }));
+      unsubFns.push(onValue(ref(db, `mobile_sessions/${sid}/students`), s => {
+        activeStudents = s.exists() ? s.val() : {};
+        autoGradeMissingProvisional();
+        renderLiveTable();
+      }));
+      unsubFns.push(onValue(ref(db, `mobile_sessions/${sid}/provisional_results`), s => {
+        activeProv = s.exists() ? s.val() : {};
+        renderLiveTable();
+      }));
+      unsubFns.push(onValue(ref(db, `mobile_sessions/${sid}/official_results`), s => {
+        activeOff = s.exists() ? s.val() : {};
+        renderLiveTable();
+      }));
+
+      clockTimer = setInterval(updateLiveClock, 1000);
+      updateLiveClock();
+      loadMyQuickSessions();
+    }
+
+    function updateLiveClock() {
+      if (!activeSid) return;
+      const st = activeMeta.status || "waiting";
+      if (st === "running" && activeMeta.end_at) {
+        const rem = Math.max(0, Number(activeMeta.end_at) - serverNow());
+        $("liveClock").textContent = `🟢 ĐANG THI — Còn lại: ${formatCountdown(rem)}`;
+      } else if (st === "finished") {
+        $("liveClock").textContent = "⚪ ĐÃ KẾT THÚC (Đã xóa đề khỏi phòng)";
+      } else {
+        $("liveClock").textContent = "🟡 PHÒNG CHỜ (Bấm Phát đề để bắt đầu tính giờ)";
+      }
+    }
+
+    async function autoGradeMissingProvisional() {
+      const qRec = myQuickMap[activeSid];
+      if (!qRec || !qRec.paper_questions || !qRec.answer_keys) return;
+      for (const [k, st] of Object.entries(activeStudents || {})) {
+        const submitted = st && (st.state === "submitted" || st.status === "submitted");
+        if (!submitted || activeProv[k]) continue;
+        const rawAns = st.raw_answers || st.answers || {};
+        const res = extractGradeResult(qRec.paper_questions, qRec.answer_keys, rawAns);
+        try {
+          await set(ref(db, `mobile_sessions/${activeSid}/provisional_results/${k}`), {
+            score_10: res.score10,
+            track_scores: res.trackScores,
+            track_text: res.trackText,
+            graded_at: serverNow()
+          });
+        } catch {}
+      }
+    }
+
+    function renderLiveTable() {
+      const qRec = myQuickMap[activeSid];
+      if (!qRec) return;
+      const roster = qRec.roster || {};
+      const keys = [...new Set([...Object.keys(roster), ...Object.keys(activeStudents || {})])];
+      keys.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+      let joined = 0, submitted = 0, locked = 0;
+      const rowsHtml = keys.map((k, idx) => {
+        const rStu = roster[k] || {};
+        const live = activeStudents[k] || null;
+        const prov = activeProv[k] || null;
+        const off = activeOff[k] || null;
+        if (live) joined++;
+        const isSub = live && (live.state === "submitted" || live.status === "submitted");
+        const isLock = live && (live.locked === true || live.status === "locked");
+        if (isSub) submitted++;
+        if (isLock) locked++;
+
+        const stBadge = !live
+          ? '<span class="badge badge-muted">Chưa vào</span>'
+          : (isSub ? '<span class="badge badge-ok">Đã nộp</span>'
+            : (isLock ? '<span class="badge badge-danger">Bị khóa</span>' : '<span class="badge">Đang làm</span>'));
+
+        const sbd = rStu.sbd || (live && live.sbd) || k.replace(/^sbd_/i, "");
+        const name = rStu.name || (live && live.name) || "";
+        const cls = rStu.class_name || qRec.class_name || "";
+        const viol = (live && live.violations) || 0;
+        const risk = (live && live.risk_score) || 0;
+
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td><b>${escapeHtml(sbd)}</b></td>
+          <td>${escapeHtml(name)}</td>
+          <td>${escapeHtml(cls)}</td>
+          <td>${stBadge}</td>
+          <td>${viol || risk ? `<span class="badge badge-danger">V:${viol} R:${risk}</span>` : "Sạch"}</td>
+          <td><b>${prov && prov.score_10 !== undefined ? Number(prov.score_10).toFixed(2) : "—"}</b></td>
+          <td><b style="color:#15803d">${off && off.official_score !== undefined ? Number(off.official_score).toFixed(2) : "—"}</b></td>
+          <td style="font-size:12px">${escapeHtml((off && off.track_text) || (prov && prov.track_text) || "—")}</td>
+          <td>${isLock ? `<button class="btn btn-outline btn-sm" data-unlock="${escapeHtml(k)}">Mở khóa</button>` : ""}</td>
+        </tr>`;
+      }).join("");
+
+      $("liveKpis").innerHTML = `
+        <div class="kpi-pill"><b>${keys.length}</b>Danh sách</div>
+        <div class="kpi-pill"><b style="color:#1d4ed8">${joined}</b>Đã vào</div>
+        <div class="kpi-pill"><b style="color:#15803d">${submitted}</b>Đã nộp</div>
+        <div class="kpi-pill"><b style="color:${locked ? "#b91c1c" : "#15803d"}">${locked}</b>Đang khóa</div>
+      `;
+      $("liveTblBody").innerHTML = rowsHtml || '<tr><td colspan="10" style="color:var(--muted)">Chưa có học sinh nào vào phòng.</td></tr>';
+      $("liveTblBody").querySelectorAll("[data-unlock]").forEach(btn =>
+        btn.addEventListener("click", async () => {
+          const k = btn.dataset.unlock;
+          await update(ref(db, `mobile_sessions/${activeSid}/students/${k}`), { locked: false, status: "active" });
+        })
+      );
+      updateLiveClock();
+    }
+
+    async function createQuickSession(startImmediately) {
+      if (!draftedPaper || !(draftedPaper.questions || []).length) {
+        return showMsg("Vui lòng nạp tệp đề (.docx / .txt) hoặc chọn đề từ Két sắt ở Bước A trước.", "warn");
+      }
+      const title = $("qTitle").value.trim() || draftedPaper.title || "Bài kiểm tra nhanh";
+      const subj = $("qSubject").value || "KT";
+      const durMin = Math.max(3, Number($("qDuration").value) || 15);
+      const profile = $("qProfile").value || "assessment";
+      const pin = $("qPin").value.trim() || "5678";
+      const orgScope = $("qScope").value || "subject_teacher";
+      const clsPrefix = draftedClassName || $("qClassSelect").value || subj;
+
+      const sid = await generateShortRoomCode(`${subj.slice(0, 2)}${clsPrefix.slice(0, 2)}`);
+      const nowSrv = serverNow();
+      const pinHash = await sha256Hex(pin);
+      const endAt = startImmediately ? (nowSrv + durMin * 60000) : 0;
+      const clientQs = toClientQuestions(draftedPaper.questions);
+      const ownerMeta = buildOwnerMeta(currentUser.uid, orgScope, currentUser.uid);
+
+      // 1. Ghi meta TRUOC de khoa owner_only ap dung ngay lap tuc
+      await set(ref(db, `mobile_sessions/${sid}/meta`), {
+        title,
+        status: startImmediately ? "running" : "waiting",
+        exam_profile: profile,
+        exam_mode: "docx",
+        exam_version: String(nowSrv),
+        pin_hash: pinHash,
+        require_hard_lock: profile === "assessment",
+        grace_budget_sec: 15,
+        duration_min: durMin,
+        started_at: startImmediately ? nowSrv : 0,
+        end_at: endAt,
+        extra_min: 0,
+        zero_answer_leak: true,
+        two_tier_score: true,
+        official_published: false,
+        updated_at: nowSrv,
+        ...ownerMeta
+      });
+
+      // 2. Ghi noi dung de sach (khong dap an) + roster + info + kho rieng
+      await Promise.all([
+        set(ref(db, `mobile_sessions/${sid}/exam_content`), startImmediately ? {
+          exam_version: String(nowSrv),
+          docx_exam: { title, duration_min: durMin, zero_answer_leak: true, end_at: endAt, questions: clientQs }
+        } : null),
+        set(ref(db, `mobile_sessions/${sid}/roster`), draftedRoster),
+        set(ref(db, `mobile_sessions/${sid}/info`), { title, subject: subj, class_name: draftedClassName, ...ownerMeta, created_at: nowSrv }),
+        set(ref(db, `mobile_quick_exams/${currentUser.uid}/${sid}`), {
+          sessionId: sid,
+          title,
+          subject: subj,
+          class_name: draftedClassName,
+          duration_min: durMin,
+          status: startImmediately ? "running" : "waiting",
+          created_at: nowSrv,
+          ...ownerMeta,
+          paper_questions: draftedPaper.questions,
+          answer_keys: draftedPaper.answerKeys,
+          roster: draftedRoster
+        })
+      ]);
+
+      showMsg(`Đã mở phòng kiểm tra nhanh [${sid}] (Khóa kín chỉ mình bạn thấy)!`, "ok");
+      await loadMyQuickSessions();
+      openLiveSession(sid);
+    }
+
+    // === SU KIEN NUT ===
+    $("btnParseQuickDocx").addEventListener("click", async () => {
+      const f = $("qDocxFile").files[0];
+      if (!f) return showMsg("Hãy chọn tệp Word (.docx) hoặc .txt trước.", "warn");
+      try {
+        const parsed = await parseAnyQuestionFile(f, "auto");
+        const rawQs = Array.isArray(parsed) ? parsed : (parsed.questions || []);
+        if (!rawQs.length) return showMsg("Không nhận diện được câu hỏi nào trong tệp.", "err");
+        const { cleanQuestions, answerKeys } = splitZeroAnswerLeak(rawQs);
+        draftedPaper = { title: f.name.replace(/\.[^.]+$/, ""), questions: cleanQuestions, answerKeys };
+        if (!$("qTitle").value.trim()) $("qTitle").value = draftedPaper.title;
+        $("qPaperStatus").innerHTML = `<span style="color:#15803d">✅ Đã nạp ${cleanQuestions.length} câu hỏi từ "${escapeHtml(f.name)}" (Đã tách đáp án Zero-Leak).</span>`;
+      } catch (e) {
+        showMsg("Lỗi đọc tệp đề: " + e.message, "err");
+      }
+    });
+
+    $("btnLoadVaultQuick").addEventListener("click", async () => {
+      const exId = $("qVaultSelect").value;
+      if (!exId) return;
+      try {
+        const [pS, kS] = await Promise.all([
+          get(ref(db, `mobile_vault/papers/${exId}`)),
+          get(ref(db, `mobile_vault/answer_keys/${exId}`))
+        ]);
+        if (!pS.exists() || !kS.exists()) return showMsg("Không đọc được đề/đáp án từ Két sắt (có thể đề đã niêm phong ngoài quyền của bạn).", "warn");
+        const p = pS.val(), k = kS.val();
+        draftedPaper = { title: p.title || exId, questions: p.questions || [], answerKeys: k.keys || k.answerKeys || k };
+        if (!$("qTitle").value.trim()) $("qTitle").value = draftedPaper.title;
+        if (p.duration_min) $("qDuration").value = p.duration_min;
+        $("qPaperStatus").innerHTML = `<span style="color:#15803d">✅ Đã lấy đề "${escapeHtml(draftedPaper.title)}" (${draftedPaper.questions.length} câu) từ Két sắt.</span>`;
+      } catch (e) {
+        showMsg("Lỗi lấy đề từ Két sắt: " + e.message, "err");
+      }
+    });
+
+    $("btnPickBankClass").addEventListener("click", () => {
+      const cls = $("qClassSelect").value;
+      if (!cls || !bankByClass[cls]) return showMsg("Lớp này chưa có dữ liệu trong Kho HS dùng chung.", "warn");
+      draftedRoster = {};
+      bankByClass[cls].forEach(st => {
+        draftedRoster[st.sbdKey] = { sbd: st.sbd, name: st.name, dob: st.dob, class_name: st.class_name };
+      });
+      draftedClassName = cls;
+      $("qRosterStatus").innerHTML = `<span style="color:#15803d">✅ Đã lấy Lớp ${escapeHtml(cls)} (${bankByClass[cls].length} học sinh) từ Kho dùng chung.</span>`;
+    });
+
+    $("btnLoadQuickStu").addEventListener("click", async () => {
+      const f = $("qStuFile").files[0];
+      if (!f) return showMsg("Hãy chọn tệp Excel/CSV danh sách lớp trước.", "warn");
+      try {
+        const rows = await readSpreadsheetFile(f);
+        const parsed = parseStudentRows(rows);
+        const list = Array.isArray(parsed) ? parsed : (parsed.students || parsed.list || []);
+        if (!list.length) return showMsg("Không đọc được học sinh nào từ tệp Excel.", "err");
+        draftedRoster = {};
+        list.forEach(st => {
+          const k = toSbdKey(st.sbd);
+          if (!k) return;
+          draftedRoster[k] = { sbd: st.sbd, name: st.name || "", dob: st.dob || "", class_name: (st.class_name || "").toUpperCase() };
+        });
+        draftedClassName = (list[0].class_name || "RIENG").toUpperCase();
+        $("qRosterStatus").innerHTML = `<span style="color:#15803d">✅ Đã nạp ${Object.keys(draftedRoster).length} HS (Lớp ${escapeHtml(draftedClassName)}) từ tệp Excel.</span>`;
+      } catch (e) {
+        showMsg("Lỗi đọc tệp Excel HS: " + e.message, "err");
+      }
+    });
+
+    $("btnDlQuickStuTpl").addEventListener("click", () => downloadStudentTemplate());
+    $("btnCreateQuickWaiting").addEventListener("click", () => createQuickSession(false));
+    $("btnCreateQuickRun").addEventListener("click", () => createQuickSession(true));
+    $("btnReloadMySessions").addEventListener("click", loadMyQuickSessions);
+
+    $("btnLiveStart").addEventListener("click", async () => {
+      const qRec = myQuickMap[activeSid];
+      if (!qRec) return;
+      const durMin = Number(qRec.duration_min || 15);
+      const nowSrv = serverNow();
+      const endAt = nowSrv + durMin * 60000;
+      const clientQs = toClientQuestions(qRec.paper_questions);
+      await Promise.all([
+        set(ref(db, `mobile_sessions/${activeSid}/exam_content`), {
+          exam_version: String(nowSrv),
+          docx_exam: { title: qRec.title, duration_min: durMin, zero_answer_leak: true, end_at: endAt, questions: clientQs }
+        }),
+        update(ref(db, `mobile_sessions/${activeSid}/meta`), { status: "running", started_at: nowSrv, end_at: endAt, exam_version: String(nowSrv), updated_at: nowSrv }),
+        update(ref(db, `mobile_quick_exams/${currentUser.uid}/${activeSid}`), { status: "running" })
+      ]);
+      showMsg(`Đã phát đề cho phòng [${activeSid}] (${durMin} phút)!`, "ok");
+    });
+
+    $("btnLivePlus5").addEventListener("click", async () => {
+      if (!activeSid || !activeMeta.end_at) return showMsg("Phòng chưa bắt đầu chạy giờ.", "warn");
+      const newEnd = Number(activeMeta.end_at) + 5 * 60000;
+      const newExtra = Number(activeMeta.extra_min || 0) + 5;
+      await update(ref(db, `mobile_sessions/${activeSid}/meta`), { end_at: newEnd, extra_min: newExtra, updated_at: serverNow() });
+      showMsg(`Đã cộng thêm +5 phút cho phòng [${activeSid}].`, "ok");
+    });
+
+    $("btnLiveFinish").addEventListener("click", async () => {
+      if (!activeSid || !confirm(`Kết thúc phòng [${activeSid}] và xóa nội dung đề khỏi máy chủ?`)) return;
+      await Promise.all([
+        update(ref(db, `mobile_sessions/${activeSid}/meta`), { status: "finished", updated_at: serverNow() }),
+        remove(ref(db, `mobile_sessions/${activeSid}/exam_content`)),
+        update(ref(db, `mobile_quick_exams/${currentUser.uid}/${activeSid}`), { status: "finished" })
+      ]);
+      showMsg(`Đã kết thúc & xóa đề phòng [${activeSid}].`, "ok");
+    });
+
+    $("btnLiveBackfill").addEventListener("click", async () => {
+      await autoGradeMissingProvisional();
+      showMsg("Đã quét & chấm tạm bù xong tất cả các bài đã nộp.", "ok");
+    });
+
+    $("btnLivePublishOff").addEventListener("click", async () => {
+      const qRec = myQuickMap[activeSid];
+      if (!qRec) return;
+      if (!confirm(`Chấm lại & Công bố Điểm Chính Thức cho phòng [${activeSid}]?`)) return;
+      const updates = {};
+      let cnt = 0;
+      for (const [k, st] of Object.entries(activeStudents || {})) {
+        const submitted = st && (st.state === "submitted" || st.status === "submitted");
+        if (!submitted) continue;
+        const rawAns = st.raw_answers || st.answers || {};
+        const res = extractGradeResult(qRec.paper_questions, qRec.answer_keys, rawAns);
+        const rStu = (qRec.roster && qRec.roster[k]) || {};
+        updates[k] = {
+          sbd: rStu.sbd || st.sbd || k.replace(/^sbd_/i, ""),
+          name: rStu.name || st.name || "",
+          class_name: rStu.class_name || qRec.class_name || "",
+          official_score: res.score10,
+          track_scores: res.trackScores,
+          track_text: res.trackText,
+          item_results: res.itemResults,
+          violations: st.violations || 0,
+          risk_score: st.risk_score || 0,
+          published_at: serverNow()
+        };
+        cnt++;
+      }
+      await set(ref(db, `mobile_sessions/${activeSid}/official_results`), updates);
+      await update(ref(db, `mobile_sessions/${activeSid}/meta`), { official_published: true, updated_at: serverNow() });
+      showMsg(`Đã chốt & công bố Điểm Chính Thức cho ${cnt} học sinh phòng [${activeSid}]!`, "ok");
+    });
+
+    $("btnLiveExportXlsx").addEventListener("click", () => {
+      const qRec = myQuickMap[activeSid];
+      if (!qRec) return;
+      const roster = qRec.roster || {};
+      const keys = [...new Set([...Object.keys(roster), ...Object.keys(activeStudents || {})])].sort();
+      const aoa = [["STT", "SBD", "Họ và tên", "Lớp", "Điểm Tạm", "Điểm Chính thức", "Phân môn", "Vi phạm", "Rủi ro"]];
+      keys.forEach((k, idx) => {
+        const rStu = roster[k] || {}, live = activeStudents[k] || {}, prov = activeProv[k] || {}, off = activeOff[k] || {};
+        aoa.push([
+          idx + 1,
+          rStu.sbd || live.sbd || k.replace(/^sbd_/i, ""),
+          rStu.name || live.name || "",
+          rStu.class_name || qRec.class_name || "",
+          prov.score_10 ?? "",
+          off.official_score ?? "",
+          off.track_text || prov.track_text || "",
+          live.violations || 0,
+          live.risk_score || 0
+        ]);
+      });
+      if (window.XLSX) {
+        const wb = window.XLSX.utils.book_new();
+        window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.aoa_to_sheet(aoa), "DiemNhanh");
+        window.XLSX.writeFile(wb, `KiemTraNhanh_${activeSid}.xlsx`);
+      }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) { location.href = "./index.html"; return; }
+      currentUser = user;
+      currentProfile = await loadUserProfile(user.uid);
+      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board", "dept_head", "subject_teacher", "homeroom_teacher"])) {
+        showMsg("Tài khoản của bạn không có quyền mở bài kiểm tra nhanh.", "err");
+        return;
+      }
+      initServerTimeSync();
+      $("userInfo").textContent = currentProfile.name || user.email;
+      $("ownerEmailLbl").textContent = user.email;
+      $("mainContent").classList.remove("hidden");
+
+      const [scSnap, bankObj] = await Promise.all([
+        get(ref(db, "mobile_school")),
+        loadStudentBank()
+      ]);
+      schoolData = scSnap.exists() ? scSnap.val() : {};
+      bankByClass = groupStudentBankByClass(bankObj);
+      populateScopeAndDropdowns();
+      await Promise.all([loadVaultOptionsIfAllowed(), loadMyQuickSessions()]);
+    });
+  </script>
+</body>
+</html>
