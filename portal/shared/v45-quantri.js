@@ -105,7 +105,8 @@ async function importBank(mode) {
   if (!f) { $("qtBankStatus").textContent = "⚠️ Hãy chọn tệp Excel (.xlsx / .csv) danh sách học sinh trước."; return; }
   if (mode === "replace" && !confirm("Thay thế toàn bộ Kho Học sinh cả năm bằng tệp này?")) return;
   try {
-    const rows = await readSpreadsheetFile(f);
+    const rawSheet = await readSpreadsheetFile(f);
+    const rows = Array.isArray(rawSheet) ? rawSheet : ((rawSheet && (rawSheet.rows || rawSheet.data || rawSheet.matrix)) || []);
     const parsed = parseStudentRows(rows);
     const list = Array.isArray(parsed) ? parsed : (parsed.students || parsed.list || []);
     if (!list.length) { $("qtBankStatus").textContent = "❌ Không đọc được học sinh nào từ tệp."; return; }

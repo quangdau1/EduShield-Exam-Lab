@@ -106,7 +106,7 @@ function renderAnsEditor(q) {
     const sts = Array.isArray(q.tf_statements) && q.tf_statements.length ? q.tf_statements : ["a","b","c","d"].map(k => ({ key: k, html: "", is_true: false }));
     box.innerHTML = `<label style="font-weight:700">4 ý Đúng / Sai (a–d)</label>` + sts.map((st, i) => {
       const txt = st.html || st.text || "";
-      const tru = Boolean(st.is_true ?? st.correct ?? (String(st.answer || "").toUpperCase() === "Đ"));
+      const k = String(st.key || "abcd"[i] || "").toLowerCase(); const tfMap = (q.tf_answers && typeof q.tf_answers === "object") ? q.tf_answers : {}; const rawVal = tfMap[k] ?? tfMap[k.toUpperCase()] ?? st.is_true ?? st.correct ?? st.answer; const tru = rawVal === true || String(rawVal || "").toUpperCase() === "Đ" || String(rawVal || "").toLowerCase() === "true";
       return `<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><b style="width:20px">${st.key || "abcd"[i]})</b><input data-ed-tf-txt="${i}" type="text" value="${escapeHtml(txt)}" style="flex:1" /><select data-ed-tf-val="${i}" style="width:92px"><option value="true" ${tru?"selected":""}>Đúng</option><option value="false" ${!tru?"selected":""}>Sai</option></select></div>`;
     }).join("");
   } else {
@@ -157,11 +157,15 @@ async function saveEditedQuestion() {
     patch.answer = "ABCD"[corIdx];
   } else if (curQ.type === "tf") {
     const oldSts = Array.isArray(curQ.tf_statements) ? curQ.tf_statements : [];
+    const tfAnsOut = {};
     patch.tf_statements = [...document.querySelectorAll("[data-ed-tf-txt]")].map((inp, i) => {
       const base = oldSts[i] || { key: "abcd"[i] };
+      const k = String(base.key || "abcd"[i] || "").toLowerCase();
       const tru = document.querySelector(`[data-ed-tf-val="${i}"]`).value === "true";
-      return { ...base, key: base.key || "abcd"[i], html: inp.value.trim(), text: inp.value.trim(), is_true: tru, correct: tru };
+      tfAnsOut[k] = tru;
+      return { ...base, key: k, html: inp.value.trim(), text: inp.value.trim(), is_true: tru, correct: tru };
     });
+    patch.tf_answers = tfAnsOut;
   } else {
     const v = $("v45EdShortAns").value.trim();
     patch.short_answer = v;

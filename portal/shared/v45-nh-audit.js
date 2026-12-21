@@ -39,8 +39,15 @@ function analyzeExam(examObj) {
     } else if (q.type === "tf") {
       const sts = Array.isArray(q.tf_statements) ? q.tf_statements : [];
       if (sts.length !== 4) errors.push(`${label} (Đ/S): Có ${sts.length}/4 ý (bắt buộc đủ 4 ý a–d).`);
+      const tfAnsMap = (q.tf_answers && typeof q.tf_answers === "object") ? q.tf_answers : {};
       sts.forEach((st, si) => {
-        if (st.is_true === undefined && st.correct === undefined && !st.answer) {
+        const k = String(st.key || "abcd"[si] || "").toLowerCase();
+        const hasKey = (tfAnsMap[k] !== undefined && tfAnsMap[k] !== null && tfAnsMap[k] !== "") ||
+                       (tfAnsMap[k.toUpperCase()] !== undefined && tfAnsMap[k.toUpperCase()] !== null && tfAnsMap[k.toUpperCase()] !== "") ||
+                       (st.is_true !== undefined && st.is_true !== null) ||
+                       (st.correct !== undefined && st.correct !== null) ||
+                       Boolean(st.answer);
+        if (!hasKey) {
           errors.push(`${label} (Đ/S ý ${st.key || "abcd"[si]}): Thiếu khóa Đúng/Sai.`);
         }
         if (countOddLatex(st.html || st.text || "")) warnings.push(`${label} (Đ/S ý ${st.key || "abcd"[si]}): Dấu $ lẻ.`);
@@ -111,7 +118,7 @@ function openStudentPreview(examObj) {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"><\/script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"><\/script>
-    <style>body{font-family:Segoe UI,Arial,sans-serif;background:#f1f5f9;margin:0;padding:18px;color:#0f172a}.wrap{max-width:860px;margin:0 auto}.bar{background:#1e3a8a;color:#fff;padding:14px 18px;border-radius:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.qcard{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:12px}.qh{margin-bottom:8px;font-size:14px}.tag{background:#e2e8f0;color:#334155;font-size:11.5px;padding:2px 7px;border-radius:999px;margin-left:4px}.qstem{margin-bottom:10px;line-height:1.55}.qstem img,.opt img{max-width:100%;height:auto}.opts{display:flex;flex-direction:column;gap:7px}.opt{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer}.tf-tbl{width:100%;border-collapse:collapse;font-size:13.5px}.tf-tbl th,.tf-tbl td{border:1px solid #cbd5e1;padding:6px 8px}.tf-tbl th{background:#f8fafc}</style>
+    <style>body{font-family:Segoe UI,Arial,sans-serif;background:#f1f5f9;margin:0;padding:18px;color:#0f172a}.wrap{max-width:860px;margin:0 auto}.bar{background:#1e3a8a;color:#fff;padding:14px 18px;border-radius:12px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}.qcard{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:12px}.qh{margin-bottom:8px;font-size:14px}.tag{background:#e2e8f0;color:#334155;font-size:11.5px;padding:2px 7px;border-radius:999px;margin-left:4px}.qstem{margin-bottom:10px;line-height:1.55}.qstem img,.opt img{max-width:100%;height:auto}.qstem table{width:100%;border-collapse:collapse;margin:8px 0;font-size:13.5px}.qstem th,.qstem td{border:1px solid #94a3b8;padding:6px 8px;text-align:left}.qstem th{background:#f1f5f9;font-weight:700}.opts{display:flex;flex-direction:column;gap:7px}.opt{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer}.tf-tbl{width:100%;border-collapse:collapse;font-size:13.5px}.tf-tbl th,.tf-tbl td{border:1px solid #cbd5e1;padding:6px 8px}.tf-tbl th{background:#f8fafc}</style>
     </head><body><div class="wrap"><div class="bar"><div><b>👁️ XEM TRƯỚC GIAO DIỆN HỌC SINH (ẨN 100% ĐÁP ÁN)</b><div style="font-size:13px;opacity:.9">${escapeHtml(examObj.title || "")} • ${examObj.questions.length} câu</div></div><button onclick="window.close()" style="padding:6px 12px;border-radius:8px;border:none;font-weight:700;cursor:pointer">Đóng xem trước</button></div>${qHtml}</div></body></html>`);
   w.document.close();
 }

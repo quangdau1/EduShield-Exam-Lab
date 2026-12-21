@@ -589,8 +589,9 @@
       const f = $("qStuFile").files[0];
       if (!f) return showMsg("Hãy chọn tệp Excel/CSV danh sách lớp trước.", "warn");
       try {
-        const rows = await readSpreadsheetFile(f);
-        const parsed = parseStudentRows(rows);
+        const rawSheet = await readSpreadsheetFile(f);
+    const rows = Array.isArray(rawSheet) ? rawSheet : ((rawSheet && (rawSheet.rows || rawSheet.data || rawSheet.matrix)) || []);
+    const parsed = parseStudentRows(rows);
         const list = Array.isArray(parsed) ? parsed : (parsed.students || parsed.list || []);
         if (!list.length) return showMsg("Không đọc được học sinh nào từ tệp Excel.", "err");
         draftedRoster = {};

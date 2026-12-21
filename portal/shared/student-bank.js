@@ -44,7 +44,7 @@ export async function saveStudentBankList(studentsArr, mode = "merge") {
     const sbd = normalizeSbd(st.sbd || "");
     if (!sbd) return;
     const key = toSbdKey(sbd);
-    const cls = String(st.class_name || "").trim().toUpperCase();
+    const cls = String(st.class_name || st.cls || st.className || "").trim().toUpperCase();
     map[key] = {
       sbd,
       name: String(st.name || "").trim(),
