@@ -1,0 +1,45 @@
+{
+  "_comment": "Ghep 2 nhanh mobile_sessions va mobile_evidence vao Rules cua project edushield-lab (khong dong toi nhanh PC Lab).",
+  "rules": {
+    "mobile_sessions": {
+      "$sessionId": {
+        "meta": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "exam_content": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "roster": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "info": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "students": {
+          ".read": "auth != null",
+          ".write": "auth != null",
+          "$studentKey": {
+            ".read": true,
+            ".write": "auth != null || (!data.exists() || data.child('state').val() !== 'submitted')"
+          }
+        }
+      }
+    },
+    "mobile_evidence": {
+      "$sessionId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        "$studentKey": {
+          "$photoId": {
+            ".read": "auth != null",
+            ".write": "auth != null || !data.exists()"
+          }
+        }
+      }
+    }
+  }
+}

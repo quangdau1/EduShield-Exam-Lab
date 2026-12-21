@@ -1,0 +1,15 @@
+_backups/
+EduShieldMobile/
+*.apk
+*.zip
+*.jks
+*.keystore
+*.b64.txt
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+Thumbs.db

@@ -1,0 +1,36 @@
+📢 HƯỚNG DẪN CÀI ĐẶT ỨNG DỤNG THI EDUSHIELD EXAM (DÀNH CHO ĐIỆN THOẠI ANDROID)
+
+Kính gửi Quý phụ huynh và các em học sinh,
+
+Để phục vụ các bài kiểm tra đánh giá trực tuyến công bằng và ổn định, thầy/cô gửi kèm tệp cài đặt ứng dụng EduShield-Exam.apk (tên hiển thị trên máy: EduShield Exam).
+
+📌 LƯU Ý QUAN TRỌNG:
+- Học sinh dùng iPhone, iPad: Cài miễn phí ứng dụng "Safe Exam Browser" trên App Store (1 lần duy nhất), sau đó quét mã QR phòng thi của thầy/cô.
+- Học sinh dùng điện thoại/máy tính bảng Android (Samsung, Oppo, Xiaomi, Vivo, Realme...): Cài đặt EduShield-Exam.apk 1 lần duy nhất theo 4 bước dưới đây. (Ứng dụng chạy độc lập hoàn toàn, không ảnh hưởng các ứng dụng khác trên máy).
+
+👉 CÁC BƯỚC CÀI ĐẶT (MẤT KHOẢNG 1 PHÚT):
+
+Bước 1: Mở tệp cài đặt
+Chạm trực tiếp vào tệp "EduShield-Exam.apk" thầy/cô gửi trong nhóm lớp (hoặc tải từ link chính thức của lớp).
+
+Bước 2: Cho phép cài đặt từ nguồn này (nếu máy hỏi)
+- Nếu màn hình báo chưa cho phép cài ứng dụng không xác định -> Bấm "Cài đặt" (Settings) -> Gạt bật "Cho phép từ nguồn này" -> Quay lại.
+
+Bước 3: Xác nhận cài đặt qua Google Play Protect
+Vì đây là ứng dụng giáo dục nội bộ phục vụ kiểm tra của nhà trường (chưa đưa lên CH Play), Android sẽ hiện thông báo xác nhận:
+- Bấm "Cài đặt" (Install).
+- Nếu hiện "Đã chặn ứng dụng không an toàn": Bấm "Chi tiết khác" (More details) -> chọn "Vẫn cài đặt" (Install anyway).
+- Trên máy Xiaomi/Oppo có đếm ngược 10 giây: Chờ hết giây -> tích "Tôi hiểu rủi ro..." -> bấm "OK".
+
+Bước 4: Cấp quyền & Tiền kiểm trước giờ thi
+- Khi mở "EduShield Exam", nếu máy hỏi quyền Camera (phục vụ kiểm chứng phòng thi khi có bất thường), các em bấm "Trong khi dùng ứng dụng".
+- Trước khi vào bài Kiểm tra đánh giá, màn hình Tiền kiểm sẽ tự báo Xanh/Đỏ (hoàn toàn chưa tính vi phạm):
+  + Tắt Bluetooth trước khi vào phòng thi.
+  + Không bật chia đôi màn hình, cửa sổ nổi, hay ứng dụng đọc/dịch màn hình bên thứ ba.
+  + Khi thấy báo "Thiết bị đạt chuẩn" -> Nhập Mã ca thi + Số báo danh (SBD) để vào phòng chờ.
+
+⚠️ XỬ LÝ NHANH:
+- Máy Samsung đời mới không hiện nút "Vẫn cài đặt": Vào Cài đặt -> Bảo mật và quyền riêng tư -> Trình chặn tự động (Auto Blocker) -> Tạm TẮT để cài xong rồi bật lại bình thường.
+- Nếu cuối giờ thi mạng Wi-Fi bị rớt đột ngột: KHÔNG tắt ứng dụng — màn hình sẽ hiện sẵn Mã QR biên nhận kết quả để thầy/cô quét thu bài trực tiếp tại lớp, bảo đảm không bao giờ mất bài.
+
+Cảm ơn Quý phụ huynh và các em học sinh đã phối hợp!

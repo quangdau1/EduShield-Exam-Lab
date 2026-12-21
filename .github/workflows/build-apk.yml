@@ -1,0 +1,80 @@
+name: Build EduShield Exam Release APK (Lab Isolated)
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Audit EduShieldHome isolation
+        run: |
+          if grep -rnE "edushield-home|vn\.edushield\.mobile|vn\.edushield\.guard|10\.111\.222\.2|EduShield_Keys_v1\.5|com\.edushield\.mobile" app/ *.html 2>/dev/null; then
+            echo "::error::CONFLICT WITH EduShieldHome OR OLD PACKAGE DETECTED!"
+            exit 1
+          fi
+          echo "OK: Isolated from EduShieldHome."
+
+      - name: Verify fixed keystore secrets
+        env:
+          KS_B64: ${{ secrets.EDUSHIELD_LAB_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.EDUSHIELD_LAB_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.EDUSHIELD_LAB_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.EDUSHIELD_LAB_KEY_PASS }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing GitHub Secrets for D:\EduShield_Keys_Lab keystore!"
+            exit 1
+          fi
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 8.7 (Khong phu thuoc gradlew)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build unsigned release APK
+        run: gradle assembleRelease
+
+      - name: Sign APK with fixed Lab keystore
+        env:
+          KS_B64: ${{ secrets.EDUSHIELD_LAB_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.EDUSHIELD_LAB_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.EDUSHIELD_LAB_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.EDUSHIELD_LAB_KEY_PASS }}
+        run: |
+          printf "%s" "$KS_B64" | tr -d "\r\n " | base64 -d > edushield_lab.jks
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          $BUILD_TOOLS/zipalign -v -p 4 "$RAW_APK" aligned.apk
+          ACTUAL_ALIAS="$KEY_ALIAS"
+          if ! keytool -list -keystore edushield_lab.jks -storepass "$KS_PASS" -alias "$ACTUAL_ALIAS" >/dev/null 2>&1; then
+            ACTUAL_ALIAS=$(keytool -list -keystore edushield_lab.jks -storepass "$KS_PASS" | awk -F',' '/PrivateKeyEntry/{print $1; exit}')
+          fi
+          echo "Signing with alias: $ACTUAL_ALIAS"
+          $BUILD_TOOLS/apksigner sign --ks edushield_lab.jks --ks-key-alias "$ACTUAL_ALIAS" \
+            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+            --out EduShield-Exam.apk aligned.apk
+          $BUILD_TOOLS/apksigner verify --print-certs EduShield-Exam.apk
+          rm -f edushield_lab.jks aligned.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "EduShield Exam Android (Lab Isolated)"
+          files: EduShield-Exam.apk
+          overwrite: true
