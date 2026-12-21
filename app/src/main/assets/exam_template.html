@@ -185,6 +185,21 @@ function isQuestionAnswered(q) {
   if (q.type === "tf") return a && Object.keys(a).length >= (q.sub_items || []).length;
   return false;
 }
+window.getUnansweredSummary = () => {
+  const qs = (CFG && CFG.exam && CFG.exam.questions) ? CFG.exam.questions : [];
+  const missing = [];
+  qs.forEach((q, idx) => {
+    const a = answers[q.id];
+    let ok = isQuestionAnswered(q);
+    if (ok && q.type === "tf") {
+      const subs = q.sub_items || [];
+      const filled = subs.filter(it => a && a[it.key] !== undefined && a[it.key] !== null && a[it.key] !== "").length;
+      if (subs.length > 0 && filled < subs.length) ok = false;
+    }
+    if (!ok) missing.push(q.num || (idx + 1));
+  });
+  return JSON.stringify({ missing, total: qs.length, answered: qs.length - missing.length });
+};
 
 function applyTemporalSplit(el) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);

@@ -13,6 +13,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.os.CountDownTimer
 import android.os.Handler
@@ -285,9 +286,47 @@ class MainActivity : Activity() {
             setOnClickListener { attemptJoinSession() }
         }
 
+        val updateBanner = TextView(this).apply {
+            visibility = View.GONE
+            textSize = 13f
+            setPadding(24, 18, 24, 18)
+            setBackgroundColor(Color.parseColor("#FEF3C7"))
+            setTextColor(Color.parseColor("#92400E"))
+        }
+        api.fetchLatestVersion("https://quangdau1.github.io/EduShield-Exam-Lab/version.json") { code, vName, dlUrl ->
+            if (code > BuildConfig.VERSION_CODE && dlUrl.isNotBlank()) {
+                ui.post {
+                    updateBanner.text = "🔔 Đã có bản mới $vName — Chạm vào đây để tự cập nhật ứng dụng →"
+                    updateBanner.visibility = View.VISIBLE
+                    updateBanner.setOnClickListener {
+                        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl))) } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        val sessRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        edtSession.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        val btnScanQr = Button(this).apply {
+            text = "📷 Quét QR"
+            textSize = 12.5f
+            setBackgroundColor(Color.parseColor("#0F766E"))
+            setTextColor(Color.WHITE)
+            setPadding(22, 16, 22, 16)
+            setOnClickListener {
+                @Suppress("DEPRECATION")
+                startActivityForResult(Intent(this@MainActivity, QrScanActivity::class.java), 2027)
+            }
+        }
+        sessRow.addView(edtSession)
+        sessRow.addView(btnScanQr)
+
         box.addView(title)
         box.addView(sub)
-        box.addView(edtSession)
+        box.addView(updateBanner)
+        box.addView(sessRow)
         box.addView(edtSbd)
         box.addView(edtName)
         box.addView(precheckText)
@@ -295,6 +334,22 @@ class MainActivity : Activity() {
         box.addView(btnJoin)
         joinScroll.addView(box)
         rootFrame.addView(joinScroll)
+    }
+
+    private val REQ_QR_SCAN_V45 = 2027
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_QR_SCAN_V45 && resultCode == RESULT_OK && data != null) {
+            val code = data.getStringExtra(QrScanActivity.EXTRA_SESSION_CODE)?.trim()?.uppercase() ?: ""
+            if (code.isNotEmpty()) {
+                edtSession.setText(code)
+                prefs.edit().putString("last_session", code).apply()
+                edtSbd.requestFocus()
+                Toast.makeText(this, "✅ Đã quét mã phòng: $code", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun refreshPrecheckCard(meta: SessionMeta): PrecheckResult {
@@ -342,18 +397,21 @@ class MainActivity : Activity() {
                 loadedExamVersion = legacyContent.examVersion
             }
 
-            api.fetchRoster(sessionId) { roster ->
+            api.fetchRosterDetailed(sessionId) { roster ->
+                val matched = if (roster.isNotEmpty()) {
+                    roster[studentSbd] ?: roster["SBD_$studentSbd"]
+                } else null
+
                 val resolvedName = if (roster.isNotEmpty()) {
-                    val found = roster[studentSbd]
-                    if (found.isNullOrBlank()) {
+                    if (matched == null || matched.name.isBlank()) {
                         ui.post {
                             btnJoin.isEnabled = true
                             btnJoin.text = "KIỂM TRA & VÀO PHÒNG THI"
-                            Toast.makeText(this, "SBD [$studentSbd] không có trong danh sách lớp!", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "SBD [$studentSbd] không có trong danh sách phòng!", Toast.LENGTH_LONG).show()
                         }
-                        return@fetchRoster
+                        return@fetchRosterDetailed
                     }
-                    found
+                    matched.name
                 } else {
                     if (rawName.isEmpty()) {
                         ui.post {
@@ -361,14 +419,27 @@ class MainActivity : Activity() {
                             btnJoin.text = "KIỂM TRA & VÀO PHÒNG THI"
                             Toast.makeText(this, "Vui lòng nhập Họ và tên học sinh!", Toast.LENGTH_SHORT).show()
                         }
-                        return@fetchRoster
+                        return@fetchRosterDetailed
                     }
                     rawName
                 }
                 studentName = resolvedName
 
-                // Server la nguon chan ly: doc trang thai cu chong vuot tat app & chong 2 may 1 SBD
-                api.fetchStudentState(sessionId, studentKey) { remote ->
+                val infoLines = StringBuilder()
+                infoLines.append("• Mã phòng: ").append(sessionId).append("\n")
+                infoLines.append("• Số báo danh: ").append(studentSbd).append("\n")
+                infoLines.append("• Họ và tên: ").append(resolvedName)
+                if (!matched?.dob.isNullOrBlank()) infoLines.append("\n• Ngày sinh: ").append(matched!!.dob)
+                if (!matched?.className.isNullOrBlank()) infoLines.append("\n• Lớp: ").append(matched!!.className)
+                infoLines.append("\n\nKiểm tra kỹ tránh gõ nhầm SBD của bạn ngồi cạnh!")
+
+                ui.post {
+                    AlertDialog.Builder(this)
+                        .setTitle("Xác nhận danh tính thí sinh")
+                        .setMessage(infoLines.toString())
+                        .setCancelable(false)
+                        .setPositiveButton("Đúng là em — Vào phòng") { _, _ ->
+                            api.fetchStudentState(sessionId, studentKey) { remote ->
                     ui.post {
                         if (remote.exists && remote.state == "submitted") {
                             btnJoin.isEnabled = true
@@ -413,6 +484,13 @@ class MainActivity : Activity() {
 
                         enterExamRoom(startLocked = remote.exists && (remote.forceLocked || remote.state == "locked"))
                     }
+                }
+                        }
+                        .setNegativeButton("Nhập lại") { _, _ ->
+                            btnJoin.isEnabled = true
+                            btnJoin.text = "KIỂM TRA & VÀO PHÒNG THI"
+                        }
+                        .show()
                 }
             }
         }
@@ -880,11 +958,10 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun confirmFinishExam() {
-        if (isSubmitted) return
+    private fun showSubmitConfirmDialog(msg: String) {
         AlertDialog.Builder(this)
             .setTitle("Xác nhận nộp bài")
-            .setMessage("Sau khi nộp bài, hệ thống sẽ chốt điểm, xuất mã QR dự phòng và ngắt giám sát. Em chắc chắn nộp bài chứ?")
+            .setMessage(msg)
             .setPositiveButton("Nộp bài") { _, _ ->
                 if (currentMeta.examMode == "docx" && examRendered) {
                     webView.evaluateJavascript("if(window.computeScore) computeScore();", null)
@@ -894,6 +971,33 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Làm tiếp", null)
             .show()
+    }
+
+    private fun confirmFinishExam() {
+        if (isSubmitted) return
+        val baseMsg = "Sau khi nộp bài, hệ thống sẽ chốt điểm, xuất mã QR dự phòng và ngắt giám sát. Em chắc chắn nộp bài chứ?"
+        if (currentMeta.examMode == "docx" && examRendered) {
+            webView.evaluateJavascript("window.getUnansweredSummary ? window.getUnansweredSummary() : ''") { raw ->
+                var msg = baseMsg
+                try {
+                    if (!raw.isNullOrBlank() && raw != "null" && raw != "\"\"") {
+                        val unwrapped = if (raw.startsWith("\"")) JSONArray("[$raw]").getString(0) else raw
+                        val obj = JSONObject(unwrapped)
+                        val arr = obj.optJSONArray("missing")
+                        val tot = obj.optInt("total", 0)
+                        if (arr != null && arr.length() > 0) {
+                            val nums = (0 until arr.length()).map { arr.get(it).toString() }.joinToString(", ")
+                            msg = "⚠️ Em còn ${arr.length()}/$tot câu chưa làm đủ (gồm cả câu Đúng/Sai thiếu ý a–d):\n👉 Câu: $nums\n\n$baseMsg"
+                        } else if (tot > 0) {
+                            msg = "✅ Em đã làm đủ $tot/$tot câu.\n\n$baseMsg"
+                        }
+                    }
+                } catch (_: Exception) {}
+                showSubmitConfirmDialog(msg)
+            }
+        } else {
+            showSubmitConfirmDialog(baseMsg)
+        }
     }
 
     private fun finalizeSubmission() {

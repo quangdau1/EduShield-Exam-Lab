@@ -152,6 +152,57 @@ class FirebaseRestClient(
         }
     }
 
+    data class RosterProfile(
+        val sbd: String,
+        val name: String,
+        val dob: String = "",
+        val className: String = ""
+    )
+
+    fun fetchRosterDetailed(sessionId: String, onResult: (Map<String, RosterProfile>) -> Unit) {
+        controlPool.execute {
+            val obj = getJson("$dbBase/mobile_sessions/$sessionId/roster.json")
+                ?: getJson("$dbBase/mobile_sessions/$sessionId/info/roster.json")
+            val map = mutableMapOf<String, RosterProfile>()
+            if (obj != null) {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.opt(k)
+                    val cleanSbd = k.uppercase().removePrefix("SBD_")
+                    val prof = if (v is JSONObject) {
+                        val s = v.optString("sbd", cleanSbd).ifBlank { cleanSbd }
+                        val n = v.optString("name", "").trim()
+                        val d = v.optString("dob", "").trim()
+                        val c = v.optString("class_name", v.optString("className", "")).trim()
+                        RosterProfile(s, n, d, c)
+                    } else {
+                        RosterProfile(cleanSbd, obj.optString(k, "").trim(), "", "")
+                    }
+                    if (prof.name.isNotEmpty()) {
+                        map[k.uppercase()] = prof
+                        map[cleanSbd] = prof
+                        map["SBD_$cleanSbd"] = prof
+                    }
+                }
+            }
+            onResult(map)
+        }
+    }
+
+    fun fetchLatestVersion(urlStr: String, onResult: (Int, String, String) -> Unit) {
+        controlPool.execute {
+            val obj = getJson(urlStr)
+            if (obj != null) {
+                onResult(
+                    obj.optInt("versionCode", 0),
+                    obj.optString("versionName", ""),
+                    obj.optString("downloadUrl", "")
+                )
+            }
+        }
+    }
+
     fun fetchRoster(sessionId: String, onResult: (Map<String, String>) -> Unit) {
         controlPool.execute {
             val obj = getJson("$dbBase/mobile_sessions/$sessionId/roster.json")
