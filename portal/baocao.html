@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Báo cáo Phân môn (GVBM) & Tổng hợp Đa môn (GVCN) — EduShield Portal</title>
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; }
+    .kpi-card .v { font-size: 22px; font-weight: 800; color: #0f172a; }
+    .kpi-card .l { font-size: 12px; color: #475569; margin-top: 2px; }
+    .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+    .bar-label { width: 130px; flex-shrink: 0; font-weight: 600; color: #334155; }
+    .bar-track { flex: 1; height: 20px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+    .bar-val { width: 96px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .panel-box { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; background: #fff; }
+    .panel-box h4 { margin: 0 0 10px; font-size: 15px; }
+    .tag-weak { background: #fee2e2; color: #b91c1c; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+    .tag-mid  { background: #fef3c7; color: #92400e; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+    .tag-good { background: #dcfce7; color: #166534; padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>📊</span>
+      <div>
+        Báo cáo Phân môn (GVBM) & Tổng hợp Đa môn (GVCN)
+        <small>Phổ điểm Thông tư 22 • Chẩn đoán lỗ hổng kiến thức [NB..VDC] • Tách điểm KHTN / LS&ĐL • Bảng tổng hợp Lớp</small>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <a href="./index.html" class="btn btn-outline btn-sm">← Về Cổng chính</a>
+      <span id="userInfo" style="font-size:13px;opacity:.9"></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="msgBox" class="alert hidden"></div>
+
+    <div id="mainContent" class="hidden">
+      <div class="card" style="padding:14px 18px">
+        <div class="form-grid" style="align-items:end">
+          <div>
+            <label for="selCycle">Kỳ thi cần phân tích</label>
+            <select id="selCycle"></select>
+          </div>
+          <div>
+            <label for="selScoreSource">Nguồn điểm hiển thị</label>
+            <select id="selScoreSource">
+              <option value="official_first" selected>✅ Ưu tiên Điểm Chính Thức (dự phòng Tạm thời nếu chưa chốt)</option>
+              <option value="official_only">🔒 Chỉ lấy Điểm Chính Thức đã công bố</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;align-items:flex-end">
+            <button id="btnReloadData" class="btn btn-primary">↻ Tải & Phân tích lại</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="tabSubject">1. Phân tích Chuyên môn & Lỗ hổng kiến thức (GVBM)</button>
+        <button class="tab-btn" data-tab="tabHomeroom">2. Bảng điểm Tổng hợp Đa môn theo Lớp (GVCN)</button>
+        <button class="tab-btn" data-tab="tabCompare">3. So sánh Đối chứng Giữa các Lớp (Tổ CM / BGH)</button>
+      </div>
+
+      <section id="tabSubject" class="card">
+        <div class="form-grid" style="align-items:end;margin-bottom:14px">
+          <div>
+            <label for="fSlot">Ca thi / Môn học (tự lọc theo quyền)</label>
+            <select id="fSlot"></select>
+          </div>
+          <div>
+            <label for="fTrack">Phân môn / Mạch kiến thức</label>
+            <select id="fTrack"></select>
+          </div>
+          <div>
+            <label for="fClass">Lọc theo Lớp</label>
+            <select id="fClass"></select>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btnExpSubjXlsx" class="btn btn-ok btn-sm">📥 Xuất Excel Phân môn</button>
+            <button id="btnExpSubjHtml" class="btn btn-outline btn-sm">🖨️ In Báo cáo Chuyên môn</button>
+          </div>
+        </div>
+
+        <div id="subjNotice" class="alert alert-info hidden"></div>
+        <div id="subjKpis" class="kpi-grid"></div>
+
+        <div class="two-col">
+          <div class="panel-box">
+            <h4>📈 Phổ điểm & Xếp loại (Thông tư 22)</h4>
+            <div id="distBars"></div>
+          </div>
+          <div class="panel-box">
+            <h4>🧠 Chẩn đoán theo Mức độ Nhận thức ([NB] → [VDC])</h4>
+            <div id="levelBars"></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="panel-box">
+            <h4>🩹 Chẩn đoán Lỗ hổng theo Chủ đề / Bài học (ưu tiên yếu nhất)</h4>
+            <div style="overflow-x:auto">
+              <table>
+                <thead><tr><th>Chủ đề / Bài học</th><th>Số câu</th><th>Tỷ lệ đạt</th><th>Khuyến nghị</th></tr></thead>
+                <tbody id="tblTopics"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel-box">
+            <h4>🎯 Phân tích Độ khó từng Câu hỏi (Item Analysis)</h4>
+            <div style="max-height:300px;overflow-y:auto">
+              <table>
+                <thead><tr><th>Mã câu</th><th>Dạng / Mức</th><th>Phân môn</th><th>Tỷ lệ đạt</th><th>Đánh giá</th></tr></thead>
+                <tbody id="tblItems"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <h4 style="margin:8px 0">📋 Bảng điểm chi tiết Học sinh theo Bộ lọc</h4>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th><th>SBD</th><th>Họ và tên</th><th>Ngày sinh</th><th>Lớp</th><th>Phòng</th>
+                <th>Tầng điểm</th><th>Điểm (hệ 10)</th><th id="thTrackCol">Điểm phân môn</th><th>Xếp loại</th><th>Cảnh báo</th>
+              </tr>
+            </thead>
+            <tbody id="tblSubjStudents"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tabHomeroom" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+            <div>
+              <label for="hrClass">Chọn Lớp chủ nhiệm / Lớp cần tổng hợp</label>
+              <select id="hrClass" style="min-width:180px"></select>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btnExpHrXlsx" class="btn btn-ok btn-sm">📥 Xuất Excel Tổng hợp Lớp</button>
+            <button id="btnExpHrHtml" class="btn btn-outline btn-sm">🖨️ In Sổ Chủ nhiệm / Họp PH (A4)</button>
+          </div>
+        </div>
+
+        <div id="hrKpis" class="kpi-grid"></div>
+        <div style="overflow-x:auto">
+          <table id="hrTableEl">
+            <thead id="hrThead"></thead>
+            <tbody id="hrTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tabCompare" class="card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <div>
+              <label for="cmpSlot">Chọn Ca môn so sánh</label>
+              <select id="cmpSlot" style="min-width:220px"></select>
+            </div>
+            <div>
+              <label for="cmpTrack">Chọn Phân môn / Tổng môn</label>
+              <select id="cmpTrack" style="min-width:180px"></select>
+            </div>
+          </div>
+          <button id="btnExpCmpXlsx" class="btn btn-outline btn-sm">📥 Xuất Excel So sánh Lớp</button>
+        </div>
+
+        <div class="panel-box" style="margin-bottom:14px">
+          <h4>🏆 Biểu đồ So sánh Điểm Trung bình giữa các Lớp</h4>
+          <div id="cmpBars"></div>
+        </div>
+
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Lớp</th><th>Sĩ số DS</th><th>Đã có điểm</th><th>Điểm TB</th>
+                <th>Cao nhất</th><th>Thấp nhất</th><th>Tốt (≥8)</th><th>Khá (6.5–7.9)</th>
+                <th>Đạt (5.0–6.4)</th><th>Chưa đạt (&lt;5)</th><th>Tỷ lệ Đạt (≥5)</th><th>Bài có VP/RR</th>
+              </tr>
+            </thead>
+            <tbody id="tblCompare"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script type="module">
+    import { auth, db, ref, get, onAuthStateChanged } from "./shared/firebase-core.js";
+    import { escapeHtml, hasRole, hasAnyRole, loadUserProfile } from "./shared/rbac.js";
+
+    const $ = id => document.getElementById(id);
+    let currentUser = null;
+    let currentProfile = null;
+    let schoolData = null;
+    let cyclesMap = {};
+    let activeCycleId = "";
+    let slotDataCache = {};
+    let lastSubjRows = [];
+    let lastHrExport = { headers: [], rows: [] };
+    let lastCmpRows = [];
+
+    function showMsg(text, kind = "info") {
+      const box = $("msgBox");
+      box.className = "alert alert-" + kind;
+      box.textContent = text;
+      box.classList.remove("hidden");
+    }
+
+    function isBoard() { return hasAnyRole(currentProfile, ["sys_admin", "exam_board"]); }
+    function isDeptHead() { return hasRole(currentProfile, "dept_head"); }
+    function isSubjectTeacher() { return hasRole(currentProfile, "subject_teacher"); }
+    function isHomeroom() { return hasRole(currentProfile, "homeroom_teacher"); }
+
+    function allowedSubjectSet() {
+      if (isBoard()) return null;
+      const sc = (currentProfile && currentProfile.scopes && currentProfile.scopes.subjects) || {};
+      return new Set(Object.keys(sc).filter(k => sc[k]));
+    }
+
+    function allowedTrackSet(subjCode) {
+      if (isBoard() || isDeptHead()) return null;
+      const subj = ((schoolData && schoolData.subjects) || {})[subjCode];
+      if (!subj || subj.type !== "integrated") return null;
+      const sc = (currentProfile && currentProfile.scopes && currentProfile.scopes.sub_subjects) || {};
+      const keys = Object.keys(sc).filter(k => sc[k]);
+      return keys.length ? new Set(keys) : null;
+    }
+
+    function allowedClassSet() {
+      if (isBoard() || isDeptHead()) return null;
+      const sc = (currentProfile && currentProfile.scopes && currentProfile.scopes.classes) || {};
+      const keys = Object.keys(sc).filter(k => sc[k]);
+      return keys.length ? new Set(keys) : null;
+    }
+
+    function classifyTT22(score) {
+      if (score === null || score === undefined || Number.isNaN(Number(score))) return { label: "Chưa thi", cls: "badge-muted" };
+      const v = Number(score);
+      if (v >= 8.0) return { label: "Tốt", cls: "badge-ok" };
+      if (v >= 6.5) return { label: "Khá", cls: "" };
+      if (v >= 5.0) return { label: "Đạt", cls: "badge-warn" };
+      return { label: "Chưa đạt", cls: "badge-danger" };
+    }
+
+    function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+
+    function exportSheet(aoa, sheetName, fileBase) {
+      if (window.XLSX) {
+        const wb = window.XLSX.utils.book_new();
+        const ws = window.XLSX.utils.aoa_to_sheet(aoa);
+        window.XLSX.utils.book_append_sheet(wb, ws, sheetName);
+        window.XLSX.writeFile(wb, `${fileBase}.xlsx`);
+        return;
+      }
+      const csv = aoa.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+      a.download = `${fileBase}.csv`;
+      a.click();
+    }
+
+    document.querySelectorAll(".tabs .tab-btn[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tabs .tab-btn[data-tab]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const t = btn.dataset.tab;
+        ["tabSubject", "tabHomeroom", "tabCompare"].forEach(id => $(id).classList.toggle("hidden", id !== t));
+        if (t === "tabHomeroom") renderHomeroomTab();
+        if (t === "tabCompare") renderCompareTab();
+      });
+    });
+
+    async function loadCyclesAndData() {
+      const [scSnap, cySnap] = await Promise.all([
+        get(ref(db, "mobile_school")),
+        get(ref(db, "mobile_cycles"))
+      ]);
+      schoolData = scSnap.exists() ? scSnap.val() : { subjects: {}, classes: {} };
+      cyclesMap = cySnap.exists() ? cySnap.val() : {};
+
+      const ids = Object.keys(cyclesMap).sort().reverse();
+      $("selCycle").innerHTML = ids.map(id => `<option value="${escapeHtml(id)}">${escapeHtml(id)} — ${escapeHtml(cyclesMap[id].name || "")} (K${escapeHtml(cyclesMap[id].grade || "")})</option>`).join("")
+        || '<option value="">(Chưa có kỳ thi nào)</option>';
+      if (!activeCycleId || !cyclesMap[activeCycleId]) activeCycleId = ids[0] || "";
+      if (activeCycleId) $("selCycle").value = activeCycleId;
+
+      await hydrateActiveCycle();
+    }
+
+    async function hydrateActiveCycle() {
+      slotDataCache = {};
+      const cy = cyclesMap[activeCycleId];
+      if (!cy) {
+        showMsg("Chưa có dữ liệu kỳ thi nào trên hệ thống.", "warn");
+        return;
+      }
+
+      const mode = $("selScoreSource").value;
+      const slots = cy.slots || {};
+      const rooms = cy.rooms || {};
+
+      for (const [slotCode, sl] of Object.entries(slots)) {
+        const records = [];
+        for (const [rk, sid] of Object.entries(sl.room_sessions || {})) {
+          const rmStudents = (rooms[rk] && rooms[rk].students) || {};
+          let offMap = {}, provMap = {}, stMap = {};
+          try {
+            const [oS, pS, sS] = await Promise.all([
+              get(ref(db, `mobile_sessions/${sid}/official_results`)).catch(() => null),
+              get(ref(db, `mobile_sessions/${sid}/provisional_results`)).catch(() => null),
+              get(ref(db, `mobile_sessions/${sid}/students`)).catch(() => null)
+            ]);
+            if (oS && oS.exists()) offMap = oS.val();
+            if (pS && pS.exists()) provMap = pS.val();
+            if (sS && sS.exists()) stMap = sS.val();
+          } catch {}
+
+          const allKeys = new Set([...Object.keys(rmStudents), ...Object.keys(offMap), ...Object.keys(provMap)]);
+          allKeys.forEach(sbdKey => {
+            const stu = rmStudents[sbdKey] || {};
+            const off = offMap[sbdKey] || null;
+            const prov = provMap[sbdKey] || null;
+            const live = stMap[sbdKey] || null;
+
+            let tier = "none", score10 = null, trackScores = {}, trackText = "", itemResults = {}, penaltyPct = 0;
+
+            if (off && off.official_score !== undefined && off.official_score !== null) {
+              tier = "official";
+              score10 = Number(off.official_score);
+              trackScores = off.track_scores || {};
+              trackText = off.track_text || "";
+              itemResults = off.item_results || {};
+              penaltyPct = Number(off.penalty_pct || 0);
+            } else if (mode === "official_first" && prov && prov.score_10 !== undefined && prov.score_10 !== null) {
+              tier = "provisional";
+              score10 = Number(prov.score_10);
+              trackScores = prov.track_scores || {};
+              trackText = prov.track_text || "";
+            }
+
+            records.push({
+              sbdKey,
+              sbd: stu.sbd || (off && off.sbd) || (live && live.sbd) || sbdKey.replace(/^sbd_/i, ""),
+              name: stu.name || (off && off.name) || (live && live.name) || "",
+              dob: stu.dob || (off && off.dob) || "",
+              className: (stu.class_name || (off && off.class_name) || "CHUA_RO").toUpperCase(),
+              roomCode: rk,
+              tier, score10, trackScores, trackText, itemResults, penaltyPct,
+              riskScore: (off ? off.risk_score : (live ? live.risk_score : 0)) || 0,
+              violations: (off ? off.violations : (live ? live.violations : 0)) || 0
+            });
+          });
+        }
+        records.sort((a, b) => a.className.localeCompare(b.className) || String(a.sbd).localeCompare(String(b.sbd), undefined, { numeric: true }));
+        slotDataCache[slotCode] = { slot: sl, records };
+      }
+
+      populateFilters();
+      renderSubjectTab();
+      renderHomeroomTab();
+      renderCompareTab();
+    }
+
+    function getVisibleSlotsForSubjectTab() {
+      const allowSubj = allowedSubjectSet();
+      return Object.entries(slotDataCache).filter(([, d]) => !allowSubj || allowSubj.has(d.slot.subject));
+    }
+
+    function populateFilters() {
+      const visSlots = getVisibleSlotsForSubjectTab();
+      const slotOpts = visSlots.map(([sc, d]) => `<option value="${escapeHtml(sc)}">${escapeHtml(sc)} — ${escapeHtml(d.slot.exam_title || d.slot.subject_name)} (${escapeHtml(d.slot.subject)})</option>`).join("")
+        || '<option value="">(Không có ca thi nào thuộc phạm vi môn của bạn)</option>';
+      $("fSlot").innerHTML = slotOpts;
+      $("cmpSlot").innerHTML = slotOpts;
+
+      populateTrackOptions($("fSlot").value, "fTrack");
+      populateTrackOptions($("cmpSlot").value, "cmpTrack");
+
+      const cy = cyclesMap[activeCycleId];
+      const allCls = new Set();
+      Object.values((cy && cy.master_roster) || {}).forEach(st => { if (st.class_name) allCls.add(st.class_name.toUpperCase()); });
+      Object.values(slotDataCache).forEach(d => d.records.forEach(r => { if (r.className && r.className !== "CHUA_RO") allCls.add(r.className); }));
+
+      const allowCls = allowedClassSet();
+      const sortedCls = [...allCls].filter(c => !allowCls || allowCls.has(c)).sort();
+
+      $("fClass").innerHTML = (allowCls ? "" : '<option value="ALL">Tất cả các lớp trong khối</option>') +
+        sortedCls.map(c => `<option value="${escapeHtml(c)}">Lớp ${escapeHtml(c)}</option>`).join("") || '<option value="ALL">Tất cả</option>';
+
+      $("hrClass").innerHTML = sortedCls.map(c => `<option value="${escapeHtml(c)}">Lớp ${escapeHtml(c)}</option>`).join("")
+        || '<option value="">(Chưa có lớp thuộc phạm vi chủ nhiệm)</option>';
+    }
+
+    function populateTrackOptions(slotCode, selectId) {
+      const data = slotDataCache[slotCode];
+      if (!data) { $(selectId).innerHTML = '<option value="ALL">Toàn môn</option>'; return; }
+      const subjCode = data.slot.subject;
+      const subj = ((schoolData && schoolData.subjects) || {})[subjCode];
+      const allowTrk = allowedTrackSet(subjCode);
+
+      const opts = [];
+      if (!allowTrk) opts.push('<option value="ALL">Toàn môn (Điểm tổng hệ 10)</option>');
+      if (subj && subj.type === "integrated" && subj.tracks) {
+        Object.entries(subj.tracks).forEach(([tk, tn]) => {
+          if (!allowTrk || allowTrk.has(tk)) {
+            opts.push(`<option value="${escapeHtml(tk)}">Phân môn: ${escapeHtml(tn)}</option>`);
+          }
+        });
+      }
+      $(selectId).innerHTML = opts.join("") || '<option value="ALL">Toàn môn</option>';
+    }
+
+    function getEffectiveScore10(rec, trackKey) {
+      if (rec.score10 === null) return null;
+      if (!trackKey || trackKey === "ALL") return rec.score10;
+      const ts = rec.trackScores && rec.trackScores[trackKey];
+      if (!ts || !ts.max) return null;
+      return round2((Number(ts.score) / Number(ts.max)) * 10);
+    }
+
+    function renderSubjectTab() {
+      const sc = $("fSlot").value;
+      const trackKey = $("fTrack").value || "ALL";
+      const clsFilter = $("fClass").value || "ALL";
+      const data = slotDataCache[sc];
+      if (!data) {
+        $("subjKpis").innerHTML = "";
+        $("distBars").innerHTML = '<p style="color:var(--muted)">Chưa có dữ liệu ca thi.</p>';
+        $("levelBars").innerHTML = "";
+        $("tblTopics").innerHTML = "";
+        $("tblItems").innerHTML = "";
+        $("tblSubjStudents").innerHTML = "";
+        return;
+      }
+
+      const rows = data.records
+        .filter(r => clsFilter === "ALL" || r.className === clsFilter)
+        .map(r => {
+          const eff10 = getEffectiveScore10(r, trackKey);
+          const rawTrk = (trackKey !== "ALL" && r.trackScores && r.trackScores[trackKey]) ? r.trackScores[trackKey] : null;
+          return { ...r, eff10, rawTrk };
+        });
+
+      lastSubjRows = rows;
+      const graded = rows.filter(r => r.eff10 !== null);
+      const offCnt = graded.filter(r => r.tier === "official").length;
+      const provCnt = graded.filter(r => r.tier === "provisional").length;
+
+      if (graded.length === 0) {
+        $("subjNotice").className = "alert alert-warn";
+        $("subjNotice").textContent = "Ca thi này chưa có học sinh nào nộp bài hoặc chưa được chấm điểm từ Két sắt.";
+        $("subjNotice").classList.remove("hidden");
+      } else if (provCnt > 0 && offCnt === 0) {
+        $("subjNotice").className = "alert alert-warn";
+        $("subjNotice").textContent = `Đang hiển thị ${provCnt} bài ở mức Điểm Tạm Thời. Để xem đầy đủ Phân tích lỗ hổng từng câu/chủ đề, hãy vào Hội đồng Thi → Tab 4 bấm "Chốt & Công bố Điểm Chính Thức".`;
+        $("subjNotice").classList.remove("hidden");
+      } else {
+        $("subjNotice").classList.add("hidden");
+      }
+
+      const scores = graded.map(r => r.eff10);
+      const avg = scores.length ? round2(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+      const maxV = scores.length ? Math.max(...scores) : null;
+      const minV = scores.length ? Math.min(...scores) : null;
+      const passCnt = scores.filter(v => v >= 5.0).length;
+      const goodCnt = scores.filter(v => v >= 8.0).length;
+      const riskCnt = rows.filter(r => r.riskScore > 0 || r.violations > 0).length;
+
+      $("subjKpis").innerHTML = `
+        <div class="kpi-card"><div class="v">${graded.length}/${rows.length}</div><div class="l">HS đã có điểm</div></div>
+        <div class="kpi-card"><div class="v" style="color:#1d4ed8">${avg !== null ? avg.toFixed(2) : "—"}</div><div class="l">Điểm TB ${trackKey === "ALL" ? "toàn môn" : "phân môn (quy 10)"}</div></div>
+        <div class="kpi-card"><div class="v" style="color:#15803d">${scores.length ? Math.round((passCnt / scores.length) * 100) + "%" : "—"}</div><div class="l">Tỷ lệ Đạt (≥ 5.0đ)</div></div>
+        <div class="kpi-card"><div class="v" style="color:#0f766e">${scores.length ? Math.round((goodCnt / scores.length) * 100) + "%" : "—"}</div><div class="l">Mức Tốt (≥ 8.0đ)</div></div>
+        <div class="kpi-card"><div class="v">${maxV !== null ? `${maxV.toFixed(2)} / ${minV.toFixed(2)}` : "—"}</div><div class="l">Cao nhất / Thấp nhất</div></div>
+        <div class="kpi-card"><div class="v" style="color:${riskCnt ? "#b91c1c" : "#15803d"}">${riskCnt}</div><div class="l">Bài có vi phạm / rủi ro</div></div>
+      `;
+
+      const buckets = [
+        { label: "Tốt (8.0 – 10)",    color: "#16a34a", cnt: scores.filter(v => v >= 8.0).length },
+        { label: "Khá (6.5 – 7.99)",  color: "#2563eb", cnt: scores.filter(v => v >= 6.5 && v < 8.0).length },
+        { label: "Đạt (5.0 – 6.49)",  color: "#d97706", cnt: scores.filter(v => v >= 5.0 && v < 6.5).length },
+        { label: "Yếu (3.5 – 4.99)",  color: "#ea580c", cnt: scores.filter(v => v >= 3.5 && v < 5.0).length },
+        { label: "Kém (< 3.5)",       color: "#dc2626", cnt: scores.filter(v => v < 3.5).length }
+      ];
+      $("distBars").innerHTML = buckets.map(b => {
+        const pct = scores.length ? Math.round((b.cnt / scores.length) * 100) : 0;
+        return `<div class="bar-row">
+          <div class="bar-label">${b.label}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${b.color}"></div></div>
+          <div class="bar-val">${b.cnt} HS (${pct}%)</div>
+        </div>`;
+      }).join("");
+
+      const lvAgg = { NB: { e: 0, m: 0 }, TH: { e: 0, m: 0 }, VD: { e: 0, m: 0 }, VDC: { e: 0, m: 0 } };
+      const topicAgg = {};
+      const itemAgg = {};
+      let hasAnyItems = false;
+
+      graded.forEach(r => {
+        Object.entries(r.itemResults || {}).forEach(([qKey, it]) => {
+          if (trackKey !== "ALL" && it.sub_subject && it.sub_subject !== trackKey) return;
+          hasAnyItems = true;
+          const lv = lvAgg[it.level] ? it.level : "TH";
+          lvAgg[lv].e += Number(it.earned || 0);
+          lvAgg[lv].m += Number(it.max || 0);
+
+          const tp = (it.topic || "").trim() || "(Chưa gắn tên bài học)";
+          if (!topicAgg[tp]) topicAgg[tp] = { e: 0, m: 0, qSet: new Set() };
+          topicAgg[tp].e += Number(it.earned || 0);
+          topicAgg[tp].m += Number(it.max || 0);
+          topicAgg[tp].qSet.add(qKey);
+
+          if (!itemAgg[qKey]) itemAgg[qKey] = { qKey, type: it.type, level: it.level, sub: it.sub_subject, e: 0, m: 0, cnt: 0 };
+          itemAgg[qKey].e += Number(it.earned || 0);
+          itemAgg[qKey].m += Number(it.max || 0);
+          itemAgg[qKey].cnt++;
+        });
+      });
+
+      if (!hasAnyItems) {
+        $("levelBars").innerHTML = '<p style="color:var(--muted);font-size:13px">Chưa có dữ liệu chi tiết từng câu (hãy bấm <b>Chốt & Công bố Điểm Chính Thức</b> ở phân hệ Hội đồng Thi để kích hoạt chẩn đoán từng bài học).</p>';
+        $("tblTopics").innerHTML = '<tr><td colspan="4" style="color:var(--muted)">Chưa có dữ liệu chẩn đoán.</td></tr>';
+        $("tblItems").innerHTML = '<tr><td colspan="5" style="color:var(--muted)">Chưa có dữ liệu từng câu.</td></tr>';
+      } else {
+        const lvNames = { NB: "Nhận biết [NB]", TH: "Thông hiểu [TH]", VD: "Vận dụng [VD]", VDC: "Vận dụng cao [VDC]" };
+        $("levelBars").innerHTML = Object.entries(lvAgg).map(([lv, a]) => {
+          if (a.m <= 0) return "";
+          const pct = Math.round((a.e / a.m) * 100);
+          const col = pct < 50 ? "#dc2626" : (pct < 70 ? "#d97706" : "#16a34a");
+          return `<div class="bar-row">
+            <div class="bar-label">${lvNames[lv]}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col}"></div></div>
+            <div class="bar-val" style="color:${col}">${pct}%</div>
+          </div>`;
+        }).join("");
+
+        const topicRows = Object.entries(topicAgg).map(([tp, a]) => ({
+          topic: tp, qCount: a.qSet.size, pct: a.m > 0 ? Math.round((a.e / a.m) * 100) : 0
+        })).sort((a, b) => a.pct - b.pct);
+
+        $("tblTopics").innerHTML = topicRows.map(t => {
+          const advice = t.pct < 50
+            ? '<span class="tag-weak">🔴 Hổng nặng — cần ôn giảng lại</span>'
+            : (t.pct < 70 ? '<span class="tag-mid">🟡 Cần luyện thêm bài tập</span>' : '<span class="tag-good">🟢 Nắm vững</span>');
+          return `<tr><td><b>${escapeHtml(t.topic)}</b></td><td>${t.qCount}</td><td><b>${t.pct}%</b></td><td>${advice}</td></tr>`;
+        }).join("");
+
+        const itemRows = Object.values(itemAgg).map(x => ({
+          ...x, pct: x.m > 0 ? Math.round((x.e / x.m) * 100) : 0
+        })).sort((a, b) => a.pct - b.pct);
+
+        $("tblItems").innerHTML = itemRows.map(it => {
+          const tag = it.pct < 30
+            ? '<span class="tag-weak">Rất khó (&lt;30%)</span>'
+            : (it.pct > 85 ? '<span class="tag-good">Dễ (&gt;85%)</span>' : '<span class="tag-mid">Phân hóa tốt</span>');
+          return `<tr>
+            <td><b>${escapeHtml(it.qKey)}</b></td>
+            <td>${escapeHtml(it.type)} • [${escapeHtml(it.level)}]</td>
+            <td>${escapeHtml(it.sub || "core")}</td>
+            <td><b>${it.pct}%</b></td>
+            <td>${tag}</td>
+          </tr>`;
+        }).join("");
+      }
+
+      $("thTrackCol").textContent = trackKey === "ALL" ? "Chi tiết phân môn" : `Điểm gốc (${trackKey})`;
+      $("tblSubjStudents").innerHTML = rows.map((r, i) => {
+        const xl = classifyTT22(r.eff10);
+        const tierBadge = r.tier === "official"
+          ? '<span class="badge badge-ok">Chính thức</span>'
+          : (r.tier === "provisional" ? '<span class="badge badge-warn">Tạm thời</span>' : '<span class="badge badge-muted">Chưa nộp</span>');
+        const trkCell = trackKey === "ALL"
+          ? escapeHtml(r.trackText || "—")
+          : (r.rawTrk ? `<b>${r.rawTrk.score}/${r.rawTrk.max}</b>` : "—");
+        const warnCell = (r.penaltyPct > 0 || r.riskScore > 0 || r.violations > 0)
+          ? `<span class="badge badge-danger">R:${r.riskScore} V:${r.violations}${r.penaltyPct ? ` (-${r.penaltyPct}%)` : ""}</span>`
+          : '<span style="color:#15803d;font-size:12px">Sạch</span>';
+        return `<tr>
+          <td>${i + 1}</td>
+          <td><b>${escapeHtml(r.sbd)}</b></td>
+          <td>${escapeHtml(r.name)}</td>
+          <td style="font-size:12.5px;white-space:nowrap">${escapeHtml(r.dob || "—")}</td>
+          <td>${escapeHtml(r.className)}</td>
+          <td>${escapeHtml(r.roomCode)}</td>
+          <td>${tierBadge}</td>
+          <td><b style="font-size:14.5px">${r.eff10 !== null ? r.eff10.toFixed(2) : "—"}</b></td>
+          <td style="font-size:12.5px">${trkCell}</td>
+          <td><span class="badge ${xl.cls}">${xl.label}</span></td>
+          <td>${warnCell}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    function renderHomeroomTab() {
+      const cls = $("hrClass").value;
+      const cy = cyclesMap[activeCycleId];
+      if (!cy || !cls) {
+        $("hrKpis").innerHTML = "";
+        $("hrThead").innerHTML = "";
+        $("hrTbody").innerHTML = '<tr><td style="color:var(--muted)">Chưa có lớp hoặc bạn chưa được phân quyền lớp chủ nhiệm.</td></tr>';
+        return;
+      }
+
+      const slotCodes = Object.keys(slotDataCache).sort();
+      const stuMap = {};
+      Object.entries(cy.master_roster || {}).forEach(([k, st]) => {
+        if ((st.class_name || "").toUpperCase() === cls) {
+          stuMap[k] = { sbdKey: k, sbd: st.sbd, name: st.name, dob: st.dob || "", scores: {}, tracks: {}, riskTot: 0, violTot: 0 };
+        }
+      });
+      slotCodes.forEach(sc => {
+        slotDataCache[sc].records.forEach(r => {
+          if (r.className !== cls) return;
+          if (!stuMap[r.sbdKey]) {
+            stuMap[r.sbdKey] = { sbdKey: r.sbdKey, sbd: r.sbd, name: r.name, dob: r.dob || "", scores: {}, tracks: {}, riskTot: 0, violTot: 0 };
+          }
+          stuMap[r.sbdKey].scores[sc] = r.score10;
+          if (r.trackText) stuMap[r.sbdKey].tracks[sc] = r.trackText;
+          stuMap[r.sbdKey].riskTot += r.riskScore || 0;
+          stuMap[r.sbdKey].violTot += r.violations || 0;
+        });
+      });
+
+      const list = Object.values(stuMap).sort((a, b) => String(a.sbd).localeCompare(String(b.sbd), undefined, { numeric: true }));
+      const headers = ["STT", "SBD", "Họ và tên", "Ngày sinh", ...slotCodes, "TB các môn", "Xếp loại chung", "Cảnh báo"];
+      $("hrThead").innerHTML = `<tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join("")}</tr>`;
+
+      const expRows = [];
+      let sumAvg = 0, cntAvg = 0, passAll = 0, weakStu = 0;
+
+      $("hrTbody").innerHTML = list.map((st, idx) => {
+        const vals = slotCodes.map(sc => st.scores[sc]).filter(v => v !== null && v !== undefined);
+        const avg = vals.length ? round2(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+        if (avg !== null) {
+          sumAvg += avg; cntAvg++;
+          if (vals.every(v => v >= 5.0)) passAll++;
+          if (vals.some(v => v < 5.0)) weakStu++;
+        }
+        const xl = classifyTT22(avg);
+        const subjCells = slotCodes.map(sc => {
+          const v = st.scores[sc];
+          const trk = st.tracks[sc] ? `<br/><small style="color:var(--muted)">${escapeHtml(st.tracks[sc])}</small>` : "";
+          const col = (v !== null && v !== undefined && v < 5) ? "#b91c1c" : "#0f172a";
+          return `<td><b style="color:${col}">${v !== null && v !== undefined ? v.toFixed(2) : "—"}</b>${trk}</td>`;
+        }).join("");
+        const warnTxt = st.violTot > 0 || st.riskTot > 0 ? `VP:${st.violTot} / R:${st.riskTot}` : (vals.some(v => v < 5) ? "Có môn <5" : "Ổn định");
+        expRows.push([
+          idx + 1, st.sbd, st.name, st.dob,
+          ...slotCodes.map(sc => st.scores[sc] !== null && st.scores[sc] !== undefined ? st.scores[sc] : ""),
+          avg !== null ? avg : "", xl.label, warnTxt
+        ]);
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td><b>${escapeHtml(st.sbd)}</b></td>
+          <td>${escapeHtml(st.name)}</td>
+          <td style="font-size:12.5px;white-space:nowrap">${escapeHtml(st.dob || "—")}</td>
+          ${subjCells}
+          <td><b style="font-size:14.5px;color:#1d4ed8">${avg !== null ? avg.toFixed(2) : "—"}</b></td>
+          <td><span class="badge ${xl.cls}">${xl.label}</span></td>
+          <td style="font-size:12px">${escapeHtml(warnTxt)}</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="${headers.length}" style="color:var(--muted)">Chưa có thí sinh thuộc lớp ${escapeHtml(cls)}.</td></tr>`;
+
+      lastHrExport = { headers, rows: expRows, cls };
+      $("hrKpis").innerHTML = `
+        <div class="kpi-card"><div class="v">Lớp ${escapeHtml(cls)}</div><div class="l">Sĩ số: ${list.length} học sinh</div></div>
+        <div class="kpi-card"><div class="v">${slotCodes.length}</div><div class="l">Số môn trong kỳ thi</div></div>
+        <div class="kpi-card"><div class="v" style="color:#1d4ed8">${cntAvg ? round2(sumAvg / cntAvg).toFixed(2) : "—"}</div><div class="l">Điểm TB chung cả lớp</div></div>
+        <div class="kpi-card"><div class="v" style="color:#15803d">${passAll}/${cntAvg}</div><div class="l">HS đạt ≥5.0 tất cả môn</div></div>
+        <div class="kpi-card"><div class="v" style="color:${weakStu ? "#b91c1c" : "#15803d"}">${weakStu}</div><div class="l">HS có ít nhất 1 môn &lt;5.0</div></div>
+      `;
+    }
+
+    function renderCompareTab() {
+      const sc = $("cmpSlot").value;
+      const trk = $("cmpTrack").value || "ALL";
+      const data = slotDataCache[sc];
+      if (!data) {
+        $("cmpBars").innerHTML = '<p style="color:var(--muted)">Chưa có dữ liệu ca thi.</p>';
+        $("tblCompare").innerHTML = "";
+        return;
+      }
+
+      const allowCls = allowedClassSet();
+      const byCls = {};
+      data.records.forEach(r => {
+        if (allowCls && !allowCls.has(r.className)) return;
+        if (!byCls[r.className]) byCls[r.className] = [];
+        byCls[r.className].push({ ...r, eff10: getEffectiveScore10(r, trk) });
+      });
+
+      const rows = Object.keys(byCls).sort().map(cls => {
+        const arr = byCls[cls];
+        const scs = arr.map(x => x.eff10).filter(v => v !== null);
+        const avg = scs.length ? round2(scs.reduce((a, b) => a + b, 0) / scs.length) : null;
+        const tot = scs.filter(v => v >= 8).length;
+        const kha = scs.filter(v => v >= 6.5 && v < 8).length;
+        const dat = scs.filter(v => v >= 5 && v < 6.5).length;
+        const cdat = scs.filter(v => v < 5).length;
+        const passPct = scs.length ? Math.round(((tot + kha + dat) / scs.length) * 100) : 0;
+        const vp = arr.filter(x => x.riskScore > 0 || x.violations > 0).length;
+        return {
+          cls, total: arr.length, graded: scs.length, avg,
+          max: scs.length ? Math.max(...scs) : null,
+          min: scs.length ? Math.min(...scs) : null,
+          tot, kha, dat, cdat, passPct, vp
+        };
+      });
+      lastCmpRows = rows;
+
+      $("cmpBars").innerHTML = rows.map(r => {
+        const pct = r.avg !== null ? Math.round((r.avg / 10) * 100) : 0;
+        const col = r.avg === null ? "#94a3b8" : (r.avg >= 7 ? "#16a34a" : (r.avg >= 5 ? "#2563eb" : "#dc2626"));
+        return `<div class="bar-row">
+          <div class="bar-label">Lớp ${escapeHtml(r.cls)}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col}"></div></div>
+          <div class="bar-val">${r.avg !== null ? r.avg.toFixed(2) + " đ" : "—"}</div>
+        </div>`;
+      }).join("") || '<p style="color:var(--muted)">Chưa có dữ liệu lớp.</p>';
+
+      $("tblCompare").innerHTML = rows.map(r => `
+        <tr>
+          <td><b>Lớp ${escapeHtml(r.cls)}</b></td>
+          <td>${r.total}</td>
+          <td>${r.graded}</td>
+          <td><b style="color:#1d4ed8">${r.avg !== null ? r.avg.toFixed(2) : "—"}</b></td>
+          <td>${r.max !== null ? r.max.toFixed(2) : "—"}</td>
+          <td>${r.min !== null ? r.min.toFixed(2) : "—"}</td>
+          <td>${r.tot}</td><td>${r.kha}</td><td>${r.dat}</td><td>${r.cdat}</td>
+          <td><b>${r.graded ? r.passPct + "%" : "—"}</b></td>
+          <td>${r.vp}</td>
+        </tr>
+      `).join("");
+    }
+
+    $("selCycle").addEventListener("change", () => { activeCycleId = $("selCycle").value; hydrateActiveCycle(); });
+    $("selScoreSource").addEventListener("change", hydrateActiveCycle);
+    $("btnReloadData").addEventListener("click", loadCyclesAndData);
+
+    $("fSlot").addEventListener("change", () => { populateTrackOptions($("fSlot").value, "fTrack"); renderSubjectTab(); });
+    $("fTrack").addEventListener("change", renderSubjectTab);
+    $("fClass").addEventListener("change", renderSubjectTab);
+    $("hrClass").addEventListener("change", renderHomeroomTab);
+    $("cmpSlot").addEventListener("change", () => { populateTrackOptions($("cmpSlot").value, "cmpTrack"); renderCompareTab(); });
+    $("cmpTrack").addEventListener("change", renderCompareTab);
+
+    $("btnExpSubjXlsx").addEventListener("click", () => {
+      if (!lastSubjRows.length) return showMsg("Chưa có dữ liệu để xuất.", "warn");
+      const trk = $("fTrack").value || "ALL";
+      const aoa = [
+        ["STT", "SBD", "Họ và tên", "Ngày sinh", "Lớp", "Phòng", "Tầng điểm", "Điểm (hệ 10)", "Điểm phân môn", "Xếp loại", "Rủi ro", "Vi phạm"],
+        ...lastSubjRows.map((r, i) => [
+          i + 1, r.sbd, r.name, r.dob, r.className, r.roomCode,
+          r.tier === "official" ? "Chính thức" : (r.tier === "provisional" ? "Tạm thời" : "Chưa nộp"),
+          r.eff10 ?? "", trk === "ALL" ? r.trackText : (r.rawTrk ? `${r.rawTrk.score}/${r.rawTrk.max}` : ""),
+          classifyTT22(r.eff10).label, r.riskScore, r.violations
+        ])
+      ];
+      exportSheet(aoa, "DiemPhanMon", `BaoCao_${activeCycleId}_${$("fSlot").value}_${trk}`);
+    });
+
+    $("btnExpSubjHtml").addEventListener("click", () => {
+      const cy = cyclesMap[activeCycleId];
+      const w = window.open("", "_blank");
+      w.document.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Báo cáo Chuyên môn</title></head><body style="font-family:Segoe UI,Arial,sans-serif;padding:20px">
+        <h2 style="text-align:center;margin:0">BÁO CÁO PHÂN TÍCH CHẤT LƯỢNG BỘ MÔN / PHÂN MÔN</h2>
+        <p style="text-align:center">${escapeHtml((cy && cy.name) || activeCycleId)} • Ca: <b>${escapeHtml($("fSlot").value)}</b> • Phân môn: <b>${escapeHtml($("fTrack").value)}</b> • Lớp: <b>${escapeHtml($("fClass").value)}</b></p>
+        <h3>1. Tổng hợp chẩn đoán lỗ hổng kiến thức</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:14px">${$("tblTopics").parentElement.innerHTML}</table>
+        <h3>2. Bảng điểm chi tiết học sinh</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:13px">${$("tblSubjStudents").parentElement.innerHTML}</table>
+        <style>th,td{border:1px solid #94a3b8;padding:5px;text-align:left}</style>
+      </body></html>`);
+      w.document.close();
+      w.print();
+    });
+
+    $("btnExpHrXlsx").addEventListener("click", () => {
+      if (!lastHrExport.rows.length) return showMsg("Chưa có dữ liệu lớp chủ nhiệm.", "warn");
+      exportSheet([lastHrExport.headers, ...lastHrExport.rows], `Lop_${lastHrExport.cls}`, `TongHopDaMon_${activeCycleId}_Lop${lastHrExport.cls}`);
+    });
+
+    $("btnExpHrHtml").addEventListener("click", () => {
+      const cy = cyclesMap[activeCycleId];
+      const w = window.open("", "_blank");
+      w.document.write(`<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Bảng điểm Lớp ${escapeHtml($("hrClass").value)}</title></head><body style="font-family:Segoe UI,Arial,sans-serif;padding:20px">
+        <h2 style="text-align:center;margin:0">BẢNG ĐIỂM TỔNG HỢP ĐA MÔN — LỚP ${escapeHtml($("hrClass").value)}</h2>
+        <p style="text-align:center">${escapeHtml((cy && cy.name) || activeCycleId)} • Ngày in: ${new Date().toLocaleDateString("vi-VN")}</p>
+        <table style="width:100%;border-collapse:collapse;font-size:13px">${$("hrTableEl").innerHTML}</table>
+        <style>th,td{border:1px solid #94a3b8;padding:5px;text-align:center} td:nth-child(3){text-align:left}</style>
+      </body></html>`);
+      w.document.close();
+      w.print();
+    });
+
+    $("btnExpCmpXlsx").addEventListener("click", () => {
+      if (!lastCmpRows.length) return showMsg("Chưa có dữ liệu so sánh lớp.", "warn");
+      const aoa = [
+        ["Lớp", "Sĩ số DS", "Có điểm", "Điểm TB", "Cao nhất", "Thấp nhất", "Tốt (>=8)", "Khá", "Đạt", "Chưa đạt", "Tỷ lệ Đạt (%)", "Có VP/RR"],
+        ...lastCmpRows.map(r => [r.cls, r.total, r.graded, r.avg ?? "", r.max ?? "", r.min ?? "", r.tot, r.kha, r.dat, r.cdat, r.passPct, r.vp])
+      ];
+      exportSheet(aoa, "SoSanhLop", `SoSanhLop_${activeCycleId}_${$("cmpSlot").value}`);
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) { location.href = "./index.html"; return; }
+      currentUser = user;
+      currentProfile = await loadUserProfile(user.uid);
+      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board", "dept_head", "subject_teacher", "homeroom_teacher"])) {
+        showMsg("Bạn không có quyền truy cập phân hệ Báo cáo & Phân tích.", "err");
+        return;
+      }
+      $("userInfo").textContent = currentProfile.name || user.email;
+      $("mainContent").classList.remove("hidden");
+
+      if (isHomeroom() && !isBoard() && !isDeptHead() && !isSubjectTeacher()) {
+        document.querySelector('.tab-btn[data-tab="tabHomeroom"]').click();
+      }
+      await loadCyclesAndData();
+    });
+  </script>
+</body>
+</html>

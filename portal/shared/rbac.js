@@ -55,7 +55,7 @@ export const MODULES = [
     desc: "Chẩn đoán lỗ hổng kiến thức theo bài học/mức độ [NB..ST], tách điểm phân môn KHTN/LS&ĐL, bảng điểm đa môn.",
     href: "./baocao.html",
     icon: "📊",
-    ready: false,
+    ready: true,
     phase: "Pha E",
     roles: ["sys_admin", "exam_board", "dept_head", "subject_teacher", "homeroom_teacher"]
   }
