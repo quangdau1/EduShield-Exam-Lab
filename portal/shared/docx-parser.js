@@ -1,3 +1,4 @@
+import { preNormalizeRawText } from "./exam-normalizer.js";
 import { compressImageDataUrl } from "./img-compress.js";
 /**
  * EduShield Assessment Suite - Bo doc ngan hang cau hoi da dinh dang (v4.2)
@@ -477,7 +478,7 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
   const lines = joined.split("\n").map(l => l.trim()).filter(Boolean);
 
   // 1) Thu tach Dung/Sai (ho tro [[U]]a[[/U]]), <b>a</b>), a., a) [NB] ..., (Đ)/(S))
-  const tfLineRe = /^((?:<b>|\[\[U\]\]|\s)*)([a-d])((?:<\/b>|\[\[\/U\]\]|\s)*)[.)]((?:<\/b>|\[\[\/U\]\])*)\s*(.+)$/;
+  const tfLineRe = /^((?:<b>|\[\[U\]\]|\s)*)([a-d])((?:<\/b>|\[\[\/U\]\]|\s)*)[.)]+(?:\s*\.)?((?:<\/b>|\[\[\/U\]\])*)\s*(.+)$/;
   const tfItems = [];
   const tfStemLines = [];
   let inTf = false;
@@ -486,7 +487,7 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
     if (m) {
       inTf = true;
       const prefix = (m[1] || "") + (m[3] || "") + (m[4] || "");
-      let text = m[5];
+      let text = m[5].replace(/^\s*[.)]+\s*/, "");
       // Tach the muc do phu o tung y a) [NB] ...
       let subLevel = "";
       const subLvM = text.match(/^\s*\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\]\s*/i);
@@ -622,7 +623,7 @@ function buildSummary(questions) {
 }
 
 export async function parseRawText(rawText, fileName = "VanBan_DanTrucTiep.txt", fallbackPolicy = "auto") {
-  let text = String(rawText ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  let text = preNormalizeRawText(String(rawText ?? ""));
   // Chuyen cu phap Markdown/HTML danh dau dap an sang [[U]]...[[/U]]
   text = text
     .replace(/<u>([\s\S]*?)<\/u>/gi, "[[U]]$1[[/U]]")

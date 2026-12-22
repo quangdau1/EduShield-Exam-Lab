@@ -39,15 +39,16 @@ function analyzeExam(examObj) {
     } else if (q.type === "tf") {
       const sts = Array.isArray(q.tf_statements) ? q.tf_statements : [];
       if (sts.length !== 4) errors.push(`${label} (Đ/S): Có ${sts.length}/4 ý (bắt buộc đủ 4 ý a–d).`);
-      const tfAnsMap = (q.tf_answers && typeof q.tf_answers === "object") ? q.tf_answers : {};
+      const tfRaw = q.tf_answers;
       sts.forEach((st, si) => {
         const k = String(st.key || "abcd"[si] || "").toLowerCase();
-        const hasKey = (tfAnsMap[k] !== undefined && tfAnsMap[k] !== null && tfAnsMap[k] !== "") ||
-                       (tfAnsMap[k.toUpperCase()] !== undefined && tfAnsMap[k.toUpperCase()] !== null && tfAnsMap[k.toUpperCase()] !== "") ||
-                       (st.is_true !== undefined && st.is_true !== null) ||
-                       (st.correct !== undefined && st.correct !== null) ||
-                       Boolean(st.answer);
-        if (!hasKey) {
+        const hasArrKey = Array.isArray(tfRaw) && si < tfRaw.length && (typeof tfRaw[si] === "boolean" || tfRaw[si] === 0 || tfRaw[si] === 1 || String(tfRaw[si] ?? "").trim() !== "");
+        const hasObjKey = !Array.isArray(tfRaw) && tfRaw && typeof tfRaw === "object" && (
+          (tfRaw[k] !== undefined && tfRaw[k] !== null && tfRaw[k] !== "") ||
+          (tfRaw[k.toUpperCase()] !== undefined && tfRaw[k.toUpperCase()] !== null && tfRaw[k.toUpperCase()] !== "")
+        );
+        const hasStKey = (st.is_true !== undefined && st.is_true !== null) || (st.correct !== undefined && st.correct !== null) || Boolean(st.answer);
+        if (!hasArrKey && !hasObjKey && !hasStKey) {
           errors.push(`${label} (Đ/S ý ${st.key || "abcd"[si]}): Thiếu khóa Đúng/Sai.`);
         }
         if (countOddLatex(st.html || st.text || "")) warnings.push(`${label} (Đ/S ý ${st.key || "abcd"[si]}): Dấu $ lẻ.`);

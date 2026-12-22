@@ -96,6 +96,7 @@
             </div>
             <div>
               <button id="btnToggleBankAns" type="button" class="btn btn-outline btn-sm">🙈 Ẩn/Hiện đáp án</button>
+              <button id="btnNormalizeImport" type="button" class="btn btn-primary btn-sm" disabled>✨ Chuẩn hóa đề chưa chuẩn</button>
               <button id="btnSaveBankImport" type="button" class="btn btn-ok" disabled>📥 Lưu vào Ngân hàng</button>
             </div>
           </div>
@@ -107,6 +108,7 @@
             </div>
           </details>
           <div id="bankImportSummary" style="margin-top:10px;font-size:13.5px;font-weight:600"></div>
+          <div id="esNormAutoHint" style="display:none;margin-top:8px;padding:8px 12px;border-radius:8px;background:#fffbeb;border:1px solid #f59e0b;align-items:center;justify-content:space-between;gap:10px;font-size:13px"><span>⚠️ Phát hiện đề chưa đúng chuẩn (thiếu đáp án hoặc lỗi định dạng). Hãy chạy bước chuẩn hóa tự động trước khi lưu.</span><button id="esNormAutoHintBtn" type="button" class="btn btn-primary btn-sm">✨ Chuẩn hóa đề ngay</button></div>
           <div id="bankImportPreview" style="max-height:380px;overflow-y:auto;margin-top:10px"></div>
         </div>
 
@@ -224,7 +226,8 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
                 <button type="button" id="btnToggleExamAns" class="btn btn-outline btn-sm">🙈 Ẩn/Hiện đáp án</button>
-                <button type="button" id="btnAuditExam" class="btn btn-outline btn-sm">🔍 Kiểm định đề</button>
+                <button type="button" id="btnNormalizeAssembled" class="btn btn-primary btn-sm">✨ Chuẩn hóa đề này</button>
+            <button type="button" id="btnAuditExam" class="btn btn-outline btn-sm">🔍 Kiểm định đề</button>
                 <button type="button" id="btnPreviewStudent" class="btn btn-primary btn-sm">👁️ Xem trước như HS</button>
                 <button type="button" id="btnSaveDraftVault" class="btn btn-outline">💾 Lưu nháp vào Két sắt</button>
                 <button type="button" id="btnSealVault" class="btn btn-ok hidden">🔒 Xác nhận Duyệt & Niêm phong</button>
@@ -471,6 +474,7 @@
         $("bankImportPreview").innerHTML = parsed.questions.map((q, i) => renderQuestionCard(q, i)).join("");
         renderMathIn($("bankImportPreview"));
         $("btnSaveBankImport").disabled = (s.total - s.errorCount) <= 0;
+        window.dispatchEvent(new CustomEvent("es:bank-import", { detail: pendingBankImport }));
       } catch (err) {
         showMsg("Lỗi đọc tệp Word: " + (err.message || err), "err");
       }
@@ -490,6 +494,7 @@
         $("bankImportPreview").innerHTML = parsed.questions.map((q, i) => renderQuestionCard(q, i)).join("");
         renderMathIn($("bankImportPreview"));
         $("btnSaveBankImport").disabled = (s.total - s.errorCount) <= 0;
+        window.dispatchEvent(new CustomEvent("es:bank-import", { detail: pendingBankImport }));
       } catch (err) {
         showMsg("Lỗi phân tích văn bản: " + (err.message || err), "err");
       }
@@ -1037,7 +1042,44 @@
         $("assembleNoPerm").classList.remove("hidden");
       }
     });
+
+    window.__esNormalizerHost = {
+      getPending: () => pendingBankImport,
+      applyPending: (qs) => {
+        if (!pendingBankImport) return;
+        const summary = {
+          total: qs.length,
+          mc: qs.filter(q => q.type === "mc").length,
+          tf: qs.filter(q => q.type === "tf").length,
+          short: qs.filter(q => q.type === "short").length,
+          errorCount: qs.filter(q => (q.errors || []).length > 0).length,
+          autoLevelCount: qs.filter(q => q.level_source && q.level_source !== "explicit").length,
+          reverseCount: qs.filter(q => Boolean(q.reverse_check)).length
+        };
+        pendingBankImport = { ...pendingBankImport, questions: qs, summary };
+        $("bankImportSummary").innerHTML =
+          `✨ <b>${escapeHtml(pendingBankImport.fileName || "Đề đã chuẩn hóa")}</b>: ${summary.total} câu (${summary.mc} MC • ${summary.tf} Đ/S • ${summary.short} Điền ngắn) • ` +
+          (summary.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${summary.errorCount} câu còn lỗi</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc (Đã chuẩn hóa)</span>`);
+        $("bankImportPreview").innerHTML = qs.map((q, i) => renderQuestionCard(q, i)).join("");
+        renderMathIn($("bankImportPreview"));
+        $("btnSaveBankImport").disabled = (summary.total - summary.errorCount) <= 0;
+        window.dispatchEvent(new CustomEvent("es:bank-import", { detail: pendingBankImport }));
+        showMsg("Đã áp dụng bản đề đã chuẩn hóa! Bạn có thể bấm [Lưu vào Ngân hàng].", "ok");
+      },
+      getAssembled: () => assembledExam || window.__esAssembledExam,
+      applyAssembled: (qs) => {
+        const ex = assembledExam || window.__esAssembledExam;
+        if (!ex) return;
+        ex.questions = qs;
+        assembledExam = ex;
+        window.__esAssembledExam = ex;
+        
+        window.dispatchEvent(new CustomEvent("es:assembled", { detail: ex }));
+        showMsg("Đã chuẩn hóa đề đang lắp ghép và cập nhật lại bảng kiểm định Pre-Seal Audit!", "ok");
+      }
+    };
   </script>
+  <script type="module" src="./shared/v45-nh-normalizer.js"></script>
   <script type="module" src="./shared/v45-nh-editor.js"></script>
   <script type="module" src="./shared/v45-nh-audit.js"></script>
 </body>
