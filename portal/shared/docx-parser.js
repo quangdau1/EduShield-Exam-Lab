@@ -1,3 +1,16 @@
+function sanitizeInlineMath(html) {
+  let s = String(html || "");
+  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (_, inner) => {
+    let t = inner;
+    t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
+    t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
+    t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
+    t = t.replace(/[\^_]\s*$/, "");
+    return t ? ("$" + t + "$") : "";
+  });
+  s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);
+  return s;
+}
 import { convertOleToLatex, extractMtefFromWmf, convertWmfToSvgDataUrl } from "./mathtype-converter.js";
 import { preNormalizeRawText } from "./exam-normalizer.js";
 import { compressImageDataUrl } from "./img-compress.js";
@@ -465,7 +478,7 @@ function parseMcOptionsFromLines(mcRawPieces) {
     if (boldIdxs.length === 1) correctIdx = boldIdxs[0];
   }
 
-  return { options, correctIdx, pinned, letters };
+  return { options: Array.isArray(options) ? options.map(sanitizeInlineMath) : options, correctIdx, pinned, letters };
 }
 
 function detectMcFromHdg(hdgText, letters) {
@@ -676,15 +689,15 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
   const baseQ = {
     num,
     type,
-    stem_html: stemHtml,
+    stem_html: sanitizeInlineMath(stemHtml),
     options,
     correct_index: mcCorrect,
     pinned_indices: mcPinned,
-    tf_statements: tfStatements,
+    tf_statements: Array.isArray(tfStatements) ? tfStatements.map(x => ({ ...x, html: sanitizeInlineMath(x.html || "") })) : tfStatements,
     tf_answers: tfAnswers,
     short_answer: shortKey,
     essay_rubric: type === "essay" ? (essayRubric || hdg || "") : "",
-    hdg: stripUMarkers(hdg),
+    hdg: sanitizeInlineMath(stripUMarkers(hdg)),
     raw_level: rawLevel,
     errors,
     warnings

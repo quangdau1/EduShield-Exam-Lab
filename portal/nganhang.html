@@ -25,6 +25,11 @@
     .sealed-box { border: 2px dashed #1d4ed8; background: linear-gradient(135deg, #eff6ff, #f8fafc); border-radius: 14px; padding: 20px; }
     .track-row { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #f8fafc; }
     .num-inp { width: 72px !important; text-align: center; padding: 6px !important; }
+  /*V482_KATEX_SIZE*/
+    .katex { font-size: 1.03em !important; }
+    .katex-display .katex { font-size: 1.12em !important; }
+    .katex-html { padding: 0 1px; }
+    .q-stem, .opt-item, .ans-secret { line-height: 1.65; }
   </style>
 </head>
 <body>
@@ -364,7 +369,21 @@
       return res;
     }
 
+    function sanitizeInlineMath(html) {
+  let s = String(html || "");
+  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (_, inner) => {
+    let t = inner;
+    t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
+    t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
+    t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
+    t = t.replace(/[\^_]\s*$/, "");
+    return t ? ("$" + t + "$") : "";
+  });
+  s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);
+  return s;
+}
     function formatRichLines(html) {
+      html = sanitizeInlineMath(html);
       let s = String(html || "");
       // Gon khoang trang thua quanh cong thuc $...$ va truoc dau cau
       s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, "$$$1");
@@ -551,7 +570,6 @@
       if (window.__esBankV48 && typeof window.__esBankV48.savePendingImport === "function") {
         const trackName = (allowedTracks(subj) || {})[track] || track;
         await window.__esBankV48.savePendingImport({ validQs, grade, subj, track, trackName, fileName: pendingBankImport.fileName || "" });
-        pendingBankImport = null;
         return;
       }
 
@@ -602,7 +620,7 @@
       }
       $("bankListContainer").innerHTML = '<p style="color:var(--muted)">Đang tải câu hỏi...</p>';
       try {
-        const snap = await get(ref(db, `mobile_qbank/${grade}/${subj}/${track}`));
+        const snap = await get(ref(db, (window.__esBankV48 && window.__esBankV48.getBasePath) ? window.__esBankV48.getBasePath(grade, subj, track) : `mobile_qbank/${grade}/${subj}/${track}`));
         bankQuestionsCache = snap.exists() ? snap.val() : {};
         renderBankList();
       } catch (e) {
@@ -646,7 +664,7 @@
       $("bankListContainer").querySelectorAll("[data-q-act]").forEach(btn => {
         btn.addEventListener("click", async () => {
           const act = btn.dataset.qAct, qId = btn.dataset.qid;
-          const qRef = ref(db, `mobile_qbank/${grade}/${subj}/${track}/${qId}`);
+          const qRef = ref(db, ((window.__esBankV48 && window.__esBankV48.getBasePath) ? window.__esBankV48.getBasePath(grade, subj, track) : `mobile_qbank/${grade}/${subj}/${track}`) + "/" + qId);
           try {
             if (act === "del") {
               if (!confirm("Xóa câu hỏi này khỏi Ngân hàng?")) return;

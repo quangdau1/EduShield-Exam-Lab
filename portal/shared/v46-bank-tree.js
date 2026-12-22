@@ -226,6 +226,7 @@ function ensureCss() {
     ".v48-target-warn{background:#fffbeb;border:1.5px solid #f59e0b;color:#92400e}",
     ".v48-inline-ed{background:#fff;border:1.5px solid #3b82f6;border-radius:9px;padding:8px;margin-bottom:8px}",
     ".v48-tools-box{background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 12px;margin-bottom:12px;font-size:12.5px}",
+    ".katex{font-size:1.03em !important}.katex-display .katex{font-size:1.12em !important}",
     ".v48-prov{margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:#64748b}"
   ].join("\n");
   document.head.appendChild(s);
@@ -544,18 +545,82 @@ function bindTreeEvents(body, idx) {
       await persistNodes();
     };
   });
-  body.querySelectorAll("[data-del]").forEach(b => {
-    b.onclick = async e => {
-      e.stopPropagation();
-      const id = b.dataset.del;
-      const n = idx.byIdMap.get(id);
-      if (!n) return;
-      if (!confirm("Xóa nhánh '" + n.name + "' khỏi Cây phân cấp? (Câu hỏi đã lưu KHÔNG bị xóa, sẽ chuyển về nhánh cha hoặc Chưa phân loại)")) return;
-      const desc = idx.getDescendantSet(id);
+  function openDeleteBranchModal(n, idx) {
+  const desc = idx.getDescendantSet(n.id);
+  const qList = getTierEntries().filter(([qid, q]) => q.status !== "archived" && desc.has(idx.qNodeMap.get(qid)));
+  const { grade, subject, track } = getGS();
+  const base = getBasePathForTier(st.tier, grade, subject, track);
+  const prof = getProf();
+  const isHard = st.tier === "personal" || isSysAdmin(prof);
+  const canDelQs = isHard || hasBankPerm(prof, "archive_q", grade, subject);
+
+  const removeBranchOnly = async () => {
+    taxNodes = taxNodes.filter(x => !desc.has(x.id));
+    if (desc.has(st.selNodeId)) { st.selMode = "ALL"; st.selNodeId = ""; }
+    await persistNodes();
+    ctx().rerenderBankList();
+  };
+
+  if (!qList.length) {
+    if (confirm("Xóa nhánh '" + n.name + "' khỏi Cây phân cấp?")) removeBranchOnly();
+    return;
+  }
+
+  let m = byId("v48DelBranchModal");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "v48DelBranchModal";
+    m.style.cssText = "display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:14px";
+    document.body.appendChild(m);
+  }
+  m.style.display = "flex";
+  m.innerHTML =
+    '<div style="background:#fff;width:min(520px,100%);border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
+      '<h3 style="margin:0 0 8px;color:#991b1b">Xóa nhánh "' + escapeHtml(n.name) + '" (' + qList.length + ' câu hỏi)</h3>' +
+      '<p style="font-size:13px;color:#334155;margin:0 0 14px;line-height:1.55">Nhánh này đang chứa <b>' + qList.length + ' câu hỏi</b>. Bạn muốn xử lý theo cách nào?</p>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+        '<button type="button" id="v48DelOnlyBtn" class="btn btn-outline" style="text-align:left;padding:10px 12px"><b>1. Chỉ xóa tên nhánh</b> — giữ nguyên ' + qList.length + ' câu hỏi (chuyển về nhánh cha / Chưa phân loại)</button>' +
+        (canDelQs
+          ? '<button type="button" id="v48DelAllBtn" class="btn btn-danger" style="text-align:left;padding:10px 12px"><b>2. Xóa nhánh + ' + (isHard ? 'XÓA VĨNH VIỄN' : 'đưa vào Thùng rác') + ' toàn bộ ' + qList.length + ' câu hỏi</b></button>'
+          : '<div style="font-size:12px;color:#b45309;padding:8px;background:#fffbeb;border-radius:8px">Bạn chưa được cấp quyền Lưu trữ/Xóa câu hỏi ở kho chung (chỉ có thể chọn mục 1 hoặc xóa câu Nháp của mình trong Thao tác lô).</div>') +
+        '<button type="button" id="v48DelCancelBtn" class="btn btn-outline btn-sm" style="align-self:flex-end;margin-top:4px">Hủy</button>' +
+      '</div></div>';
+
+  byId("v48DelCancelBtn").onclick = () => { m.style.display = "none"; };
+  byId("v48DelOnlyBtn").onclick = async () => { m.style.display = "none"; await removeBranchOnly(); };
+  if (byId("v48DelAllBtn")) {
+    byId("v48DelAllBtn").onclick = async () => {
+      if (!confirm("Xác nhận lần cuối: " + (isHard ? "XÓA VĨNH VIỄN " : "Lưu trữ vào Thùng rác ") + qList.length + " câu hỏi thuộc '" + n.name + "'?")) return;
+      m.style.display = "none";
+      const upd = {};
+      let cnt = 0;
+      for (const [qid, q] of qList) {
+        if (q.status === "sealed") continue;
+        if (isHard) upd[base + "/" + qid] = null;
+        else {
+          upd[base + "/" + qid + "/status"] = "archived";
+          upd[base + "/" + qid + "/archived_by_uid"] = getUid();
+          upd[base + "/" + qid + "/archived_by_name"] = getAuthorName();
+          upd[base + "/" + qid + "/archived_reason"] = "Xóa nhánh " + n.name;
+          upd[base + "/" + qid + "/archived_at"] = Date.now();
+        }
+        cnt++;
+      }
+      if (Object.keys(upd).length) await update(ref(db), upd);
       taxNodes = taxNodes.filter(x => !desc.has(x.id));
       if (desc.has(st.selNodeId)) { st.selMode = "ALL"; st.selNodeId = ""; }
       await persistNodes();
-      ctx().rerenderBankList();
+      ctx().showMsg("Đã xóa nhánh '" + n.name + "' và xử lý " + cnt + " câu hỏi!", "ok");
+      await ctx().reloadBank();
+    };
+  }
+}
+
+  body.querySelectorAll("[data-del]").forEach(b => {
+    b.onclick = e => {
+      e.stopPropagation();
+      const n = idx.byIdMap.get(b.dataset.del);
+      if (n) openDeleteBranchModal(n, idx);
     };
   });
 }
@@ -806,8 +871,8 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
       }
       await writeAuditLog(h.getCurrentUser(), "IMPORT_QBANK_" + st.tier.toUpperCase(), grade + "/" + subj + "/" + track + " [" + folderPath.join(" > ") + "]: +" + chosen.length);
       h.showMsg("Đã lưu " + chosen.length + " câu vào [" + folderPath.join(" › ") + "] (" + initStatus + ")!", "ok");
-      if (byId("bDocxFile")) byId("bDocxFile").value = "";
-      if (byId("bankImportPreview")) byId("bankImportPreview").innerHTML = "";
+      if (h.clearPendingImport) h.clearPendingImport();
+      else { if (byId("bDocxFile")) byId("bDocxFile").value = ""; if (byId("bankImportPreview")) byId("bankImportPreview").innerHTML = ""; }
       await h.reloadBank();
     } catch (e) {
       h.showMsg("Lỗi lưu ngân hàng: " + (e.message || e), "err");

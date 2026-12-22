@@ -1,11 +1,24 @@
 // EduShield v4.5 — Bo Chuan hoa De thi chua dung chuan (Word / Van ban / De lap ghep)
 const stripHtml = s => String(s || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/[ \t]+/g, " ").trim();
 
-export function cleanLatexStr(s) {
+export function sanitizeInlineMath(html) {
+  let s = String(html || "");
+  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (_, inner) => {
+    let t = inner;
+    t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
+    t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
+    t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
+    t = t.replace(/[\^_]\s*$/, "");
+    return t ? ("$" + t + "$") : "";
+  });
+  s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);
+  return s;
+}
+function cleanLatexStr(s) { /*V482_CLEAN_MATH*/
   let t = String(s || "");
   t = t.replace(/\\\(([\s\S]*?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
   t = t.replace(/\\\[([\s\S]*?)\\\]/g, (_, inner) => `$$${inner.trim()}$$`);
-  return t;
+  return sanitizeInlineMath(t);
 }
 
 export function cleanTfStatement(st) {
