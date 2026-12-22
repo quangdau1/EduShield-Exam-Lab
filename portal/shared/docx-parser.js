@@ -1,3 +1,4 @@
+import { convertOleToLatex, extractMtefFromWmf, convertWmfToSvgDataUrl } from "./mathtype-converter.js";
 import { preNormalizeRawText } from "./exam-normalizer.js";
 import { compressImageDataUrl } from "./img-compress.js";
 /**
@@ -181,6 +182,21 @@ function hasOleObject(node) {
   return false;
 }
 
+function findOleRelId(node) {
+  const stack = [node];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || cur.nodeType !== 1) continue;
+    if (cur.localName === "OLEObject") {
+      for (const attr of Array.from(cur.attributes || [])) {
+        if (attr.localName === "id" && attr.value) return attr.value;
+      }
+    }
+    for (const ch of Array.from(cur.childNodes || [])) stack.push(ch);
+  }
+  return "";
+}
+
 function findAnyImgRelId(node) {
   const viaBlip = findBlipEmbed(node);
   if (viaBlip) return viaBlip;
@@ -228,7 +244,7 @@ function renderParagraph(pNode, mediaMap, flags) {
       continue;
     }
     if (ln === "r") {
-      if (hasOleObject(child)) flags.hasOle = true;
+      // flags.hasOle chi bat neu khong convert duoc sang LaTeX/SVG
       const rPr = childByLocal(child, "rPr");
       const uNode = rPr ? childByLocal(rPr, "u") : null;
       const isUnderlined = Boolean(uNode && getAttrLocal(uNode, "val") !== "none");
@@ -252,16 +268,22 @@ function renderParagraph(pNode, mediaMap, flags) {
           const tex = ommlToLatex(rc).trim();
           if (tex) rText += " $" + tex + "$ ";
         } else if (rln === "drawing" || rln === "pict" || rln === "object") {
-          const rid = findAnyImgRelId(rc);
-          if (rid && mediaMap[rid] === "__WMF__") {
-            flags.hasOle = true;
-            rText += ' <span class="badge badge-danger" style="font-size:11px">[MathType WMF - cần Convert sang Equation/LaTeX]</span> ';
-          } else if (rid && mediaMap[rid]) {
-            const cls = rln === "object" ? 'class="es-q-img" style="display:inline;vertical-align:middle;max-height:2.4em"' : 'class="es-q-img"';
-            rText += '<img ' + cls + ' src="' + mediaMap[rid] + '" alt="Cong thuc / Hinh" />';
-          } else if (rln === "object") {
-            flags.hasOle = true;
-            rText += ' <span class="badge badge-danger" style="font-size:11px">[Công thức OLE/MathType]</span> ';
+          const oleId = rln === "object" ? findOleRelId(rc) : "";
+          const oleTex = oleId ? mediaMap["ole:" + oleId] : "";
+          if (oleTex) {
+            rText += " $" + oleTex + "$ ";
+          } else {
+            const rid = findAnyImgRelId(rc);
+            const mv = rid ? mediaMap[rid] : "";
+            if (mv && mv.startsWith("__MT_TEX__:")) {
+              rText += " $" + mv.slice(11) + "$ ";
+            } else if (mv && mv !== "__WMF__") {
+              const cls = rln === "object" ? 'class="es-q-img" style="display:inline;vertical-align:middle;max-height:2.4em"' : 'class="es-q-img"';
+              rText += '<img ' + cls + ' src="' + mv + '" alt="Cong thuc" />';
+            } else if (rln === "object" || mv === "__WMF__") {
+              flags.hasOle = true;
+              rText += ' <span class="badge badge-danger" style="font-size:11px">[MathType chưa chuyển được]</span> ';
+            }
           }
         }
       }
@@ -713,6 +735,7 @@ export async function parseDocxFile(file, fallbackPolicy = "auto") {
   if (!docFile) throw new Error("Tệp không phải định dạng Word (.docx) hợp lệ.");
 
   const mediaMap = {};
+  let autoMtLatexCnt = 0, autoMtSvgCnt = 0;
   const relsFile = zip.file("word/_rels/document.xml.rels");
   if (relsFile) {
     const relsXml = await relsFile.async("string");
@@ -726,11 +749,40 @@ export async function parseDocxFile(file, fallbackPolicy = "auto") {
         const mf = zip.file(cleanPath);
         if (mf) {
           const ext = cleanPath.split(".").pop().toLowerCase();
-          if (ext === "wmf" || ext === "emf") { mediaMap[id] = "__WMF__"; continue; }
+          if (ext === "wmf" || ext === "emf") {
+            const wmfBytes = await mf.async("uint8array");
+            const fromEsc = ext === "wmf" ? extractMtefFromWmf(wmfBytes) : "";
+            if (fromEsc) { mediaMap[id] = "__MT_TEX__:" + fromEsc; autoMtLatexCnt++; }
+            else {
+              const svgUrl = ext === "wmf" ? convertWmfToSvgDataUrl(wmfBytes) : "";
+              mediaMap[id] = svgUrl || "__WMF__";
+              if (svgUrl) autoMtSvgCnt++;
+            }
+            continue;
+          }
           const mime = ext === "png" ? "image/png" : (ext === "gif" ? "image/gif" : (ext === "svg" ? "image/svg+xml" : "image/jpeg"));
           const b64 = await mf.async("base64");
           const rawImgUrl = `data:${mime};base64,${b64}`;
           mediaMap[id] = (mime === "image/svg+xml" || mime === "image/gif") ? rawImgUrl : await compressImageDataUrl(rawImgUrl, 1100, 0.82);
+        }
+      }
+    }
+  }
+
+  if (relsFile) {
+    const relsXml2 = await relsFile.async("string");
+    const relsDoc2 = new DOMParser().parseFromString(relsXml2, "application/xml");
+    const rels2 = relsDoc2.getElementsByTagName("Relationship");
+    for (const r of rels2) {
+      const id = r.getAttribute("Id");
+      const target = r.getAttribute("Target") || "";
+      if (id && target.includes("embeddings/") && target.toLowerCase().endsWith(".bin")) {
+        const cleanPath = target.startsWith("word/") ? target : ("word/" + target.replace(/^\/+/, ""));
+        const ef = zip.file(cleanPath);
+        if (ef) {
+          const binBytes = await ef.async("uint8array");
+          const tex = convertOleToLatex(binBytes);
+          if (tex) { mediaMap["ole:" + id] = tex; autoMtLatexCnt++; }
         }
       }
     }
