@@ -494,7 +494,7 @@
         pendingBankImport = parsed;
         const s = parsed.summary;
         $("bankImportSummary").innerHTML =
-          `📄 <b>${escapeHtml(file.name)}</b>: ${s.total} câu (${s.mc} MC • ${s.tf} Đ/S • ${s.short} Điền ngắn) • ` +
+          `📄 <b>${escapeHtml(file.name)}</b>: ${s.total} câu (${s.mc} MC • ${s.tf} Đ/S • ${s.short} Điền ngắn • ${s.essay || 0} Tự luận) • ` +
           `${s.reverseCount} truy vấn ngược • ` +
           (s.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${s.errorCount} câu bị lỗi cần sửa</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc</span>`);
         $("bankImportPreview").innerHTML = parsed.questions.map((q, i) => renderQuestionCard(q, i)).join("");
@@ -514,7 +514,7 @@
         pendingBankImport = parsed;
         const s = parsed.summary;
         $("bankImportSummary").innerHTML =
-          `📋 <b>Văn bản dán trực tiếp</b>: ${s.total} câu (${s.mc} MC • ${s.tf} Đ/S • ${s.short} Điền ngắn) • ` +
+          `📋 <b>Văn bản dán trực tiếp</b>: ${s.total} câu (${s.mc} MC • ${s.tf} Đ/S • ${s.short} Điền ngắn • ${s.essay || 0} Tự luận) • ` +
           `${s.reverseCount} truy vấn ngược • ` +
           (s.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${s.errorCount} câu bị lỗi cần sửa</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc</span>`);
         $("bankImportPreview").innerHTML = parsed.questions.map((q, i) => renderQuestionCard(q, i)).join("");
@@ -720,7 +720,7 @@
             parsed.questions.forEach(q => { q.sub_subject = tk; q.sub_subject_name = tn; });
             wordTracksCache[tk] = parsed;
             const s = parsed.summary;
-            $("upInfo_" + tk).innerHTML = `✅ <b>${escapeHtml(file.name)}</b>: ${s.total} câu (${s.mc} MC, ${s.tf} Đ/S, ${s.short} Điền ngắn) ` +
+            $("upInfo_" + tk).innerHTML = `✅ <b>${escapeHtml(file.name)}</b>: ${s.total} câu (${s.mc} MC, ${s.tf} Đ/S, ${s.short} Điền ngắn • ${s.essay || 0} Tự luận) ` +
               (s.errorCount ? `<span style="color:#b91c1c">• ❌ ${s.errorCount} câu lỗi</span>` : `<span style="color:#15803d">• 0 lỗi</span>`);
           } catch (e) {
             $("upInfo_" + tk).innerHTML = `<span style="color:#b91c1c">Lỗi đọc tệp: ${escapeHtml(e.message || e)}</span>`;

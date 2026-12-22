@@ -374,7 +374,18 @@ async function buildReverseCheck(q) {
   if (!q.hdg || stripAllHtml(q.hdg).length < 12) return null;
   const cleanHdg = stripAllHtml(q.hdg);
   const steps = cleanHdg.split(/(?:\.\s+|\n|;|⇒|=>)/).map(s => s.trim()).filter(s => s.length >= 8);
-  const keyStep = (steps[0] || cleanHdg).slice(0, 140);
+  const rawStep = steps[0] || cleanHdg;
+  let keyStep = rawStep.slice(0, 160);
+  const cntDol = s => (s.replace(/\\\$/g, "").match(/\$/g) || []).length;
+  if (cntDol(keyStep) % 2 !== 0) {
+    const nextClose = rawStep.indexOf("$", keyStep.length);
+    if (nextClose > 0 && nextClose <= 280) {
+      keyStep = rawStep.slice(0, nextClose + 1);
+    } else {
+      const lastOpen = keyStep.lastIndexOf("$");
+      if (lastOpen > 10) keyStep = keyStep.slice(0, lastOpen).trim();
+    }
+  }
   const distractors = [
     "Áp dụng trực tiếp công thức nghịch đảo không cần kiểm tra điều kiện",
     "Thay ngẫu nhiên một giá trị đặc biệt mà bỏ qua giả thiết của đề bài",
@@ -600,9 +611,17 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
   let tfStatements = [];
   let tfAnswers = [];
   let essayRubric = "";
-  const hasExplicitEssay = /\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]/i.test(lines.join(" "));
+  const hasExplicitEssay = /\[\s*(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\s*\]/i.test(stripAllHtml(stripUMarkers(lines.join(" "))));
 
-  if (hasExplicitTf || (tfItems.length >= 2 && mcParsed.options.length < 2)) {
+  /*V47_ESSAY_FIRST*/
+  if (hasExplicitEssay) {
+    type = "essay";
+    stemHtml = stripUMarkers(lines.join("<br/>"))
+      .replace(/(?:<\/?b>|\s)*\[\s*(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\s*\](?:<\/?b>|\s)*/gi, " ")
+      .replace(/^\s*<br\s*\/?>\s*/i, "")
+      .trim();
+    essayRubric = hdg || inlineAnswerHint || "";
+  } else if (hasExplicitTf || (tfItems.length >= 2 && mcParsed.options.length < 2)) {
     type = "tf";
     stemHtml = stripUMarkers(tfStemLines.join("<br/>"));
     tfStatements = tfItems.map(it => ({ key: it.key, sub_level: it.sub_level, html: it.text }));
@@ -624,10 +643,6 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
     if (mcCorrect < 0 && hdg) {
       mcCorrect = detectMcFromHdg(hdg, mcParsed.letters);
     }
-  } else if (hasExplicitEssay) {
-    type = "essay";
-    stemHtml = stripUMarkers(lines.join("<br/>")).replace(/\s*\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]\s*/gi, " ").trim();
-    essayRubric = hdg || inlineAnswerHint || "";
   } else {
     type = "short";
     stemHtml = stripUMarkers(lines.join("<br/>"));
