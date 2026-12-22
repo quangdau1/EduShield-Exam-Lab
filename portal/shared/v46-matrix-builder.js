@@ -120,8 +120,8 @@ function renderTable() {
   }
   let th1 = '<th rowspan="2" style="min-width:200px">Đơn vị kiến thức</th>', th2 = "";
   for (const t of types) {
-    th1 += `<th colspan="${lvs.length}" style="text-align:center;background:#eff6ff;color:#1e3a8a">${escapeHtml(t.label)} (${typePts[t.id]}đ)</th>`;
-    for (const lv of lvs) th2 += `<th style="text-align:center;font-size:11.5px;min-width:52px">${lv}</th>`;
+    th1 += `<th colspan="${lvs.length}" class="v47-grp-start" style="text-align:center;background:#eff6ff;color:#1e3a8a">${escapeHtml(t.label)} (${typePts[t.id]}đ)</th>`;
+    lvs.forEach((lv, li) => { th2 += `<th class="${li === 0 ? "v47-grp-start" : ""}" style="text-align:center;font-size:11.5px;min-width:48px">${lv}</th>`; });
   }
   th1 += '<th rowspan="2" style="text-align:center;min-width:68px">Tổng</th>';
   let body = "";
@@ -130,16 +130,17 @@ function renderTable() {
       ? `<div style="font-size:11px;color:#6d28d9">Bộ: ${escapeHtml(u.qset)} - Dạng: ${escapeHtml(u.qform)}</div>` : "";
     let cells = "";
     for (const t of types) {
-      for (const lv of lvs) {
+      lvs.forEach((lv, li) => {
         const av = u.pool.filter(q => matchQ(q, t.id, lv, lvs)).length;
+        const gCls = li === 0 ? "v47-grp-start" : "";
         const mk = [u.key, t.id, lv].join("~");
         const cur = Number(mVals[mk] || 0);
         const bd = cur > av ? "#dc2626" : (cur > 0 ? "#2563eb" : "#cbd5e1");
         const bg = av === 0 ? "#f8fafc" : "#fff";
         const dis = (av === 0 && cur === 0) ? "disabled" : "";
         const txtCol = av === 0 ? "#94a3b8" : "#475569";
-        cells += `<td style="text-align:center;padding:4px"><input type="number" min="0" max="${av}" value="${cur}" data-mk="${escapeHtml(mk)}" data-av="${av}" style="width:46px;padding:3px;text-align:center;border-radius:6px;border:1.5px solid ${bd};background:${bg}" ${dis} /><div style="font-size:10.5px;color:${txtCol}">/${av}</div></td>`;
-      }
+        cells += `<td class="${gCls}" style="text-align:center;padding:4px"><input type="number" min="0" max="${av}" value="${cur}" data-mk="${escapeHtml(mk)}" data-av="${av}" style="width:44px;padding:3px;text-align:center;border-radius:6px;border:1.5px solid ${bd};background:${bg}" ${dis} /><div style="font-size:10.5px;color:${txtCol}">/${av}</div></td>`;
+      });
     }
     body += `<tr><td style="font-size:12.5px"><div style="font-size:11px;color:#64748b">${escapeHtml(u.trackName)} &rsaquo; ${escapeHtml(u.chapter)}</div><b>${escapeHtml(u.lesson)}</b>${det}</td>${cells}<td style="text-align:center;font-weight:700;color:#1e3a8a" data-rt="${escapeHtml(u.key)}">0</td></tr>`;
   }
@@ -240,12 +241,31 @@ function drawV46() {
   h.showAssembled({ title, grade: ctx.grade, subject: ctx.subjCode, subject_name: ctx.subj.name, duration_min: dur, shuffle_mode: smode, track_points: tPts, questions: picked });
 }
 
+function ensureMatrixCss() {
+  if (document.getElementById("v47MatrixCss")) return;
+  const st = document.createElement("style");
+  st.id = "v47MatrixCss";
+  st.textContent = [
+    "#v46MatrixBuilderRoot input[type=checkbox]{width:16px !important;height:16px !important;min-width:16px;flex:0 0 auto;margin:0;cursor:pointer;accent-color:#2563eb}",
+    "#v46MatrixBuilderRoot input[type=number]{width:46px !important;padding:3px 2px !important;text-align:center}",
+    "#v46ScopeTree label{display:flex !important;align-items:center !important;justify-content:flex-start !important;gap:8px !important;text-align:left !important;width:auto !important;margin:0 !important;padding:4px 6px;border-radius:6px}",
+    "#v46ScopeTree label:hover{background:#eff6ff}",
+    "#v46MatrixBuilderRoot .v47-type-pill{display:inline-flex !important;align-items:center !important;gap:6px !important;padding:6px 10px !important;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;font-size:13px;white-space:nowrap;width:auto !important;margin:0 !important;cursor:pointer}",
+    "#v46MatrixBuilderRoot .v47-type-pill:hover{border-color:#2563eb;background:#eff6ff}",
+    "#v46MatrixTableWrap table th,#v46MatrixTableWrap table td{border:1px solid #e2e8f0;padding:5px 4px}",
+    "#v46MatrixTableWrap table th.v47-grp-start,#v46MatrixTableWrap table td.v47-grp-start{border-left:2px solid #94a3b8}",
+    "#v46MatrixTableWrap table td:first-child,#v46MatrixTableWrap table th:first-child{position:sticky;left:0;background:#fff;z-index:1;border-right:2px solid #cbd5e1}"
+  ].join("\n");
+  document.head.appendChild(st);
+}
+
 function mountShell() {
+  ensureMatrixCss();
   const pane = byId("paneMatrix");
   if (!pane || byId("v46MatrixBuilderRoot")) return;
   const d = document.createElement("div");
   d.id = "v46MatrixBuilderRoot";
-  const typeChecks = QUESTION_TYPES.map(t => `<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-size:12.5px"><input type="checkbox" data-vt="${t.id}" checked /><b>${escapeHtml(t.label)}</b><input type="number" step="0.05" min="0" value="${t.defaultPts}" data-vp="${t.id}" style="width:52px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:5px;text-align:center" />đ</label>`).join("");
+  const typeChecks = QUESTION_TYPES.map(t => `<label class="v47-type-pill"><input type="checkbox" data-vt="${t.id}" checked /><b>${escapeHtml(t.label)}</b><input type="number" step="0.05" min="0" value="${t.defaultPts}" data-vp="${t.id}" style="width:52px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:5px;text-align:center" />đ</label>`).join("");
   const upTxt = UPCOMING_SPECIAL_TYPES.map(u => "<b>" + u.subject + "</b> (" + u.label + ")").join(" - ");
   d.innerHTML = `<div style="border:1.5px solid #93c5fd;border-radius:12px;padding:12px;background:#f8fafc;margin-bottom:12px">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">

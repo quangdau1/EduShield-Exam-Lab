@@ -364,6 +364,19 @@
       return res;
     }
 
+    function formatRichLines(html) {
+      let s = String(html || "");
+      // Gon khoang trang thua quanh cong thuc $...$ va truoc dau cau
+      s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, "$$$1");
+      // Xuong dong ro rang cho cac y a) b) c) d) bi dinh cung dong
+      s = s.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (m, pre, ltr, lvTag) => {
+        const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");
+        const lvBadge = lvTag ? ' <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;padding:1px 6px">' + lvTag + '</span>' : "";
+        return br + '<b style="color:#1e3a8a">' + ltr.toLowerCase() + ')</b>' + lvBadge + " ";
+      });
+      return s.replace(/^(?:<br\s*\/?>\s*)+/i, "");
+    }
+
     function renderQuestionCard(q, index, opts = {}) {
       const typeLabel = q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : (q.type === "essay" ? "Tự luận" : "Điền ngắn"));
       const lvColor = q.level_source === "explicit" ? "#0f766e" : "#b45309";
@@ -394,8 +407,8 @@
             </div>`;
           }).join("") + `</div>`;
       } else if (q.type === "essay") {
-        const rub = q.essay_rubric || q.hdg || "<i>(GV chấm thủ công)</i>";
-        bodyHtml = `<div class="ans-secret" style="margin-top:8px;padding:8px 10px;background:#f5f3ff;border:1px solid #8b5cf6;border-radius:7px;font-size:13px"><b>[Tự luận] Hướng dẫn chấm / Biểu điểm:</b> <div style="margin-top:4px">${rub}</div></div>`;
+        const rub = q.essay_rubric || q.hdg ? formatRichLines(q.essay_rubric || q.hdg) : "<i>(GV chấm thủ công)</i>";
+        bodyHtml = `<div class="ans-secret" style="margin-top:8px;padding:10px 12px;background:#f5f3ff;border:1px solid #8b5cf6;border-radius:8px;font-size:13.5px;line-height:1.65"><b>[Tự luận] Hướng dẫn chấm / Biểu điểm:</b> <div style="margin-top:6px">${rub}</div></div>`;
       } else {
         bodyHtml = `<div class="ans-secret" style="margin-top:8px;padding:7px 10px;background:#dcfce7;border:1px solid #16a34a;border-radius:7px;font-size:13.5px">
           <b>Đáp án điền ngắn:</b> <code>${escapeHtml(q.short_answer || "(Chưa có)")}</code> <span style="color:#475569">(tự động coi dấu phẩy "," tương đương dấu chấm ".")</span>
@@ -405,8 +418,8 @@
       const hdgEmpty = `<div class="ans-secret" style="margin-top:6px;font-size:12px;color:#94a3b8;font-style:italic">[HDG] Câu này chưa có hướng dẫn giải.</div>`;
       const hdgHtml = q.hdg ? `
         <details class="ans-secret es-hdg-box" open style="margin-top:8px;font-size:13px">
-          <summary style="cursor:pointer;color:#1d4ed8;font-weight:600">Xem [HDG] & Câu hỏi Truy vấn ngược</summary>
-          <div style="padding:8px;background:#f8fafc;border-radius:7px;margin-top:4px">${q.hdg}</div>
+          <summary style="cursor:pointer;color:#1d4ed8;font-weight:600">${q.type === "essay" ? "Xem Câu hỏi Truy vấn ngược" : "Xem [HDG] & Câu hỏi Truy vấn ngược"}</summary>
+          ${q.type === "essay" ? "" : `<div style="padding:8px;background:#f8fafc;border-radius:7px;margin-top:4px;line-height:1.65">${formatRichLines(q.hdg)}</div>`}
           ${q.reverse_check ? `<div style="padding:8px;background:#f5f3ff;border-radius:7px;margin-top:4px">
             <b>🔄 Truy vấn ngược:</b> ${escapeHtml(q.reverse_check.prompt)}<br/>
             <small>Đáp án kiểm chứng: <b>${escapeHtml((q.reverse_check.options || [])[q.reverse_check.correct_index] || "")}</b></small>

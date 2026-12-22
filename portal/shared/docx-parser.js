@@ -271,12 +271,12 @@ function renderParagraph(pNode, mediaMap, flags) {
           const oleId = rln === "object" ? findOleRelId(rc) : "";
           const oleTex = oleId ? mediaMap["ole:" + oleId] : "";
           if (oleTex) {
-            rText += " $" + oleTex + "$ ";
+            rText += "$" + oleTex + "$";
           } else {
             const rid = findAnyImgRelId(rc);
             const mv = rid ? mediaMap[rid] : "";
             if (mv && mv.startsWith("__MT_TEX__:")) {
-              rText += " $" + mv.slice(11) + "$ ";
+              rText += "$" + mv.slice(11) + "$";
             } else if (mv && mv !== "__WMF__") {
               const cls = rln === "object" ? 'class="es-q-img" style="display:inline;vertical-align:middle;max-height:2.4em"' : 'class="es-q-img"';
               rText += '<img ' + cls + ' src="' + mv + '" alt="Cong thuc" />';
