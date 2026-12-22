@@ -624,6 +624,9 @@
         bankQuestionsCache = snap.exists() ? snap.val() : {};
         renderBankList();
       } catch (e) {
+        /*V483_CATCH_SYNC*/
+        bankQuestionsCache = {};
+        if (typeof window.__esBankTreeSync === "function") window.__esBankTreeSync(bankQuestionsCache);
         $("bankListContainer").innerHTML = `<div class="alert alert-err">Không có quyền đọc nhánh này: ${escapeHtml(e.message || e)}</div>`;
       }
     }
@@ -1141,7 +1144,7 @@
         const g = document.getElementById("bGrade").value;
         const s = document.getElementById("bSubject").value;
         const tr = document.getElementById("bTrack").value;
-        return { basePath: `mobile_qbank/${g}/${s}/${tr}` };
+        return { basePath: (window.__esBankV48 && window.__esBankV48.getBasePath) ? window.__esBankV48.getBasePath(g, s, tr) : `mobile_qbank/${g}/${s}/${tr}` };
       },
       rerenderBankList: () => renderBankList(),
       reloadBank: () => loadBankQuestions(),

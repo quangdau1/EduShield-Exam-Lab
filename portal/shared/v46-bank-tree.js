@@ -356,13 +356,22 @@ function mountShell() {
     listEl.parentElement.insertBefore(tBox, listEl);
   }
 }
-async function persistNodes() {
+async function persistNodes() { /*V483_PERSIST_TRY*/
   const { grade, subject, track } = getGS();
   const basePath = getBasePathForTier(st.tier, grade, subject, track);
   const payload = { is_meta: true, version: 2, updated_at: Date.now(), nodes: taxNodes };
-  await set(ref(db, basePath + "/" + META_KEY), payload);
-  getRawCache()[META_KEY] = payload;
-  refreshAll();
+  try {
+    await set(ref(db, basePath + "/" + META_KEY), payload);
+    getRawCache()[META_KEY] = payload;
+    refreshAll();
+    return true;
+  } catch (e) {
+    loadNodesFromCache();
+    refreshAll();
+    const msg = "Không lưu được Cây phân cấp (" + basePath + "): " + (e && e.message ? e.message : e);
+    if (ctx().showMsg) ctx().showMsg(msg, "err"); else alert(msg);
+    return false;
+  }
 }
 
 function openInlineEditor(title, initVal, placeholder, onSave) {
@@ -1100,6 +1109,7 @@ function bindGlobalButtons() {
         st.tier = btn.dataset.tier;
         st.selMode = "ALL"; st.selNodeId = ""; st.batchKey = "ALL"; st.authorFilter = "ALL";
         tierBar.querySelectorAll("[data-tier]").forEach(b => b.classList.toggle("active", b.dataset.tier === st.tier));
+        renderTargetBar(buildTreeIndex([]));
         await ctx().reloadBank();
       };
     });
@@ -1231,7 +1241,7 @@ window.__esBankV48 = {
   hydrateAssetsInElement
 };
 window.__esBankTreeFilter = applyFullFilter;
-window.__esBankTreeSync = async (cache) => {
+window.__esBankTreeSync = (cache) => { /*V483_SYNC_FAST*/
   const { grade, subject, track } = getGS();
   const key = st.tier + "|" + grade + "|" + subject + "|" + track;
   const changed = key !== lastPathKey;
@@ -1241,9 +1251,11 @@ window.__esBankTreeSync = async (cache) => {
   loadNodesFromCache();
   if (changed) {
     st.selMode = "ALL"; st.selNodeId = ""; st.batchKey = "ALL"; st.authorFilter = "ALL";
-    if (subject) st.cfg = await loadQbankConfig(grade, subject);
   }
   refreshAll();
+  if (changed && subject) {
+    loadQbankConfig(grade, subject).then(cfg => { st.cfg = cfg; refreshAll(); }).catch(() => {});
+  }
 };
 
 mountShell();

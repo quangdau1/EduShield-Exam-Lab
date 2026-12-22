@@ -12,16 +12,25 @@
         {
           "source": "**/*.@(html|json)",
           "headers": [
-            { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
           ]
         },
         {
           "source": "**/*.js",
           "headers": [
-            { "key": "Cache-Control", "value": "no-cache" }
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
           ]
         }
       ]
     }
-  ]
+  ],
+  "database": {
+    "rules": "database.rules.mobile_lab.v4.json"
+  }
 }
