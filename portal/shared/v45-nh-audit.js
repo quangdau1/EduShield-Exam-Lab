@@ -55,7 +55,7 @@ function analyzeExam(examObj) {
       });
     } else {
       const ans = String(q.short_answer ?? q.answer ?? q.answer_key ?? "").trim();
-      if (!ans) errors.push(`${label} (Điền ngắn): Chưa có khóa đáp án.`);
+      if (q.type !== "essay" && !ans) errors.push(`${label} (Điền ngắn): Chưa có khóa đáp án.`);
     }
   });
 
@@ -112,7 +112,7 @@ function openStudentPreview(examObj) {
     } else {
       body = `<input type="text" placeholder="Học sinh gõ đáp án ngắn tại đây..." style="width:100%;max-width:340px;padding:8px 10px;border:1.5px solid #94a3b8;border-radius:8px" />`;
     }
-    return `<div class="qcard"><div class="qh"><b>Câu ${idx + 1}</b> <span class="tag">${q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : "Điền ngắn")}</span> ${q.points ? `<span class="tag">${Number(q.points).toFixed(2).replace(/\.00$/, "")}đ</span>` : ""}</div><div class="qstem">${q.stem_html || q.text || ""}</div>${body}</div>`;
+    return `<div class="qcard"><div class="qh"><b>Câu ${idx + 1}</b> <span class="tag">${q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : (q.type === "essay" ? "Tự luận" : "Điền ngắn"))}</span> ${q.points ? `<span class="tag">${Number(q.points).toFixed(2).replace(/\.00$/, "")}đ</span>` : ""}</div><div class="qstem">${q.stem_html || q.text || ""}</div>${body}</div>`;
   }).join("");
 
   const w = window.open("", "_blank");

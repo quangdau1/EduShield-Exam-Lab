@@ -9,6 +9,9 @@ export function sanitizeInlineMath(html) {
     t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
     t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
     t = t.replace(/[\^_]\s*$/, "");
+    /*V484_ESC_LT*/
+    t = t.replace(/m\?i/gi, "\\text{mới}");
+    t = t.replace(/</g, "&lt;");
     return t ? ("$" + t + "$") : "";
   });
   s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);

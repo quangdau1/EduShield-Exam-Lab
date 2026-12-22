@@ -36,7 +36,7 @@ function auditQuickQuestions(qs) {
         if (!hasArr && !hasObj && !hasSt) errors.push(`${label} (Đ/S ý ${st.key || "abcd"[si]}): Thiếu khóa Đúng/Sai.`);
       });
     } else {
-      if (!String(q.short_answer || q.answer || "").trim()) errors.push(`${label} (Điền ngắn): Chưa có đáp án.`);
+      if (q.type !== "essay" && !String(q.short_answer || q.answer || "").trim()) errors.push(`${label} (Điền ngắn): Chưa có đáp án.`);
     }
   });
   return { errors, warnings };
