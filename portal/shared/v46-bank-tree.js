@@ -286,6 +286,24 @@ function mountShell() {
 
   const mainEl = byId("v48Main");
   siblings.forEach(s => mainEl.appendChild(s));
+  const saveBtn = byId("btnSaveBankImport");
+  if (saveBtn && !byId("btnV48ClearPreview")) {
+    const clr = document.createElement("button");
+    clr.id = "btnV48ClearPreview";
+    clr.type = "button";
+    clr.className = "btn btn-outline";
+    clr.style.cssText = "color:#b91c1c;border-color:#fca5a5";
+    clr.textContent = "Hủy xem trước";
+    saveBtn.insertAdjacentElement("afterend", clr);
+    clr.onclick = () => {
+      if (ctx().clearPendingImport) ctx().clearPendingImport();
+      else {
+        if (byId("bDocxFile")) byId("bDocxFile").value = "";
+        if (byId("bankImportPreview")) byId("bankImportPreview").innerHTML = "";
+      }
+      if (ctx().showMsg) ctx().showMsg("Đã xóa khung xem trước tệp đề.", "info");
+    };
+  }
 
   const oldFilterEl = byId("bFilterChapter") ? byId("bFilterChapter").parentElement.parentElement : null;
   if (oldFilterEl) oldFilterEl.style.display = "none";

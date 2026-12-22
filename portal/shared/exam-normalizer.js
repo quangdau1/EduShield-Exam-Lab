@@ -189,6 +189,42 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
     q.num = num;
     q.stem_html = cleanLatexStr(q.stem_html || "");
     q.hdg = cleanLatexStr(q.hdg || "");
+    /*V481_PEEL_HDG*/
+    const leakRe = /(?:(?:^|\n)\s*|\s+|(?<=[.!?;:)\]}>$]))(?:<(?:b|strong|i|em|u)>|\s)*(?:\[\s*HDG\s*\]|(?:Hướng\s+dẫn\s+giải|Lời\s+giải|Giải\s+thích|HDG)(?:\s+(?:chi\s+tiết|ngắn\s+gọn|gợi\s+ý|nhanh))?(?:<\/(?:b|strong|i|em|u)>|\s)*:)(?:<\/(?:b|strong|i|em|u)>|\s)*/i;
+    const peelHdg = txt => {
+      const m = String(txt || "").match(leakRe);
+      if (!m || m.index < 0) return null;
+      return {
+        clean: String(txt).slice(0, m.index).replace(/(?:<br\s*\/?>|\s)+$/i, "").trim(),
+        extra: String(txt).slice(m.index + m[0].length).trim()
+      };
+    };
+    if (q.type === "mc" && Array.isArray(q.options)) {
+      for (let oi = 0; oi < q.options.length; oi++) {
+        const res = peelHdg(q.options[oi]);
+        if (res && res.extra) {
+          q.options[oi] = res.clean;
+          q.hdg = q.hdg ? (q.hdg + "<br/>" + res.extra) : res.extra;
+          fixedCount++;
+        }
+      }
+    } else if (q.type === "tf" && Array.isArray(q.tf_statements)) {
+      for (let si = 0; si < q.tf_statements.length; si++) {
+        const res = peelHdg(q.tf_statements[si] && q.tf_statements[si].html);
+        if (res && res.extra) {
+          q.tf_statements[si].html = res.clean;
+          q.hdg = q.hdg ? (q.hdg + "<br/>" + res.extra) : res.extra;
+          fixedCount++;
+        }
+      }
+    } else if (q.type === "short" && q.stem_html) {
+      const res = peelHdg(q.stem_html);
+      if (res && res.extra) {
+        q.stem_html = res.clean;
+        q.hdg = q.hdg ? (q.hdg + "<br/>" + res.extra) : res.extra;
+        fixedCount++;
+      }
+    }
     if (q.type !== "essay" && /\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]/i.test(q.stem_html || "")) {
       const subParts = (q.type === "tf" && Array.isArray(q.tf_statements) && q.tf_statements.length)
         ? "<br/>" + q.tf_statements.map((st, si) => "<b>" + (st.key || "abcd"[si]) + ")</b> " + (st.html || "")).join("<br/>")

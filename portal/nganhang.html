@@ -1115,6 +1115,7 @@
       });
     }
     window.__esBankV46 = {
+      clearPendingImport: () => { pendingBankImport = null; if ($("bDocxFile")) $("bDocxFile").value = ""; if ($("bankImportPreview")) $("bankImportPreview").innerHTML = ""; },
       getCurrentUser: () => currentUser,
       getCurrentProfile: () => currentProfile,
       getBankCache: () => bankQuestionsCache,

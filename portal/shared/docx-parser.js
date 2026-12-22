@@ -507,10 +507,12 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
 
   // Tach [HDG] / Loi giai
   let hdg = "";
-  const hdgIdx = joined.search(/(?:^|\n)\s*(?:<b>)?(?:\[HDG\]|Hướng dẫn giải\s*:|Lời giải\s*:)/i);
-  if (hdgIdx >= 0) {
-    hdg = joined.slice(hdgIdx).replace(/^\s*(?:<b>)?(?:\[HDG\]|Hướng dẫn giải\s*:|Lời giải\s*:)(?:<\/b>)?\s*/i, "").trim();
-    joined = joined.slice(0, hdgIdx).trim();
+  /*V481_HDG_SPLIT*/
+  const hdgMarkerRe = /(?:(?:^|\n)\s*|\s+|(?<=[.!?;:)\]}>$]))(?:<(?:b|strong|i|em|u)>|\[\[U\]\]|\s)*(?:\[\s*HDG\s*\]|(?:Hướng\s+dẫn\s+giải|Lời\s+giải|Giải\s+thích|HDG)(?:\s+(?:chi\s+tiết|ngắn\s+gọn|gợi\s+ý|nhanh))?(?:<\/(?:b|strong|i|em|u)>|\[\[\/U\]\]|\s)*:)(?:<\/(?:b|strong|i|em|u)>|\[\[\/U\]\]|\s)*/i;
+  const hdgMatch = joined.match(hdgMarkerRe);
+  if (hdgMatch && hdgMatch.index >= 0) {
+    hdg = joined.slice(hdgMatch.index + hdgMatch[0].length).trim();
+    joined = joined.slice(0, hdgMatch.index).replace(/(?:<br\s*\/?>|\s)+$/i, "").trim();
   }
 
   // Tach nhan muc do o dau cau (truoc khi dung a) b) c) d) de khong an nhan cua y phu)
