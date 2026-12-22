@@ -79,6 +79,8 @@ function openStudentPreview(title, qs) {
         (q.tf_statements || []).map((st, si) =>
           `<tr><td><b>${escapeHtml(st.key || "abcd"[si])})</b> ${st.html || st.text || ""}</td><td style="text-align:center"><input type="radio" name="tf_${idx}_${si}" /></td><td style="text-align:center"><input type="radio" name="tf_${idx}_${si}" /></td></tr>`
         ).join("") + `</tbody></table>`;
+    } else if (q.type === "essay") {
+      body = `<textarea rows="5" placeholder="Học sinh trình bày bài làm Tự luận tại đây..." style="width:100%;padding:10px;border:1px solid #94a3b8;border-radius:8px;font-family:inherit;font-size:14px"></textarea>`;
     } else {
       body = `<input type="text" placeholder="Học sinh nhập đáp án ngắn tại đây..." style="width:100%;max-width:340px;padding:8px 10px;border:1px solid #94a3b8;border-radius:8px" />`;
     }

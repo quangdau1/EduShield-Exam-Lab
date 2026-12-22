@@ -535,6 +535,8 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
   let mcPinned = mcParsed.pinned;
   let tfStatements = [];
   let tfAnswers = [];
+  let essayRubric = "";
+  const hasExplicitEssay = /\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]/i.test(lines.join(" "));
 
   if (hasExplicitTf || (tfItems.length >= 2 && mcParsed.options.length < 2)) {
     type = "tf";
@@ -558,6 +560,10 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
     if (mcCorrect < 0 && hdg) {
       mcCorrect = detectMcFromHdg(hdg, mcParsed.letters);
     }
+  } else if (hasExplicitEssay) {
+    type = "essay";
+    stemHtml = stripUMarkers(lines.join("<br/>")).replace(/\s*\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]\s*/gi, " ").trim();
+    essayRubric = hdg || inlineAnswerHint || "";
   } else {
     type = "short";
     stemHtml = stripUMarkers(lines.join("<br/>"));
@@ -579,6 +585,8 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
     if (mcCorrect < 0) errors.push("Chưa xác định được đáp án đúng (gạch chân/tô đỏ chữ cái A–D, hoặc ghi 'Đáp án đúng: X' trong [HDG]).");
   } else if (type === "tf") {
     if (tfStatements.length !== 4) warnings.push(`Câu Đúng/Sai hiện có ${tfStatements.length} ý (chuẩn GDPT 2018 là 4 ý a–d).`);
+  } else if (type === "essay") {
+    if (!essayRubric && !hdg) warnings.push("Câu Tự luận chưa có Hướng dẫn chấm [HDG].");
   } else if (type === "short") {
     if (!shortKey) errors.push("Câu Điền ngắn chưa có đáp án (dùng [[đáp án]] hoặc dòng Đáp án: ...).");
   }
@@ -594,6 +602,7 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
     tf_statements: tfStatements,
     tf_answers: tfAnswers,
     short_answer: shortKey,
+    essay_rubric: type === "essay" ? (essayRubric || hdg || "") : "",
     hdg: stripUMarkers(hdg),
     raw_level: rawLevel,
     errors,
@@ -616,6 +625,7 @@ function buildSummary(questions) {
     mc: questions.filter(q => q.type === "mc").length,
     tf: questions.filter(q => q.type === "tf").length,
     short: questions.filter(q => q.type === "short").length,
+    essay: questions.filter(q => q.type === "essay").length,
     errorCount: questions.filter(q => q.errors.length > 0).length,
     autoLevelCount: questions.filter(q => q.level_source !== "explicit").length,
     reverseCount: questions.filter(q => Boolean(q.reverse_check)).length
@@ -789,6 +799,10 @@ export function splitZeroAnswerLeak(questions) {
       sub_subject: q.sub_subject || "core",
       sub_subject_name: q.sub_subject_name || "",
       topic: q.topic || "",
+      chapter: q.chapter || "",
+      lesson: q.lesson || "",
+      question_set: q.question_set || "",
+      question_form: q.question_form || "",
       level: q.level || "TH",
       raw_level: q.raw_level || q.level || "TH",
       level_source: q.level_source || "explicit",
@@ -808,6 +822,8 @@ export function splitZeroAnswerLeak(questions) {
       correct_index: q.type === "mc" ? q.correct_index : -1,
       tf_answers: q.type === "tf" ? (q.tf_answers || []) : [],
       short_answer: q.type === "short" ? (q.short_answer || "") : "",
+      essay_rubric: q.type === "essay" ? (q.essay_rubric || q.hdg || "") : "",
+      manual_grading: q.type === "essay",
       hdg: q.hdg || "",
       reverse_correct_index: q.reverse_check ? q.reverse_check.correct_index : -1
     };

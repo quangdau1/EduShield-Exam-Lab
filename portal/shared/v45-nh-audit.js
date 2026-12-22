@@ -107,6 +107,8 @@ function openStudentPreview(examObj) {
       body = `<table class="tf-tbl"><thead><tr><th>Mệnh đề</th><th style="width:65px">Đúng</th><th style="width:65px">Sai</th></tr></thead><tbody>` +
         (q.tf_statements || []).map((st, i) => `<tr><td><b>${st.key || "abcd"[i]})</b> ${st.html || st.text || ""}</td><td style="text-align:center"><input type="radio" name="q${idx}_${i}" /></td><td style="text-align:center"><input type="radio" name="q${idx}_${i}" /></td></tr>`).join("") +
         `</tbody></table>`;
+    } else if (q.type === "essay") {
+      body = `<textarea rows="5" placeholder="Học sinh trình bày bài làm Tự luận tại đây..." style="width:100%;padding:10px;border:1px solid #94a3b8;border-radius:8px;font-family:inherit;font-size:14px"></textarea>`;
     } else {
       body = `<input type="text" placeholder="Học sinh gõ đáp án ngắn tại đây..." style="width:100%;max-width:340px;padding:8px 10px;border:1.5px solid #94a3b8;border-radius:8px" />`;
     }

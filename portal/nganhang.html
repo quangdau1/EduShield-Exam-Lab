@@ -73,10 +73,10 @@
             <label for="bTrack">Phân môn / Mạch kiến thức</label>
             <select id="bTrack"></select>
           </div>
-          <div>
-            <label for="bTopic">Chủ đề / Bài học khi nhập mới</label>
-            <input id="bTopic" type="text" placeholder="VD: Chương II - Hằng đẳng thức" />
-          </div>
+          <div><label for="bChapter">1. Chương / Chủ đề</label><input id="bChapter" list="dlChapter" type="text" placeholder="VD: Chương II - Hằng đẳng thức" /><datalist id="dlChapter"></datalist></div>
+          <div><label for="bLesson">2. Đơn vị Bài học</label><input id="bLesson" list="dlLesson" type="text" placeholder="VD: Bài 6 - Hiệu hai bình phương" /><datalist id="dlLesson"></datalist></div>
+          <div><label for="bQSet">3. Bộ câu hỏi (tùy chọn)</label><input id="bQSet" list="dlSet" type="text" placeholder="VD: Bộ cơ bản 01 / Ôn thi HK1" /><datalist id="dlSet"></datalist></div>
+          <div><label for="bQForm">4. Dạng câu hỏi / Kỹ năng</label><input id="bQForm" list="dlForm" type="text" placeholder="VD: Dạng 1 - Khai triển / Reading" /><datalist id="dlForm"></datalist><input id="bTopic" type="hidden" /></div>
         </div>
 
         <div style="border:1px solid #cbd5e1;border-radius:10px;padding:14px;background:#f8fafc;margin-bottom:16px">
@@ -125,6 +125,24 @@
           </div>
           <button id="btnReloadBank" class="btn btn-outline btn-sm">↻ Tải lại nhánh này</button>
         </div>
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#f8fafc;margin-bottom:12px">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px">
+            <select id="bFilterChapter" style="width:auto;max-width:200px;padding:5px 8px;font-size:12.5px"><option value="ALL">Tất cả Chương/Chủ đề</option></select>
+            <select id="bFilterLesson" style="width:auto;max-width:200px;padding:5px 8px;font-size:12.5px"><option value="ALL">Tất cả Bài học</option></select>
+            <select id="bFilterSet" style="width:auto;max-width:170px;padding:5px 8px;font-size:12.5px"><option value="ALL">Tất cả Bộ câu hỏi</option></select>
+            <select id="bFilterForm" style="width:auto;max-width:170px;padding:5px 8px;font-size:12.5px"><option value="ALL">Tất cả Dạng câu hỏi</option></select>
+            <select id="bFilterType" style="width:auto;padding:5px 8px;font-size:12.5px"><option value="ALL">Tất cả loại câu</option></select>
+            <button id="btnResetTreeFilter" type="button" class="btn btn-outline btn-sm">Xóa lọc</button>
+          </div>
+          <details><summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#1e3a8a">[Cây phân cấp] Xem Chương &rarr; Bài học &rarr; Bộ / Dạng câu hỏi</summary><div id="v46TreeBox" style="margin-top:8px;max-height:240px;overflow-y:auto"></div></details>
+          <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#0f766e">[Gán hàng loạt] Gán nhanh Chương / Bài / Bộ / Dạng cho danh sách đang lọc</summary>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px">
+              <input id="v46BulkChapter" list="dlChapter" placeholder="Chương mới..." style="max-width:170px;padding:5px 8px;font-size:12.5px" />
+              <input id="v46BulkLesson" list="dlLesson" placeholder="Bài học mới..." style="max-width:170px;padding:5px 8px;font-size:12.5px" />
+              <input id="v46BulkSet" list="dlSet" placeholder="Bộ câu hỏi..." style="max-width:140px;padding:5px 8px;font-size:12.5px" />
+              <input id="v46BulkForm" list="dlForm" placeholder="Dạng bài..." style="max-width:140px;padding:5px 8px;font-size:12.5px" />
+              <button id="btnV46BulkApply" type="button" class="btn btn-ok btn-sm">Gán hàng loạt</button>
+            </div></details></div>
         <div id="bankListContainer"></div>
       </section>
 
@@ -346,11 +364,14 @@
     }
 
     function renderQuestionCard(q, index, opts = {}) {
-      const typeLabel = q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : "Điền ngắn");
+      const typeLabel = q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : (q.type === "essay" ? "Tự luận" : "Điền ngắn"));
       const lvColor = q.level_source === "explicit" ? "#0f766e" : "#b45309";
       const lvTxt = q.level_source === "explicit" ? `[${q.raw_level || q.level}]` : `[Tự động: ${q.level}]`;
       const ptBadge = q.points ? `<span class="badge" style="background:#334155">${Number(q.points).toFixed(2).replace(/\.00$/, "")}đ</span>` : "";
-      const trackBadge = q.sub_subject_name ? `<span class="badge" style="background:#4338ca">${escapeHtml(q.sub_subject_name)}</span>` : "";
+      const hp = [q.chapter || q.topic, q.lesson, q.question_set, q.question_form].filter(Boolean);
+      const b1 = q.sub_subject_name ? `<span class="badge" style="background:#4338ca">${escapeHtml(q.sub_subject_name)}</span>` : "";
+      const b2 = hp.length ? ` <span class="badge" style="background:#0f766e">${escapeHtml(hp.join(" > "))}</span>` : "";
+      const trackBadge = b1 + b2;
       const revBadge = q.reverse_check ? `<span class="badge" style="background:#7c3aed">🔄 Có truy vấn ngược</span>` : "";
       const statusBadge = opts.status ? `<span class="badge badge-${opts.status === "approved" ? "ok" : (opts.status === "pending_review" ? "warn" : "muted")}">${escapeHtml(opts.status)}</span>` : "";
 
@@ -371,6 +392,9 @@
               <span class="ans-secret badge ${isT ? "badge-ok" : "badge-danger"}" style="margin-left:8px">${isT ? "Đúng" : "Sai"}</span>
             </div>`;
           }).join("") + `</div>`;
+      } else if (q.type === "essay") {
+        const rub = q.essay_rubric || q.hdg || "<i>(GV chấm thủ công)</i>";
+        bodyHtml = `<div class="ans-secret" style="margin-top:8px;padding:8px 10px;background:#f5f3ff;border:1px solid #8b5cf6;border-radius:7px;font-size:13px"><b>[Tự luận] Hướng dẫn chấm / Biểu điểm:</b> <div style="margin-top:4px">${rub}</div></div>`;
       } else {
         bodyHtml = `<div class="ans-secret" style="margin-top:8px;padding:7px 10px;background:#dcfce7;border:1px solid #16a34a;border-radius:7px;font-size:13.5px">
           <b>Đáp án điền ngắn:</b> <code>${escapeHtml(q.short_answer || "(Chưa có)")}</code> <span style="color:#475569">(tự động coi dấu phẩy "," tương đương dấu chấm ".")</span>
@@ -567,9 +591,10 @@
 
     function renderBankList() {
       const filter = $("bStatusFilter").value;
-      const entries = Object.entries(bankQuestionsCache)
-        .filter(([, q]) => filter === "all" || (q.status || "draft") === filter)
-        .sort((a, b) => (b[1].created_at || 0) - (a[1].created_at || 0));
+      if (typeof window.__esBankTreeSync === "function") window.__esBankTreeSync(bankQuestionsCache);
+      let entries = Object.entries(bankQuestionsCache).filter(([, q]) => filter === "all" || (q.status || "draft") === filter);
+      if (typeof window.__esBankTreeFilter === "function") entries = window.__esBankTreeFilter(entries);
+      entries.sort((a, b) => (b[1].created_at || 0) - (a[1].created_at || 0));
 
       if (!entries.length) {
         $("bankListContainer").innerHTML = '<p style="color:var(--muted)">Chưa có câu hỏi nào trong nhánh/bộ lọc này.</p>';
@@ -662,6 +687,7 @@
         `;
       }
       $("tblMatrix").innerHTML = rowsHtml;
+      window.dispatchEvent(new CustomEvent("es:matrix-pool-ready", { detail: { grade, subjCode, subj, tracks, matrixPoolCache } }));
 
       // 2) Render bo nap file Word theo tung phan mon
       wordTracksCache = {};
@@ -1043,6 +1069,19 @@
       }
     });
 
+    window.__esBankV46 = {
+      getBankCache: () => bankQuestionsCache,
+      getBankPath: () => {
+        const g = document.getElementById("bGrade").value;
+        const s = document.getElementById("bSubject").value;
+        const tr = document.getElementById("bTrack").value;
+        return { basePath: `mobile_qbank/${g}/${s}/${tr}` };
+      },
+      rerenderBankList: () => renderBankList(),
+      reloadBank: () => loadBankQuestions(),
+      showAssembled: ex => showAssembledPreview(ex),
+      showMsg: (m, k) => showMsg(m, k)
+    };
     window.__esNormalizerHost = {
       getPending: () => pendingBankImport,
       applyPending: (qs) => {
@@ -1082,5 +1121,7 @@
   <script type="module" src="./shared/v45-nh-normalizer.js"></script>
   <script type="module" src="./shared/v45-nh-editor.js"></script>
   <script type="module" src="./shared/v45-nh-audit.js"></script>
+  <script type="module" src="./shared/v46-bank-tree.js"></script>
+  <script type="module" src="./shared/v46-matrix-builder.js"></script>
 </body>
 </html>

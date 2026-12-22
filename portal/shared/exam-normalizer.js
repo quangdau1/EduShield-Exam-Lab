@@ -138,6 +138,8 @@ export function recomputeQuestionHealth(q) {
     const ans = normalizeTfAnswersArray(q);
     q.tf_answers = ans;
     if (sts.length === 4 && ans.length !== 4) errors.push("Thiếu khóa Đúng/Sai cho đủ 4 ý.");
+  } else if (q.type === "essay") {
+    if (!String(q.essay_rubric || q.hdg || "").trim()) warnings.push("Câu Tự luận chưa có [HDG].");
   } else {
     if (!String(q.short_answer || "").trim()) errors.push("Chưa có đáp án điền ngắn.");
   }
@@ -220,6 +222,8 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
       } else {
         q.tf_answers = normalizeTfAnswersArray(q);
       }
+    } else if (q.type === "essay") {
+      if (!q.essay_rubric && q.hdg) q.essay_rubric = q.hdg;
     } else {
       if (!String(q.short_answer || "").trim()) {
         const sk = answerMap.short[num] || answerMap.short[idx + 1];
@@ -247,7 +251,7 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
 
   // Can tong diem ve dung 10.00d (khi bat tuy chon o muc Lap ghep de)
   if (opts.balancePoints10 && qs.length) {
-    const weights = qs.map(q => q.type === "tf" ? 4 : (q.type === "short" ? 2 : 1));
+    const weights = qs.map(q => q.type === "essay" ? 6 : (q.type === "tf" ? 4 : (q.type === "short" ? 2 : 1)));
     const sumW = weights.reduce((a, b) => a + b, 0) || qs.length;
     let acc = 0;
     qs.forEach((q, i) => {
@@ -267,6 +271,7 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
     mc: qs.filter(q => q.type === "mc").length,
     tf: qs.filter(q => q.type === "tf").length,
     short: qs.filter(q => q.type === "short").length,
+    essay: qs.filter(q => q.type === "essay").length,
     errorCount: qs.filter(q => (q.errors || []).length > 0).length,
     autoLevelCount: qs.filter(q => q.level_source && q.level_source !== "explicit").length,
     reverseCount: qs.filter(q => Boolean(q.reverse_check)).length
