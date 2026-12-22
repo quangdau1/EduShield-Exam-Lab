@@ -370,3 +370,39 @@ if (window.__esBankV46) {
   const c = window.__esBankV46.getBankCache();
   if (c && Object.keys(c).length) window.__esBankTreeSync(c);
 }
+
+(function attachFixWrongTlBtn() {
+  const bulkBtn = byId("btnV46BulkApply");
+  if (!bulkBtn || byId("btnFixWrongTl")) return;
+  const b = document.createElement("button");
+  b.id = "btnFixWrongTl";
+  b.type = "button";
+  b.className = "btn btn-primary btn-sm";
+  b.textContent = "Sửa câu [TL] bị nhận nhầm";
+  bulkBtn.parentElement.appendChild(b);
+  b.onclick = async () => {
+    const h = window.__esBankV46;
+    if (!h) return;
+    const tlRe = /\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]/i;
+    const targets = getEntries().filter(([, q]) => q && q.type !== "essay" && tlRe.test(q.stem_html || ""));
+    if (!targets.length) return h.showMsg("Không có câu [TL] nào bị nhận nhầm trong nhánh này.", "info");
+    if (!confirm("Tìm thấy " + targets.length + " câu có nhãn [TL] đang bị lưu nhầm thành Đúng/Sai hoặc Điền ngắn. Chuyển toàn bộ về Tự luận ngay?")) return;
+    const upd = {};
+    const basePath = h.getBankPath().basePath;
+    for (const [id, q] of targets) {
+      const subParts = (q.type === "tf" && Array.isArray(q.tf_statements) && q.tf_statements.length)
+        ? "<br/>" + q.tf_statements.map((st, si) => "<b>" + (st.key || "abcd"[si]) + ")</b> " + (st.html || "")).join("<br/>")
+        : "";
+      const cleanStem = String(q.stem_html || "").replace(/(?:<\/?b>|\s)*\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\](?:<\/?b>|\s)*/gi, " ").trim() + subParts;
+      const p = basePath + "/" + id;
+      upd[p + "/type"] = "essay";
+      upd[p + "/stem_html"] = cleanStem;
+      upd[p + "/tf_statements"] = [];
+      upd[p + "/tf_answers"] = [];
+      upd[p + "/essay_rubric"] = q.essay_rubric || q.hdg || "";
+    }
+    await update(ref(db), upd);
+    h.showMsg("Đã sửa " + targets.length + " câu [TL] về đúng dạng Tự luận!", "ok");
+    await h.reloadBank();
+  };
+})();

@@ -189,6 +189,18 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
     q.num = num;
     q.stem_html = cleanLatexStr(q.stem_html || "");
     q.hdg = cleanLatexStr(q.hdg || "");
+    if (q.type !== "essay" && /\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\]/i.test(q.stem_html || "")) {
+      const subParts = (q.type === "tf" && Array.isArray(q.tf_statements) && q.tf_statements.length)
+        ? "<br/>" + q.tf_statements.map((st, si) => "<b>" + (st.key || "abcd"[si]) + ")</b> " + (st.html || "")).join("<br/>")
+        : "";
+      q.type = "essay";
+      q.stem_html = q.stem_html.replace(/(?:<\/?b>|\s)*\[(?:TL|Tự\s*luận|TU\s*LUAN|ESSAY)\](?:<\/?b>|\s)*/gi, " ").trim() + subParts;
+      q.tf_statements = [];
+      q.tf_answers = [];
+      q.essay_rubric = q.essay_rubric || q.hdg || "";
+      q.__tlAutoConverted = true;
+      fixedCount++;
+    }
 
     if (trySplitInlineChoices(q)) { splitInlineCount++; fixedCount++; }
 
