@@ -181,6 +181,26 @@ function hasOleObject(node) {
   return false;
 }
 
+function findAnyImgRelId(node) {
+  const viaBlip = findBlipEmbed(node);
+  if (viaBlip) return viaBlip;
+  const stack = [node];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (!cur || cur.nodeType !== 1) continue;
+    const ln = cur.localName;
+    if (ln === "imagedata" || ln === "blip") {
+      for (const attr of Array.from(cur.attributes || [])) {
+        if (attr.localName === "id" || attr.localName === "embed" || attr.localName === "relid") {
+          if (attr.value) return attr.value;
+        }
+      }
+    }
+    for (const ch of Array.from(cur.childNodes || [])) stack.push(ch);
+  }
+  return "";
+}
+
 function renderParagraph(pNode, mediaMap, flags) {
   let out = "";
   for (const child of pNode.childNodes) {
@@ -188,10 +208,22 @@ function renderParagraph(pNode, mediaMap, flags) {
     const ln = child.localName;
     if (ln === "oMath" || ln === "oMathPara") {
       const tex = ommlToLatex(child).trim();
-      if (tex) out += ` $${tex}$ `;
+      if (tex) out += " $" + tex + "$ ";
       continue;
     }
-    if (ln === "hyperlink" || ln === "ins" || ln === "smartTag") {
+    if (ln === "AlternateContent") {
+      const choice = childByLocal(child, "Choice");
+      const fb = childByLocal(child, "Fallback");
+      const t1 = choice ? renderParagraph(choice, mediaMap, flags) : "";
+      out += t1 || (fb ? renderParagraph(fb, mediaMap, flags) : "");
+      continue;
+    }
+    if (ln === "sdt") {
+      const sc = childByLocal(child, "sdtContent");
+      if (sc) out += renderParagraph(sc, mediaMap, flags);
+      continue;
+    }
+    if (ln === "hyperlink" || ln === "ins" || ln === "smartTag" || ln === "fldSimple" || ln === "sdtContent") {
       out += renderParagraph(child, mediaMap, flags);
       continue;
     }
@@ -216,16 +248,26 @@ function renderParagraph(pNode, mediaMap, flags) {
         if (rln === "t") rText += escapeHtmlLite(rc.textContent || "");
         else if (rln === "tab") rText += "\t";
         else if (rln === "br" || rln === "cr") rText += "<br/>";
-        else if (rln === "drawing" || rln === "pict") {
-          const rid = findBlipEmbed(rc);
-          if (rid && mediaMap[rid]) {
-            rText += `<img class="es-q-img" src="${mediaMap[rid]}" alt="Hinh minh hoa" />`;
+        else if (rln === "oMath" || rln === "oMathPara") {
+          const tex = ommlToLatex(rc).trim();
+          if (tex) rText += " $" + tex + "$ ";
+        } else if (rln === "drawing" || rln === "pict" || rln === "object") {
+          const rid = findAnyImgRelId(rc);
+          if (rid && mediaMap[rid] === "__WMF__") {
+            flags.hasOle = true;
+            rText += ' <span class="badge badge-danger" style="font-size:11px">[MathType WMF - cần Convert sang Equation/LaTeX]</span> ';
+          } else if (rid && mediaMap[rid]) {
+            const cls = rln === "object" ? 'class="es-q-img" style="display:inline;vertical-align:middle;max-height:2.4em"' : 'class="es-q-img"';
+            rText += '<img ' + cls + ' src="' + mediaMap[rid] + '" alt="Cong thuc / Hinh" />';
+          } else if (rln === "object") {
+            flags.hasOle = true;
+            rText += ' <span class="badge badge-danger" style="font-size:11px">[Công thức OLE/MathType]</span> ';
           }
         }
       }
       if (!rText) continue;
-      if (isBold) rText = `<b>${rText}</b>`;
-      if (isMarked) rText = `[[U]]${rText}[[/U]]`;
+      if (isBold) rText = "<b>" + rText + "</b>";
+      if (isMarked) rText = "[[U]]" + rText + "[[/U]]";
       out += rText;
     }
   }
@@ -684,6 +726,7 @@ export async function parseDocxFile(file, fallbackPolicy = "auto") {
         const mf = zip.file(cleanPath);
         if (mf) {
           const ext = cleanPath.split(".").pop().toLowerCase();
+          if (ext === "wmf" || ext === "emf") { mediaMap[id] = "__WMF__"; continue; }
           const mime = ext === "png" ? "image/png" : (ext === "gif" ? "image/gif" : (ext === "svg" ? "image/svg+xml" : "image/jpeg"));
           const b64 = await mf.async("base64");
           const rawImgUrl = `data:${mime};base64,${b64}`;

@@ -67,28 +67,23 @@ function renderFixList(result) {
   const box = $("esNormFixList");
   if (!errCnt) { box.innerHTML = ""; return; }
   box.innerHTML = result.unresolved.map(({ idx, q }) => {
-    const snippet = String(q.stem_html || "").replace(/<[^>]+>/g, " ").trim().slice(0, 140);
-    let ctrl = "";
-    if (q.type === "mc") {
-      ctrl = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><span style="font-size:12.5px;font-weight:600">Chọn đáp án đúng:</span>` +
-        ["A", "B", "C", "D"].slice(0, Math.max(2, (q.options || []).length)).map((lt, ci) =>
-          `<button type="button" class="btn btn-sm ${q.correct_index === ci ? "btn-ok" : "btn-outline"}" data-nf-mc="${idx}:${ci}">${lt}</button>`
-        ).join("") + `</div>`;
-    } else if (q.type === "tf") {
-      ctrl = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">` +
-        (q.tf_statements || []).map((st, si) => {
-          const v = Boolean((q.tf_answers || [])[si]);
-          return `<label style="font-size:12.5px;background:#f1f5f9;padding:4px 8px;border-radius:6px"><b>${escapeHtml(st.key || "abcd"[si])})</b>
-            <select data-nf-tf="${idx}:${si}"><option value="true" ${v ? "selected" : ""}>Đúng</option><option value="false" ${!v ? "selected" : ""}>Sai</option></select></label>`;
-        }).join("") + `</div>`;
-    } else {
-      ctrl = `<div style="margin-top:6px"><input data-nf-short="${idx}" value="${escapeHtml(q.short_answer || "")}" placeholder="Nhập đáp án điền ngắn (VD: 12,5)" style="padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;width:260px" /></div>`;
+    let optPreview = "";
+    if (q.type === "mc" && (q.options || []).length) {
+      optPreview = '<div style="margin-top:6px;display:grid;gap:4px;font-size:12.5px">' +
+        (q.options || []).map((o, oi) => '<div style="padding:4px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:6px"><b>' + ("ABCD"[oi] || (oi + 1)) + '.</b> ' + o + '</div>').join("") + '</div>';
+    } else if (q.type === "tf" && (q.tf_statements || []).length) {
+      optPreview = '<div style="margin-top:6px;display:grid;gap:4px;font-size:12.5px">' +
+        (q.tf_statements || []).map((st, si) => '<div style="padding:4px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:6px"><b>' + escapeHtml(st.key || "abcd"[si]) + ')</b> ' + (st.html || "") + '</div>').join("") + '</div>';
     }
-    return `<div style="border:1px solid #fca5a5;background:#fef2f2;border-radius:10px;padding:10px">
-      <div style="font-weight:700;font-size:13px;color:#991b1b">Câu ${idx + 1} (${q.type.toUpperCase()}): ${(q.errors || []).map(escapeHtml).join(" • ")}</div>
-      <div style="font-size:12.5px;color:#334155;margin-top:3px">${escapeHtml(snippet)}${snippet.length >= 140 ? "..." : ""}</div>
-      ${ctrl}
-    </div>`;
+    const hdgPreview = q.hdg
+      ? '<div style="margin-top:6px;padding:7px 9px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;font-size:12.5px"><b style="color:#1e3a8a">[HDG] Hướng dẫn giải gốc:</b><div style="margin-top:3px">' + q.hdg + '</div></div>'
+      : '<div style="margin-top:5px;font-size:12px;color:#64748b;font-style:italic">[HDG] Câu gốc chưa có phần Hướng dẫn giải.</div>';
+    const toEssayBtn = q.type === "short"
+      ? ' <button type="button" class="btn btn-outline btn-sm" data-to-essay="' + idx + '" style="margin-left:6px">Chuyển sang Tự luận [TL]</button>' : '';
+    return '<div style="border:1px solid #fca5a5;background:#fef2f2;border-radius:10px;padding:12px">' +
+      '<div style="font-weight:700;font-size:13px;color:#991b1b;margin-bottom:6px">Câu ' + (idx + 1) + ' (' + q.type.toUpperCase() + '): ' + (q.errors || []).map(escapeHtml).join(" - ") + toEssayBtn + '</div>' +
+      '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55">' + (q.stem_html || "(Trống đề bài)") + '</div>' +
+      optPreview + hdgPreview + ctrl + '</div>';
   }).join("");
 
   box.querySelectorAll("[data-nf-mc]").forEach(btn => {
@@ -107,6 +102,18 @@ function renderFixList(result) {
       recomputeQuestionHealth(workingQs[qi]);
     };
   });
+  box.querySelectorAll("[data-to-essay]").forEach(btn => {
+    btn.onclick = () => {
+      const qi = Number(btn.dataset.toEssay);
+      workingQs[qi].type = "essay";
+      workingQs[qi].essay_rubric = workingQs[qi].hdg || "";
+      recomputeQuestionHealth(workingQs[qi]);
+      renderFixList({ questions: workingQs, logs: ["Đã chuyển Câu " + (qi + 1) + " sang dạng Tự luận [TL]."], fixedCount: 1, unresolved: workingQs.map((q, i) => ({ idx: i, q })).filter(x => (x.q.errors || []).length > 0) });
+    };
+  });
+  if (typeof window.renderMathInElement === "function") {
+    window.renderMathInElement(box, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }, { left: "\\(", right: "\\)", display: false }, { left: "\\[", right: "\\]", display: true }], throwOnError: false });
+  }
   box.querySelectorAll("[data-nf-short]").forEach(inp => {
     inp.oninput = () => {
       const qi = Number(inp.dataset.nfShort);

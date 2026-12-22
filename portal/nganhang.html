@@ -54,7 +54,7 @@
 
       <!-- ==================== TAB 1: NGAN HANG CAU HOI ==================== -->
       <section id="tabBank" class="card">
-        <h3 style="margin-top:0">Kho Ngân hàng Câu hỏi theo Khối • Môn • Phân môn</h3>
+        <h3 style="margin-top:0">Kho Ngân hàng Câu hỏi theo Khối • Môn • Phân môn <button id="btnOpenTaxonomyModal" type="button" class="btn btn-primary btn-sm" style="margin-left:10px;vertical-align:middle">+ Tạo / Quản lý Cây phân cấp</button></h3>
         <div class="form-grid" style="margin-bottom:14px">
           <div>
             <label for="bGrade">Khối lớp</label>
@@ -96,6 +96,7 @@
             </div>
             <div>
               <button id="btnToggleBankAns" type="button" class="btn btn-outline btn-sm">🙈 Ẩn/Hiện đáp án</button>
+              <button id="btnToggleAllHdg" type="button" class="btn btn-outline btn-sm">Mở/Gập tất cả [HDG]</button>
               <button id="btnNormalizeImport" type="button" class="btn btn-primary btn-sm" disabled>✨ Chuẩn hóa đề chưa chuẩn</button>
               <button id="btnSaveBankImport" type="button" class="btn btn-ok" disabled>📥 Lưu vào Ngân hàng</button>
             </div>
@@ -401,15 +402,16 @@
         </div>`;
       }
 
+      const hdgEmpty = `<div class="ans-secret" style="margin-top:6px;font-size:12px;color:#94a3b8;font-style:italic">[HDG] Câu này chưa có hướng dẫn giải.</div>`;
       const hdgHtml = q.hdg ? `
-        <details class="ans-secret" style="margin-top:8px;font-size:13px">
+        <details class="ans-secret es-hdg-box" open style="margin-top:8px;font-size:13px">
           <summary style="cursor:pointer;color:#1d4ed8;font-weight:600">Xem [HDG] & Câu hỏi Truy vấn ngược</summary>
           <div style="padding:8px;background:#f8fafc;border-radius:7px;margin-top:4px">${q.hdg}</div>
           ${q.reverse_check ? `<div style="padding:8px;background:#f5f3ff;border-radius:7px;margin-top:4px">
             <b>🔄 Truy vấn ngược:</b> ${escapeHtml(q.reverse_check.prompt)}<br/>
             <small>Đáp án kiểm chứng: <b>${escapeHtml((q.reverse_check.options || [])[q.reverse_check.correct_index] || "")}</b></small>
           </div>` : ""}
-        </details>` : "";
+        </details>` : hdgEmpty;
 
       const errHtml = (q.errors && q.errors.length)
         ? `<div class="alert alert-err" style="margin:8px 0 0;padding:7px 10px;font-size:12.5px">❌ ${q.errors.map(escapeHtml).join(" • ")}</div>`
@@ -592,7 +594,7 @@
     function renderBankList() {
       const filter = $("bStatusFilter").value;
       if (typeof window.__esBankTreeSync === "function") window.__esBankTreeSync(bankQuestionsCache);
-      let entries = Object.entries(bankQuestionsCache).filter(([, q]) => filter === "all" || (q.status || "draft") === filter);
+      let entries = Object.entries(bankQuestionsCache).filter(([id, q]) => id !== "__meta_taxonomy" && q && !q.is_meta && (filter === "all" || (q.status || "draft") === filter));
       if (typeof window.__esBankTreeFilter === "function") entries = window.__esBankTreeFilter(entries);
       entries.sort((a, b) => (b[1].created_at || 0) - (a[1].created_at || 0));
 
@@ -668,7 +670,7 @@
         try {
           const snap = await get(ref(db, `mobile_qbank/${grade}/${subjCode}/${tk}`));
           if (snap.exists()) {
-            qs = Object.entries(snap.val()).map(([id, v]) => ({ qId: id, ...v, sub_subject: tk, sub_subject_name: tn }));
+            qs = Object.entries(snap.val()).filter(([id, v]) => id !== "__meta_taxonomy" && v && !v.is_meta).map(([id, v]) => ({ qId: id, ...v, sub_subject: tk, sub_subject_name: tn }));
           }
         } catch {}
         const approved = qs.filter(q => q.status === "approved" || q.status === "used_cooldown");
@@ -1069,6 +1071,13 @@
       }
     });
 
+    if (document.getElementById("btnToggleAllHdg")) {
+      let hdgOpened = true;
+      document.getElementById("btnToggleAllHdg").addEventListener("click", () => {
+        hdgOpened = !hdgOpened;
+        document.querySelectorAll("details.es-hdg-box").forEach(d => { d.open = hdgOpened; });
+      });
+    }
     window.__esBankV46 = {
       getBankCache: () => bankQuestionsCache,
       getBankPath: () => {
