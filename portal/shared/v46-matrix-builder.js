@@ -70,7 +70,7 @@ function renderScope() {
   let html = "";
   for (const [tk, tObj] of byT.entries()) {
     const eTk = escapeHtml(tk);
-    html += `<div style="border:1px solid #cbd5e1;border-radius:9px;padding:8px 10px;background:#fff;margin-bottom:8px"><div style="font-weight:700;font-size:13px;color:#1e3a8a;margin-bottom:5px">[Phân môn] ${escapeHtml(tObj.name)}</div>`;
+    html += `<div style="border:1px solid #cbd5e1;border-radius:9px;padding:8px 10px;background:#fff;margin-bottom:8px"><div style="font-weight:700;font-size:13px;color:#1e3a8a;margin-bottom:5px">${escapeHtml(tObj.name)}</div>`;
     for (const [ch, arr] of tObj.ch.entries()) {
       const all = arr.every(u => selKeys.has(u.key));
       const tot = arr.reduce((s, u) => s + u.pool.length, 0);
@@ -272,7 +272,8 @@ function mountShell() {
       <b style="color:#1e3a8a">[Bước 1] Chọn Phạm vi kiến thức (Chương - Bài học - Bộ/Dạng)</b>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><select id="v46Granularity" style="width:auto;padding:4px 8px;font-size:12.5px"><option value="lesson">Gom theo Đơn vị Bài học</option><option value="detail">Chi tiết tới Bộ / Dạng bài</option></select>
       <button type="button" id="v46PickAllScope" class="btn btn-outline btn-sm">Chọn tất cả</button><button type="button" id="v46ClearScope" class="btn btn-outline btn-sm">Bỏ chọn</button></div>
-    </div><div id="v46ScopeTree" style="max-height:220px;overflow-y:auto"></div></div>
+    </div><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:8px;padding:7px 10px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px"><b style="color:#1e3a8a">Nguồn câu hỏi:</b><label style="display:inline-flex;align-items:center;gap:5px;width:auto;margin:0;cursor:pointer"><input type="checkbox" id="v48SrcPersonal" /> Kho Cá nhân của tôi</label><label style="display:inline-flex;align-items:center;gap:5px;width:auto;margin:0;cursor:pointer"><input type="checkbox" id="v48SrcGroup" checked /> Kho Nhóm / Khối</label><label style="display:inline-flex;align-items:center;gap:5px;width:auto;margin:0;cursor:pointer"><input type="checkbox" id="v48SrcSchool" checked /> Kho Toàn trường</label></div>
+      <div id="v46ScopeTree" style="max-height:220px;overflow-y:auto"></div></div>
     <div style="border:1.5px solid #cbd5e1;border-radius:12px;padding:12px;background:#fff;margin-bottom:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
         <b style="color:#1e3a8a">[Bước 2] Ma trận 3 chiều (Thang Bloom x Loại câu hỏi x Điểm mỗi câu)</b>

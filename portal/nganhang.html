@@ -382,7 +382,7 @@
       const lvColor = q.level_source === "explicit" ? "#0f766e" : "#b45309";
       const lvTxt = q.level_source === "explicit" ? `[${q.raw_level || q.level}]` : `[Tự động: ${q.level}]`;
       const ptBadge = q.points ? `<span class="badge" style="background:#334155">${Number(q.points).toFixed(2).replace(/\.00$/, "")}đ</span>` : "";
-      const hp = [q.chapter || q.topic, q.lesson, q.question_set, q.question_form].filter(Boolean);
+      const hp = (Array.isArray(q.folder_path) && q.folder_path.length) ? q.folder_path : [q.chapter || q.topic, q.lesson, q.question_set || q.question_form].filter(Boolean);
       const b1 = q.sub_subject_name ? `<span class="badge" style="background:#4338ca">${escapeHtml(q.sub_subject_name)}</span>` : "";
       const b2 = hp.length ? ` <span class="badge" style="background:#0f766e">${escapeHtml(hp.join(" > "))}</span>` : "";
       const trackBadge = b1 + b2;
@@ -548,6 +548,12 @@
 
       const validQs = pendingBankImport.questions.filter(q => q.errors.length === 0);
       if (!validQs.length) return showMsg("Không có câu hợp lệ nào để lưu.", "warn");
+      if (window.__esBankV48 && typeof window.__esBankV48.savePendingImport === "function") {
+        const trackName = (allowedTracks(subj) || {})[track] || track;
+        await window.__esBankV48.savePendingImport({ validQs, grade, subj, track, trackName, fileName: pendingBankImport.fileName || "" });
+        pendingBankImport = null;
+        return;
+      }
 
       const topic = $("bTopic").value.trim();
       const autoApprove = isBoard() || isDeptHead();
@@ -556,7 +562,7 @@
 
       $("btnSaveBankImport").disabled = true;
       try {
-        const basePath = `mobile_qbank/${grade}/${subj}/${track}`;
+        const basePath = (window.__esBankV48 && window.__esBankV48.getBasePath) ? window.__esBankV48.getBasePath(grade, subj, track) : `mobile_qbank/${grade}/${subj}/${track}`;
         for (const q of validQs) {
           const item = {
             ...q,
@@ -607,7 +613,7 @@
     function renderBankList() {
       const filter = $("bStatusFilter").value;
       if (typeof window.__esBankTreeSync === "function") window.__esBankTreeSync(bankQuestionsCache);
-      let entries = Object.entries(bankQuestionsCache).filter(([id, q]) => id !== "__meta_taxonomy" && q && !q.is_meta && (filter === "all" || (q.status || "draft") === filter));
+      let entries = Object.entries(bankQuestionsCache).filter(([id, q]) => id !== "__meta_taxonomy" && q && !q.is_meta && (typeof window.__esBankTreeFilter === "function" || filter === "all" || (q.status || "draft") === filter));
       if (typeof window.__esBankTreeFilter === "function") entries = window.__esBankTreeFilter(entries);
       entries.sort((a, b) => (b[1].created_at || 0) - (a[1].created_at || 0));
 
@@ -683,7 +689,24 @@
         try {
           const snap = await get(ref(db, `mobile_qbank/${grade}/${subjCode}/${tk}`));
           if (snap.exists()) {
-            qs = Object.entries(snap.val()).filter(([id, v]) => id !== "__meta_taxonomy" && v && !v.is_meta).map(([id, v]) => ({ qId: id, ...v, sub_subject: tk, sub_subject_name: tn }));
+            const usePer = document.getElementById("v48SrcPersonal") ? document.getElementById("v48SrcPersonal").checked : false;
+        const useGrp = document.getElementById("v48SrcGroup") ? document.getElementById("v48SrcGroup").checked : true;
+        const useSch = document.getElementById("v48SrcSchool") ? document.getElementById("v48SrcSchool").checked : true;
+        qs = Object.entries(snap.val()).filter(([id, v]) => {
+          if (id === "__meta_taxonomy" || !v || v.is_meta || v.status === "archived" || v.status === "rejected") return false;
+          const qt = v.tier || "group";
+          return qt === "school" ? useSch : useGrp;
+        }).map(([id, v]) => ({ qId: id, ...v, sub_subject: tk, sub_subject_name: tn }));
+        if (usePer && currentUser) {
+          try {
+            const pSnap = await get(ref(db, `mobile_qbank_personal/${currentUser.uid}/${grade}/${subj}/${tk}`));
+            if (pSnap.exists()) {
+              const pQs = Object.entries(pSnap.val()).filter(([id, v]) => id !== "__meta_taxonomy" && v && !v.is_meta && v.status !== "archived")
+                .map(([id, v]) => ({ qId: "p_" + id, ...v, tier: "personal", status: "approved", sub_subject: tk, sub_subject_name: tn }));
+              qs = qs.concat(pQs);
+            }
+          } catch {}
+        }
           }
         } catch {}
         const approved = qs.filter(q => q.status === "approved" || q.status === "used_cooldown");
@@ -1092,6 +1115,8 @@
       });
     }
     window.__esBankV46 = {
+      getCurrentUser: () => currentUser,
+      getCurrentProfile: () => currentProfile,
       getBankCache: () => bankQuestionsCache,
       getBankPath: () => {
         const g = document.getElementById("bGrade").value;
