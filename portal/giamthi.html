@@ -458,7 +458,7 @@
             const p = rmProv[x.sbdKey], o = rmOff[x.sbdKey];
             return `<tr><td style="border:1px solid #cbd5e1;padding:5px;text-align:center"><b>${escapeHtml(x.sbd)}</b></td><td style="border:1px solid #cbd5e1;padding:5px">${escapeHtml(x.name)}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${!x.joined ? "Vắng" : escapeHtml(x.st.status || "active")}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${x.st ? `R:${x.st.risk_score || 0}/V:${x.st.violations || 0}` : "—"}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center">${p ? p.score_10 : "—"}</td><td style="border:1px solid #cbd5e1;padding:5px;text-align:center"><b>${o && o.official_score !== null ? o.official_score : "—"}</b></td></tr>`;
           }).join("")}</tbody>
-        </table>  <script type="module" src="./shared/v45-giamthi.js"></script>
+        </table>
 </body></html>`;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8;" }));
@@ -484,5 +484,6 @@
       $("mainContent").classList.remove("hidden");
     });
   </script>
+  <script type="module" src="./shared/v45-giamthi.js"></script>
 </body>
 </html>

@@ -783,7 +783,6 @@
         <h3>2. Bảng điểm chi tiết học sinh</h3>
         <table style="width:100%;border-collapse:collapse;font-size:13px">${$("tblSubjStudents").parentElement.innerHTML}</table>
         <style>th,td{border:1px solid #94a3b8;padding:5px;text-align:left}</style>
-        <script type="module" src="./shared/v45-baocao.js"></script>
 </body></html>`);
       w.document.close();
       w.print();
@@ -802,7 +801,6 @@
         <p style="text-align:center">${escapeHtml((cy && cy.name) || activeCycleId)} • Ngày in: ${new Date().toLocaleDateString("vi-VN")}</p>
         <table style="width:100%;border-collapse:collapse;font-size:13px">${$("hrTableEl").innerHTML}</table>
         <style>th,td{border:1px solid #94a3b8;padding:5px;text-align:center} td:nth-child(3){text-align:left}</style>
-        <script type="module" src="./shared/v45-baocao.js"></script>
 </body></html>`);
       w.document.close();
       w.print();

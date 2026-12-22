@@ -92,6 +92,12 @@
               <button id="btnLoadVaultQuick" type="button" class="btn btn-outline btn-sm">Lấy từ Két sắt</button>
             </div>
             <div id="qPaperStatus" style="font-size:13px;font-weight:600;margin-top:8px;color:#475569">Chưa nạp đề nào.</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+              <button id="btnKtNormalize" type="button" class="btn btn-primary btn-sm" disabled>✨ Chuẩn hóa đề</button>
+              <button id="btnKtAudit" type="button" class="btn btn-outline btn-sm" disabled>🔍 Kiểm định đề</button>
+              <button id="btnKtPreview" type="button" class="btn btn-outline btn-sm" disabled>👁️ Xem trước như HS</button>
+            </div>
+            <div id="qQuickAuditBox" style="display:none"></div>
           </div>
 
           <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;margin-bottom:12px">
@@ -181,7 +187,8 @@
     let schoolData = {};
     let bankByClass = {};
     let myQuickMap = {};
-    let draftedPaper = null; // { title, questions, answerKeys, duration_min }
+    let draftedPaper = null;
+    let draftedRawQuestions = []; // { title, questions, answerKeys, duration_min }
     let draftedRoster = {};  // { sbdKey: { sbd, name, dob, class_name } }
     let draftedClassName = "";
 
@@ -547,7 +554,9 @@
         const rawQs = Array.isArray(parsed) ? parsed : (parsed.questions || []);
         if (!rawQs.length) return showMsg("Không nhận diện được câu hỏi nào trong tệp.", "err");
         const { cleanQuestions, answerKeys } = splitZeroAnswerLeak(rawQs);
+        draftedRawQuestions = rawQs;
         draftedPaper = { title: f.name.replace(/\.[^.]+$/, ""), questions: cleanQuestions, answerKeys };
+        window.dispatchEvent(new CustomEvent("es:quick-paper", { detail: { source: "file", rawQuestions: draftedRawQuestions } }));
         if (!$("qTitle").value.trim()) $("qTitle").value = draftedPaper.title;
         $("qPaperStatus").innerHTML = `<span style="color:#15803d">✅ Đã nạp ${cleanQuestions.length} câu hỏi từ "${escapeHtml(f.name)}" (Đã tách đáp án Zero-Leak).</span>`;
       } catch (e) {
@@ -566,6 +575,16 @@
         if (!pS.exists() || !kS.exists()) return showMsg("Không đọc được đề/đáp án từ Két sắt (có thể đề đã niêm phong ngoài quyền của bạn).", "warn");
         const p = pS.val(), k = kS.val();
         draftedPaper = { title: p.title || exId, questions: p.questions || [], answerKeys: k.keys || k.answerKeys || k };
+        const akObj = draftedPaper.answerKeys || {};
+        draftedRawQuestions = (draftedPaper.questions || []).map((q, idx) => {
+          const ak = (Array.isArray(akObj) ? akObj[idx] : (akObj[q.id] || akObj[q.qid] || akObj[String(idx)] || akObj["q_" + idx])) || {};
+          const merged = { ...q };
+          if (merged.type === "mc" && merged.correct_index === undefined) merged.correct_index = ak.correct_index ?? ak.correct;
+          if (merged.type === "tf" && !merged.tf_answers) merged.tf_answers = ak.tf_answers || ak.answers;
+          if (merged.type !== "mc" && merged.type !== "tf" && !merged.short_answer) merged.short_answer = ak.short_answer || ak.answer || "";
+          return merged;
+        });
+        window.dispatchEvent(new CustomEvent("es:quick-paper", { detail: { source: "vault", rawQuestions: draftedRawQuestions } }));
         if (!$("qTitle").value.trim()) $("qTitle").value = draftedPaper.title;
         if (p.duration_min) $("qDuration").value = p.duration_min;
         $("qPaperStatus").innerHTML = `<span style="color:#15803d">✅ Đã lấy đề "${escapeHtml(draftedPaper.title)}" (${draftedPaper.questions.length} câu) từ Két sắt.</span>`;
@@ -733,6 +752,19 @@
       populateScopeAndDropdowns();
       await Promise.all([loadVaultOptionsIfAllowed(), loadMyQuickSessions()]);
     });
+  
+    window.__esQuickPaperHost = {
+      getRaw: () => ({ title: (draftedPaper && draftedPaper.title) || ($("qTitle") && $("qTitle").value.trim()) || "Đề kiểm tra", questions: draftedRawQuestions }),
+      applyNormalized: (qs) => {
+        draftedRawQuestions = qs;
+        const { cleanQuestions, answerKeys } = splitZeroAnswerLeak(qs);
+        draftedPaper = { ...(draftedPaper || {}), title: (draftedPaper && draftedPaper.title) || ($("qTitle") && $("qTitle").value.trim()) || "Đề đã chuẩn hóa", questions: cleanQuestions, answerKeys };
+        $("qPaperStatus").innerHTML = `<span style="color:#15803d">✨ Đã chuẩn hóa ${cleanQuestions.length} câu hỏi cho "${escapeHtml(draftedPaper.title)}" (Đã cập nhật Zero-Leak).</span>`;
+        window.dispatchEvent(new CustomEvent("es:quick-paper", { detail: { source: "normalized", rawQuestions: draftedRawQuestions } }));
+        showMsg("Đã áp dụng đề chuẩn hóa vào Bước A thành công!", "ok");
+      }
+    };
   </script>
+  <script type="module" src="./shared/v45-kt-tools.js"></script>
 </body>
 </html>
