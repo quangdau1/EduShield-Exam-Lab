@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "edushield-lab"
+  },
+  "targets": {
+    "edushield-lab": {
+      "hosting": {
+        "exam": [
+          "edushield-exam-edu"
+        ]
+      }
+    }
+  }
+}

@@ -174,7 +174,7 @@
     import { loadStudentBank, groupStudentBankByClass, generateShortRoomCode, buildOwnerMeta, toSbdKey } from "./shared/student-bank.js";
 
     const $ = id => document.getElementById(id);
-    const WEB_STUDENT_URL = "https://quangdau1.github.io/EduShield-Exam-Lab/index-v2.html";
+    const WEB_STUDENT_URL = new URL("../index-v2.html", location.href).href;
 
     let currentUser = null;
     let currentProfile = null;

@@ -109,7 +109,7 @@
       <p style="color:var(--muted);font-size:13.5px">Học sinh iPhone/iPad quét QR để vào SEB • Học sinh Android nhập Mã phòng bên dưới vào app <b>EduShield Exam</b></p>
       <div id="qrCanvasBox" style="display:inline-block;padding:14px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;margin:8px 0"></div>
       <div style="font-size:24px;font-weight:800;letter-spacing:1px;color:#1d4ed8;margin:8px 0" id="qrSessionCode"></div>
-      <div style="font-size:12.5px;margin-bottom:8px">📲 Học sinh cần tải/cập nhật App Android mới nhất: <a href="https://quangdau1.github.io/EduShield-Exam-Lab/tai-app.html" target="_blank" style="font-weight:700;color:#1d4ed8">quangdau1.github.io/EduShield-Exam-Lab/tai-app.html</a></div>
+      <div style="font-size:12.5px;margin-bottom:8px">📲 Học sinh cần tải/cập nhật App Android mới nhất: <a href="../tai-app.html" target="_blank" style="font-weight:700;color:#1d4ed8">edushield-exam-edu.web.app/tai-app.html</a></div>
       <div style="font-size:12.5px;color:#15803d;margin-bottom:14px">🔒 Mã PIN mở khóa & nội dung đề thi hoàn toàn ẩn trên màn hình này.</div>
       <button id="btnCloseQr" class="btn btn-primary">Đóng cửa sổ QR</button>
     </div>
@@ -150,7 +150,7 @@
     import { initServerTimeSync, serverNow, formatCountdown, formatTimeVN } from "./shared/time-sync.js";
 
     const $ = id => document.getElementById(id);
-    const WEB_STUDENT_URL = "https://quangdau1.github.io/EduShield-Exam-Lab/index-v2.html";
+    const WEB_STUDENT_URL = new URL("../index-v2.html", location.href).href;
     let currentUser = null;
     let currentProfile = null;
     let activeSessionId = "";

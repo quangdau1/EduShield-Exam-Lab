@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EduShield Exam — Hệ thống Thi & Đánh giá Trực tuyến</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:linear-gradient(135deg,#eef2ff 0%,#f8fafc 55%,#ecfeff 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;color:#0f172a}
+    .wrap{max-width:860px;width:100%;background:#fff;border-radius:18px;padding:30px 28px;box-shadow:0 18px 45px rgba(15,23,42,.1);border:1px solid #e2e8f0}
+    .badge{display:inline-block;background:#dbeafe;color:#1e40af;font-weight:700;font-size:12.5px;padding:5px 12px;border-radius:999px;margin-bottom:10px}
+    h1{margin:0 0 8px;font-size:26px;color:#0f172a}
+    .sub{margin:0 0 24px;color:#475569;font-size:14.5px;line-height:1.5}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+    .card{display:flex;flex-direction:column;justify-content:space-between;text-decoration:none;color:inherit;border:1.5px solid #e2e8f0;border-radius:14px;padding:18px;transition:transform .15s,border-color .15s,box-shadow .15s;background:#f8fafc}
+    .card:hover{transform:translateY(-3px);border-color:#2563eb;box-shadow:0 10px 24px rgba(37,99,235,.12);background:#fff}
+    .ico{font-size:30px;margin-bottom:10px}
+    .card h2{margin:0 0 6px;font-size:17px;color:#1e3a8a}
+    .card p{margin:0 0 14px;font-size:13.5px;color:#475569;line-height:1.45}
+    .btn{display:inline-block;text-align:center;font-weight:700;font-size:13.5px;padding:9px 12px;border-radius:9px;color:#fff;background:#1d4ed8}
+    .card.stu .btn{background:#0f766e}
+    .card.apk .btn{background:#16a34a}
+    .foot{margin-top:22px;padding-top:14px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <span class="badge">🛡️ EduShield Exam v4.5 • Hệ thống Thi Trực tuyến Cô lập</span>
+    <h1>Cổng truy cập EduShield Exam</h1>
+    <p class="sub">Chọn đúng phân hệ bên dưới. Dữ liệu thi được đồng bộ thời gian thực và tách biệt hoàn toàn với hệ thống khác.</p>
+    <div class="grid">
+      <a class="card" href="./portal/">
+        <div><div class="ico">🏛️</div><h2>Cổng Quản trị & Giáo viên</h2><p>Quản trị trường, Ngân hàng câu hỏi, Hội đồng thi, Kiểm tra nhanh 1 lớp, Giám thị và Báo cáo.</p></div>
+        <span class="btn">Vào EduShield Portal →</span>
+      </a>
+      <a class="card stu" href="./index-v2.html">
+        <div><div class="ico">📝</div><h2>Phòng Thi Web Học sinh</h2><p>Dành cho iPhone, iPad, máy tính hoặc khi thi trên trình duyệt. Nhập mã phòng & SBD để làm bài.</p></div>
+        <span class="btn">Vào Phòng Thi Web →</span>
+      </a>
+      <a class="card apk" href="./tai-app.html">
+        <div><div class="ico">📱</div><h2>Tải App Thi Android</h2><p>Tải hoặc cập nhật ứng dụng <b>EduShield Exam (v2.2.0-lab)</b> có quét QR vào phòng và khóa chống gian lận.</p></div>
+        <span class="btn">Tải / Cập nhật APK →</span>
+      </a>
+    </div>
+    <div class="foot">
+      <span>Tên miền chính thức: <b>edushield-exam-edu.web.app</b></span>
+      <span>Gói Android: <code>vn.edushield.lab.mobile</code></span>
+    </div>
+  </main>
+</body>
+</html>
