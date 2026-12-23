@@ -50,11 +50,8 @@ export function cleanMathExpr(rawTex) {
   t = t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
   t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
-  // Sua thieu dau * cho tap so N^, Z^, R^, Q^, C^
   t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
-  // Bo ^ hoac _ treo o cuoi cong thuc
   t = t.replace(/[\^_]\s*$/, "");
-  // Khoi phuc cac tu tieng Viet pho bien bi loi font MathType -> ?
   for (const [re, rep] of VI_MATH_FIXES) {
     t = t.replace(re, rep);
   }
@@ -78,8 +75,7 @@ export function unshieldMath(text, tokens) {
   if (!tokens || !tokens.length) return String(text || "");
   return String(text || "").replace(/⟪ESMATH_(\d+)⟫/g, (_, idxStr) => {
     const tk = tokens[Number(idxStr)];
-    if (!tk) return "";
-    if (!tk.tex) return "";
+    if (!tk || !tk.tex) return "";
     return tk.display ? `$$${tk.tex}$$` : `$${tk.tex}$`;
   });
 }
@@ -87,13 +83,13 @@ export function unshieldMath(text, tokens) {
 export function sanitizeRichMathText(input) {
   const sh = shieldMath(input);
   let out = unshieldMath(sh.text, sh.tokens);
-  out = out.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, "$$1");
+  out = out.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, "$$$1");
   return out;
 }
 
 /**
- * Chuyen moi khoi $...$ / $$...$$ thanh <span class="es-math-slot" data-d="0|1" data-b64="..."></span>
- * data-b64 chi gom [A-Za-z0-9+/=] -> tuyet doi mien nhiem voi loi trinh duyet nuot '<a' hay regex cat 'a)'!
+ * Chuyen moi khoi $...$ / $$...$$ thanh Web Component tu chu <es-math d="0|1" b64="..."></es-math>
+ * Tu dung KaTeX ngay khi vao DOM (khong phu thuoc trang cha goi ham) & mien nhiem 100% voi loi nuot '<a'
  */
 export function protectMathForHtml(input) {
   const s = String(input || "");
@@ -106,7 +102,7 @@ export function protectMathForHtml(input) {
     if (!tk || !tk.tex) return "";
     const b64 = toUtf8B64(tk.tex);
     const d = tk.display ? "1" : "0";
-    return `<span class="es-math-slot" data-d="${d}" data-b64="${b64}"></span>`;
+    return `<es-math d="${d}" b64="${b64}"></es-math>`;
   });
 }
 
@@ -124,26 +120,119 @@ export function protectQuestionForRender(q) {
   return copy;
 }
 
+function renderSlotWithKatex(el, tex, displayMode, katexObj) {
+  if (!el || !katexObj || typeof katexObj.render !== "function") return false;
+  el.dataset.esDone = "1";
+  try {
+    katexObj.render(tex, el, { displayMode: Boolean(displayMode), throwOnError: true, strict: false });
+    el.classList.remove("es-math-err");
+    return true;
+  } catch (err) {
+    el.classList.add("es-math-err");
+    el.style.cssText = "display:inline-block;padding:1px 6px;border-radius:5px;background:#fef2f2;border:1px solid #ef4444;color:#b91c1c;font-family:monospace;font-size:12px";
+    el.title = "Lỗi công thức KaTeX: " + (err && err.message ? err.message : err);
+    el.textContent = (displayMode ? "$$" : "$") + tex + (displayMode ? "$$" : "$");
+    return true;
+  }
+}
+
+// ===== WEB COMPONENT TU CHU <es-math> =====
+const PENDING_ES_MATH = new Set();
+let katexPollTimer = null;
+
+function flushPendingEsMath() {
+  if (typeof window === "undefined" || !window.katex || typeof window.katex.render !== "function") return false;
+  for (const el of Array.from(PENDING_ES_MATH)) {
+    PENDING_ES_MATH.delete(el);
+    if (el && typeof el._renderNow === "function") el._renderNow(window.katex);
+  }
+  if (katexPollTimer) {
+    clearInterval(katexPollTimer);
+    katexPollTimer = null;
+  }
+  return true;
+}
+
+function scheduleEsMathFlush() {
+  if (flushPendingEsMath() || katexPollTimer || typeof window === "undefined") return;
+  let tries = 0;
+  katexPollTimer = setInterval(() => {
+    tries++;
+    if (flushPendingEsMath() || tries > 300) {
+      clearInterval(katexPollTimer);
+      katexPollTimer = null;
+    }
+  }, 50);
+}
+
+export function ensureEsMathElement() {
+  if (typeof window === "undefined" || typeof HTMLElement === "undefined" || !window.customElements) return;
+  if (!document.getElementById("es-math-base-css") && document.head) {
+    const st = document.createElement("style");
+    st.id = "es-math-base-css";
+    st.textContent = 'es-math{display:inline} es-math[d="1"]{display:block;margin:6px 0}';
+    document.head.appendChild(st);
+  }
+  if (!window.customElements.get("es-math")) {
+    class EsMathElement extends HTMLElement {
+      static get observedAttributes() { return ["b64", "d"]; }
+      connectedCallback() {
+        this._renderNow(window.katex);
+      }
+      attributeChangedCallback() {
+        if (this.isConnected) {
+          this.dataset.esDone = "0";
+          this._renderNow(window.katex);
+        }
+      }
+      _renderNow(katexObj) {
+        if (this.dataset.esDone === "1" && this.querySelector(".katex")) return;
+        const b64 = this.getAttribute("b64") || this.dataset.b64 || "";
+        if (!b64) return;
+        const tex = fromUtf8B64(b64);
+        const displayMode = (this.getAttribute("d") || this.dataset.d) === "1";
+        if (katexObj && typeof katexObj.render === "function") {
+          renderSlotWithKatex(this, tex, displayMode, katexObj);
+        } else {
+          // Hien chu goc tam thoi va xep hang cho KaTeX (khong bao gio trang tinh)
+          this.textContent = (displayMode ? "$$" : "$") + tex + (displayMode ? "$$" : "$");
+          PENDING_ES_MATH.add(this);
+          scheduleEsMathFlush();
+        }
+      }
+    }
+    window.customElements.define("es-math", EsMathElement);
+    window.addEventListener("load", flushPendingEsMath, { once: true });
+  }
+}
+
+if (typeof window !== "undefined") {
+  ensureEsMathElement();
+}
+
 /**
- * Safe-DOM Renderer: dung truc tiep katex.render() vao tung .es-math-slot va TextNode con lai
+ * Safe-DOM Renderer: dung truc tiep katex.render() cho <es-math>, .es-math-slot cu va TextNode con sot $...$
  */
 export function hydrateSafeMath(rootEl, katexObj = (typeof window !== "undefined" ? window.katex : null)) {
-  if (!rootEl || !katexObj || typeof katexObj.render !== "function") return;
-  // 1. Dung toan bo .es-math-slot
-  rootEl.querySelectorAll("span.es-math-slot[data-b64]").forEach(slot => {
-    if (slot.dataset.esDone === "1") return;
-    const tex = fromUtf8B64(slot.dataset.b64);
-    const displayMode = slot.dataset.d === "1";
-    slot.dataset.esDone = "1";
-    try {
-      katexObj.render(tex, slot, { displayMode, throwOnError: true, strict: false });
-    } catch (err) {
-      slot.className = "es-math-err";
-      slot.style.cssText = "display:inline-block;padding:1px 6px;border-radius:5px;background:#fef2f2;border:1px solid #ef4444;color:#b91c1c;font-family:monospace;font-size:12px";
-      slot.title = "Lỗi công thức KaTeX: " + (err && err.message ? err.message : err);
-      slot.textContent = (displayMode ? "$$" : "$") + tex + (displayMode ? "$$" : "$");
+  if (!rootEl) return;
+  ensureEsMathElement();
+  const kx = katexObj || (typeof window !== "undefined" ? window.katex : null);
+
+  // 1. Dung toan bo <es-math> va span.es-math-slot cu
+  rootEl.querySelectorAll("es-math[b64], span.es-math-slot[data-b64]").forEach(slot => {
+    if (slot.dataset.esDone === "1" && slot.querySelector(".katex")) return;
+    const b64 = slot.getAttribute("b64") || slot.dataset.b64 || "";
+    const tex = fromUtf8B64(b64);
+    const displayMode = (slot.getAttribute("d") || slot.dataset.d) === "1";
+    if (kx && typeof kx.render === "function") {
+      renderSlotWithKatex(slot, tex, displayMode, kx);
+    } else if (typeof slot._renderNow === "function") {
+      PENDING_ES_MATH.add(slot);
+      scheduleEsMathFlush();
     }
   });
+
+  if (!kx || typeof kx.render !== "function") return;
 
   // 2. Quet du phong cac TextNode con chua $...$ (an toan DOM, khong dung innerHTML)
   if (typeof document !== "undefined" && document.createTreeWalker) {
@@ -152,7 +241,7 @@ export function hydrateSafeMath(rootEl, katexObj = (typeof window !== "undefined
     let cur;
     while ((cur = walker.nextNode())) {
       const p = cur.parentElement;
-      if (!p || p.closest(".katex, .es-math-slot, .es-math-err, script, style, textarea, input, code, pre")) continue;
+      if (!p || p.closest(".katex, es-math, .es-math-slot, .es-math-err, script, style, textarea, input, code, pre")) continue;
       if (cur.nodeValue && (cur.nodeValue.includes("$") || cur.nodeValue.includes("\\(") || cur.nodeValue.includes("\\["))) {
         nodes.push(cur);
       }
@@ -166,18 +255,11 @@ export function hydrateSafeMath(rootEl, katexObj = (typeof window !== "undefined
         const m = part.match(/^⟪ESMATH_(\d+)⟫$/);
         if (m) {
           const tk = sh.tokens[Number(m[1])];
-          const sp = document.createElement("span");
-          sp.className = "es-math-slot";
-          sp.dataset.esDone = "1";
-          try {
-            katexObj.render(tk.tex, sp, { displayMode: tk.display, throwOnError: true, strict: false });
-          } catch (err) {
-            sp.className = "es-math-err";
-            sp.style.cssText = "display:inline-block;padding:1px 6px;border-radius:5px;background:#fef2f2;border:1px solid #ef4444;color:#b91c1c;font-family:monospace;font-size:12px";
-            sp.title = "Lỗi KaTeX: " + (err && err.message ? err.message : err);
-            sp.textContent = "$" + tk.tex + "$";
-          }
-          frag.appendChild(sp);
+          const el = document.createElement("es-math");
+          el.setAttribute("d", tk.display ? "1" : "0");
+          el.setAttribute("b64", toUtf8B64(tk.tex));
+          renderSlotWithKatex(el, tk.tex, tk.display, kx);
+          frag.appendChild(el);
         } else if (part) {
           frag.appendChild(document.createTextNode(part));
         }
@@ -191,6 +273,12 @@ export function renderSafeRichText(el, rawHtml, katexObj = (typeof window !== "u
   if (!el) return;
   el.innerHTML = protectMathForHtml(rawHtml);
   hydrateSafeMath(el, katexObj);
+}
+
+if (typeof window !== "undefined") {
+  window.hydrateSafeMath = hydrateSafeMath;
+  window.protectMathForHtml = protectMathForHtml;
+  window.renderSafeRichText = renderSafeRichText;
 }
 
 function checkStructuralLatex(tex) {
@@ -216,9 +304,6 @@ function stripTagsPlain(s) {
   return String(s || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/**
- * Kiem dinh that (Real KaTeX Audit) cho toan bo 1 cau hoi
- */
 export function auditQuestionMath(q, katexObj = (typeof window !== "undefined" ? window.katex : null)) {
   const issues = [];
   let mathCount = 0;
@@ -243,17 +328,14 @@ export function auditQuestionMath(q, katexObj = (typeof window !== "undefined" ?
     const sh = shieldMath(raw);
     mathCount += sh.tokens.length;
 
-    // 1. Kiem tra dau $ bi le (sau khi da rut het cac cap hop le)
     const plainAfterShield = stripTagsPlain(sh.text).replace(/\\\$/g, "");
     if (plainAfterShield.includes("$")) {
       issues.push({ field: f.field, fieldLabel: f.label, reason: "Lẻ dấu '$' (thiếu đóng/mở công thức hoặc công thức bị ngắt dòng)", sample: plainAfterShield.slice(0, 100) });
     }
-    // 2. Kiem tra lenh LaTeX lot ra ngoai cap $...$
     if (leakedLatexRe.test(plainAfterShield)) {
       const m = plainAfterShield.match(leakedLatexRe);
       issues.push({ field: f.field, fieldLabel: f.label, reason: "Lệnh LaTeX (" + m[0] + ") nằm ngoài cặp $...$", sample: plainAfterShield.slice(0, 100) });
     }
-    // 3. Kiem tra tung khoi cong thuc bang KaTeX that + kiem tra loi font '?'
     for (const tk of sh.tokens) {
       if (!tk.tex) continue;
       if (badQMarkRe.test(tk.tex)) {
@@ -274,7 +356,6 @@ export function auditQuestionMath(q, katexObj = (typeof window !== "undefined" ?
     }
   }
 
-  // 4. Kiem tra phuong an cuoi MC dinh loi giai
   if (q.type === "mc" && Array.isArray(q.options) && q.options.length >= 2) {
     const lastPlain = stripTagsPlain(q.options[q.options.length - 1]);
     const otherMax = Math.max(...q.options.slice(0, -1).map(o => stripTagsPlain(o).length));

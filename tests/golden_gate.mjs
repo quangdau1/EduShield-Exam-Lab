@@ -24,8 +24,8 @@ console.log("=== GOLDEN CORPUS GATE (v4.9.1) ===");
 {
   const raw = "B. Sai, vì nếu $2 < a < 3$ thì $M \\cdot N > 0$.";
   const html = protectMathForHtml(raw);
-  check("Case 1: Bao ve '<a' trong $2 < a < 3$ bang data-b64", !html.includes("<a") && html.includes('class="es-math-slot"'), html);
-  const m = html.match(/data-b64="([^"]+)"/);
+  check("Case 1: Bao ve '<a' trong $2 < a < 3$ bang data-b64", !html.includes("<a") && html.includes('<es-math d="0" b64="'), html);
+  const m = html.match(/b64="([^"]+)"/);
   check("Case 1b: Giai ma data-b64 tra nguyen ven '2 < a < 3'", m && fromUtf8B64(m[1]) === "2 < a < 3", m ? fromUtf8B64(m[1]) : "no match");
 }
 

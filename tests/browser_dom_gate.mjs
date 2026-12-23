@@ -1,0 +1,344 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, "..");
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg"
+};
+
+const HARNESS_HTML = `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>EduShield Browser DOM Gate (Pha 1)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+</head>
+<body>
+  <div id="mount" style="font-size:15px;line-height:1.6;padding:16px"></div>
+  <script type="module">
+    import { parseRawText } from "/portal/shared/docx-parser.js";
+    import { shieldMath, unshieldMath, protectMathForHtml, protectQuestionForRender, sanitizeRichMathText } from "/portal/shared/safe-math-renderer.js";
+
+    function formatRichLines(html) {
+      const sh = shieldMath(sanitizeRichMathText(html));
+      let s = sh.text.replace(/(^|<br\\s*\\/?>|\\s+)([a-d])\\)\\.?\\s*(\\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\\])?/gi, (m, pre, ltr, lvTag) => {
+        const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");
+        const lvBadge = lvTag ? " <span>" + lvTag + "</span>" : "";
+        return br + "<b>" + ltr.toLowerCase() + ")</b>" + lvBadge + " ";
+      });
+      return protectMathForHtml(unshieldMath(s.replace(/^(?:<br\\s*\\/?>\\s*)+/i, ""), sh.tokens));
+    }
+
+    const sample = [
+      "Câu 4. [TL] [VD] Cho hai đơn thức $A = 3x^2y$ và đơn thức chưa biết $B$. Biết rằng tổng của chúng thỏa mãn phương trình: $A + B = 5x^2y$.",
+      "a) [VD] Tìm đơn thức $B$.",
+      "b) [VD] Tính $P=(2x^{2}y)\\cdot (3xy^{2})\\cdot (a\\cdot x^{2}y)=(2\\cdot 3\\cdot a)\\cdot (x^{2}\\cdot x\\cdot x^{2})\\cdot (y\\cdot y^{2}\\cdot y)=6a\\cdot x^{5}y^{4}$.",
+      "c) [VD] Tính $K_{t?ng}$ khi $x = 1, y = 2$.",
+      "[HDG] a) [VD] $B = 2x^2y$. b) [VD] $P = 6ax^5y^4$. c) [VD] Tổng $K_{t?ng} = 5h^2p$. Thay vào: $K_{t?ng} = 20$.",
+      "",
+      "Câu 57. [VD] Hai đơn thức $M=(a-2)x^4y^2$ và $N=(3-a)x^4y^2$. Khẳng định nào đúng?",
+      "A. Đúng, vì $M \\cdot N < 0$.",
+      "[[U]]B. Sai, vì nếu $2 < a < 3$ thì $M \\cdot N > 0$.[[/U]]",
+      "C. Đúng, vì $M + N > 0$.",
+      "D. Sai, vì phụ thuộc $x, y$. Hướng dẫn giải chi tiết: Xét $1^{3}<\\left( 1+\\frac{1}{y} \\right)^{3}\\le 2^{3}$."
+    ].join("\\n");
+
+    const parsed = await parseRawText(sample);
+    const mount = document.getElementById("mount");
+    mount.innerHTML = parsed.questions.map((rawQ, idx) => {
+      const q = protectQuestionForRender(rawQ);
+      const optsHtml = (q.options || []).map((o, i) => '<div class="opt" data-opt="' + i + '"><b>' + String.fromCharCode(65 + i) + '.</b> ' + o + '</div>').join("");
+      const rubHtml = q.essay_rubric ? '<div class="rubric">' + formatRichLines(q.essay_rubric) + '</div>' : "";
+      const hdgHtml = q.hdg ? '<div class="hdg">' + formatRichLines(q.hdg) + '</div>' : "";
+      return '<article class="q" data-idx="' + idx + '"><div class="stem">' + formatRichLines(q.stem_html) + '</div>' + optsHtml + rubHtml + hdgHtml + '</article>';
+    }).join("");
+
+    window.__DOM_GATE_READY = true;
+  </script>
+</body>
+</html>`;
+
+function findBrowser() {
+  const cands = [
+    process.env.CHROME_PATH,
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    path.join(process.env.LOCALAPPDATA || "", "Google\\Chrome\\Application\\chrome.exe"),
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+  ].filter(Boolean);
+  for (const p of cands) {
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error("Khong tim thay Chrome hoac Edge de chay Browser DOM Gate.");
+}
+
+let gatePhase = "A";
+
+function startStaticServer() {
+  return new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      // O Check B, neu Firebase Auth chua dang nhap dinh chuyen huong khoi nganhang.html -> tra 204 de giu nguyen DOM trang dang do
+      if (gatePhase === "B" && req.headers["sec-fetch-mode"] === "navigate" && urlPath !== "/portal/nganhang.html") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (urlPath === "/__dom_gate_harness.html") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(HARNESS_HTML);
+        return;
+      }
+      const fp = path.join(ROOT, urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, ""));
+      if (!fp.startsWith(ROOT) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      const ext = path.extname(fp).toLowerCase();
+      res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+      fs.createReadStream(fp).pipe(res);
+    });
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      resolve({ srv, baseUrl: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+}
+
+async function launchCdp(browserPath) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "es-dom-gate-"));
+  const proc = spawn(browserPath, [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-sandbox",
+    "--disable-extensions",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${userDataDir}`,
+    "about:blank"
+  ], { stdio: ["ignore", "pipe", "pipe"] });
+
+  const port = await new Promise((resolve, reject) => {
+    let buf = "";
+    const timer = setTimeout(() => reject(new Error("Timeout khoi dong Headless Browser. stderr: " + buf.slice(-400))), 15000);
+    proc.stderr.on("data", chunk => {
+      buf += chunk.toString("utf8");
+      const m = buf.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+      if (m) {
+        clearTimeout(timer);
+        resolve(Number(m[1]));
+      }
+    });
+    proc.on("exit", code => {
+      clearTimeout(timer);
+      reject(new Error("Browser thoat som voi ma " + code + ": " + buf.slice(-300)));
+    });
+  });
+
+  let wsUrl = "";
+  for (let i = 0; i < 20; i++) {
+    const r = await fetch(`http://127.0.0.1:${port}/json/list`);
+    const list = await r.json();
+    const page = list.find(x => x.type === "page" && x.webSocketDebuggerUrl);
+    if (page) { wsUrl = page.webSocketDebuggerUrl; break; }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  if (!wsUrl) throw new Error("Khong lay duoc page target WebSocket tu CDP.");
+
+  const ws = new WebSocket(wsUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", e => reject(new Error("Loi ket noi CDP WebSocket: " + e.message)), { once: true });
+  });
+
+  let seq = 1;
+  const pending = new Map();
+  const loadListeners = new Set();
+  const exceptions = [];
+  ws.addEventListener("message", ev => {
+    const msg = JSON.parse(String(ev.data));
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else resolve(msg.result);
+    } else if (msg.method === "Page.loadEventFired") {
+      for (const fn of Array.from(loadListeners)) fn();
+    } else if (msg.method === "Runtime.exceptionThrown") {
+      const d = msg.params && msg.params.exceptionDetails;
+      exceptions.push({
+        url: d && d.url ? d.url : "",
+        text: (d && d.exception && d.exception.description) || (d && d.text) || "Unknown exception"
+      });
+    }
+  });
+
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = seq++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+
+  const navigateAndWait = (url) => new Promise((resolve, reject) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(t);
+      loadListeners.delete(finish);
+      resolve();
+    };
+    const t = setTimeout(() => {
+      if (done) return;
+      done = true;
+      loadListeners.delete(finish);
+      reject(new Error("Timeout doi Page.loadEventFired cho " + url));
+    }, 20000);
+    loadListeners.add(finish);
+    send("Page.navigate", { url }).catch(err => {
+      if (done) return;
+      done = true;
+      clearTimeout(t);
+      loadListeners.delete(finish);
+      reject(err);
+    });
+  });
+
+  const evalJs = async (expression) => {
+    const res = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (res && res.exceptionDetails) {
+      throw new Error("JS eval error: " + ((res.exceptionDetails.exception && res.exceptionDetails.exception.description) || res.exceptionDetails.text));
+    }
+    return res && res.result ? res.result.value : undefined;
+  };
+
+  await send("Page.enable");
+  await send("Runtime.enable");
+
+  const close = () => {
+    try { ws.close(); } catch {}
+    try { proc.kill(); } catch {}
+    setTimeout(() => { try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {} }, 300);
+  };
+
+  return { send, navigateAndWait, evalJs, exceptions, close };
+}
+
+let passed = 0, failed = 0;
+function check(name, cond, detail = "") {
+  if (cond) {
+    passed++;
+    console.log("  [PASS]", name);
+  } else {
+    failed++;
+    console.error("  [FAIL]", name, detail ? ("-> " + detail) : "");
+  }
+}
+
+console.log("=== BROWSER DOM GATE (Pha 1 — Headless Chrome/Edge CDP) ===");
+const browserPath = findBrowser();
+console.log("  Browser:", path.basename(browserPath));
+const { srv, baseUrl } = await startStaticServer();
+const cdp = await launchCdp(browserPath);
+
+try {
+  // ===== CHECK A: Kiem chung tinh tu chu cua <es-math> voi Cau 4 & Cau 57 =====
+  gatePhase = "A";
+  await cdp.navigateAndWait(`${baseUrl}/__dom_gate_harness.html`);
+  const reportA = await cdp.evalJs(`(async () => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15000) {
+      const slots = Array.from(document.querySelectorAll("es-math"));
+      if (window.__DOM_GATE_READY && window.katex && slots.length > 0 && slots.every(el => el.querySelector(".katex"))) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const slots = Array.from(document.querySelectorAll("es-math"));
+    const zeroWidth = slots.filter(el => {
+      const k = el.querySelector(".katex");
+      return !k || k.getBoundingClientRect().width <= 0;
+    }).length;
+    const katexErrors = document.querySelectorAll(".katex-error, .es-math-err").length;
+    const swallowedAnchors = document.querySelectorAll("#mount a").length;
+    const optCountQ57 = document.querySelectorAll('article[data-idx="1"] .opt').length;
+    const optBText = (document.querySelector('article[data-idx="1"] .opt[data-opt="1"]') || {}).innerText || "";
+    const rubricText = (document.querySelector('article[data-idx="0"] .rubric') || {}).innerText || "";
+    const mountText = (document.getElementById("mount") || {}).innerText || "";
+    const hasEvaporated = /\\ba\\)\\s*\\[?VD\\]?\\s*\\./.test(rubricText) || /Tổng\\s*\\.\\s*Thay vào\\s*:\\s*\\./.test(rubricText);
+    const hasSplitAInFormula = (rubricText.match(/\\ba\\)/g) || []).length > 1;
+    return {
+      katexLoaded: Boolean(window.katex),
+      esMathDefined: Boolean(customElements.get("es-math")),
+      slotCount: slots.length,
+      zeroWidth,
+      katexErrors,
+      swallowedAnchors,
+      optCountQ57,
+      optBText,
+      rubricText,
+      hasEvaporated,
+      hasSplitAInFormula,
+      hasTong: mountText.includes("tổng")
+    };
+  })()`);
+
+  check("DOM-A1: KaTeX that & Web Component <es-math> nap thanh cong", reportA.katexLoaded && reportA.esMathDefined, JSON.stringify(reportA));
+  check("DOM-A2: 100% the <es-math> tu dung duoc .katex voi chieu rong > 0px (khong goi hydrate thu cong)", reportA.slotCount >= 12 && reportA.zeroWidth === 0, JSON.stringify({ slotCount: reportA.slotCount, zeroWidth: reportA.zeroWidth }));
+  check("DOM-A3: 0 loi .katex-error / .es-math-err tren DOM that", reportA.katexErrors === 0, "katexErrors=" + reportA.katexErrors);
+  check("DOM-A4: Cau 57 ($2 < a < 3$) KHONG nuot the <a> & giu du 4 phuong an A-D", reportA.swallowedAnchors === 0 && reportA.optCountQ57 === 4 && reportA.optBText.includes("2") && reportA.optBText.includes("3"), JSON.stringify({ swallowedAnchors: reportA.swallowedAnchors, optCountQ57: reportA.optCountQ57, optBText: reportA.optBText }));
+  check("DOM-A5: Cau 4 KHONG boc hoi cong thuc ('a) [VD] .') & K_{t?ng} -> tong", !reportA.hasEvaporated && !reportA.hasSplitAInFormula && reportA.hasTong, reportA.rubricText.slice(0, 160));
+
+  // ===== CHECK B: Mo trang that /portal/nganhang.html doi loadEventFired xong moi do =====
+  gatePhase = "B";
+  cdp.exceptions.length = 0;
+  await cdp.navigateAndWait(`${baseUrl}/portal/nganhang.html`);
+  const reportB = await cdp.evalJs(`(async () => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 12000) {
+      if (window.katex && customElements.get("es-math") && typeof window.hydrateSafeMath === "function") break;
+      await new Promise(r => setTimeout(r, 80));
+    }
+    const probe = document.createElement("div");
+    probe.id = "__es_gate_probe";
+    probe.style.cssText = "position:fixed;top:0;left:0;z-index:999999;background:#fff;padding:8px";
+    probe.innerHTML = window.protectMathForHtml("Câu 4: $B = 2x^2y$, Câu 57: $2 < a < 3$");
+    document.body.appendChild(probe);
+    const slots = Array.from(probe.querySelectorAll("es-math"));
+    const zeroW = slots.filter(el => !el.querySelector(".katex") || el.querySelector(".katex").getBoundingClientRect().width <= 0).length;
+    const errs = probe.querySelectorAll(".katex-error, .es-math-err").length;
+    const anchors = probe.querySelectorAll("a").length;
+    return {
+      path: location.pathname,
+      esMathDefined: Boolean(customElements.get("es-math")),
+      hasHydrateGlobal: typeof window.hydrateSafeMath === "function",
+      probeSlots: slots.length,
+      probeZeroWidth: zeroW,
+      probeErrors: errs,
+      probeAnchors: anchors
+    };
+  })()`);
+
+  const localExceptions = cdp.exceptions.filter(e => !e.url || e.url.includes("127.0.0.1"));
+  check("DOM-B1: Trang that /portal/nganhang.html nap 0 loi JS cuc bo", localExceptions.length === 0, JSON.stringify(localExceptions));
+  check("DOM-B2: Trang that nganhang.html co <es-math> + window.hydrateSafeMath & render > 0px", reportB.path === "/portal/nganhang.html" && reportB.esMathDefined && reportB.hasHydrateGlobal && reportB.probeSlots === 2 && reportB.probeZeroWidth === 0 && reportB.probeErrors === 0 && reportB.probeAnchors === 0, JSON.stringify(reportB));
+} finally {
+  cdp.close();
+  srv.close();
+}
+
+console.log(`\n=== KET QUA BROWSER DOM GATE: ${passed} PASS / ${failed} FAIL ===`);
+if (failed > 0) process.exit(1);

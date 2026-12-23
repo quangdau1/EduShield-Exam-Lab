@@ -336,10 +336,8 @@
     }
 
     function renderMathIn(el) {
-      if (!el || typeof window.renderMathInElement !== "function") return;
-      try {
-        window.hydrateSafeMath(el, window.katex);
-      } catch {}
+      if (!el) return;
+      hydrateSafeMath(el, window.katex);
     }
 
     function allowedSubjects() {
