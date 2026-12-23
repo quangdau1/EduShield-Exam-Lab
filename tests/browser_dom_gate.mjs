@@ -406,23 +406,45 @@ try {
   })()`);
   check("DOM-B5: Sua cau Tu luan xoa sach loi o ca hdg & essay_rubric, giu xuong dong <br/> & co nut Chuyen Mon/Khoi", reportB5.passedAfterFix && reportB5.brCount >= 4 && reportB5.hasCrossMoveBtn, JSON.stringify(reportB5));
 
-  // ===== CHECK B6: Hop kiem tra trung v5.2 (tu bo qua trung 100%, so khop 2 cot KaTeX cho lech dap an, mac dinh giu ban cu) =====
+  // ===== CHECK B6: Hop kiem tra trung v5.2.1 (100% toan van Tu luan dai, diff dong, khong tran nut Dong & mac dinh giu cu) =====
+  const longRubOld = [
+    "a). [NB] Diện tích mặt đáy của bể chứa nước là $S_{day} = (5x)\\cdot(3y) = 15xy$.",
+    "b). [TH] Thể tích $V$ của hình hộp chữ nhật: $V = S_{day}\\cdot cao = (15xy)\\cdot(2xy) = 30x^2y^2$.",
+    "c). [VD] Khi tăng kích thước lên 2 lần thì thể tích mới tăng gấp $8$ lần so với thể tích ban đầu.",
+    "d). [VDC] Tại $x=2, y=1$ ta có $V = 30\\cdot 4\\cdot 1 = 120$ m3, chi phí là $12.000.000$ VNĐ — KẾT THÚC TOÀN VĂN CŨ."
+  ].join("\n");
+  const longRubNew = [
+    "a). [NB] Diện tích mặt đáy của bể chứa nước là $S_{day} = (5x)\\cdot(3y) = 15xy$.",
+    "b). [TH] Thể tích $V$ của hình hộp chữ nhật: $V = S_{day}\\cdot cao = (15xy)\\cdot(2xy)$.",
+    "Thu gọn đơn thức: $V = (15\\cdot 2)\\cdot(x\\cdot x)\\cdot(y\\cdot y) = 30x^2y^2$.",
+    "c). [VD] Khi tăng kích thước lên 2 lần thì thể tích mới tăng gấp $8$ lần so với thể tích ban đầu.",
+    "d). [VDC] Tại $x=2, y=1$ ta có $V = 30\\cdot 4\\cdot 1 = 120$ m3, chi phí là $12.000.000$ VNĐ — KẾT THÚC TOÀN VĂN MỚI."
+  ].join("\n");
   const mockAnalyzed = [
     { idx: 0, status: "unique", note: "", q: { type: "mc", stem_html: "Câu mới $x+1=2$", options: ["$1$", "$2$"], correct_index: 0 }, fp: { stem_hash: "s0", content_hash: "c0", ans_hash: "a0", img_hash: "noimg" } },
     { idx: 1, status: "exact_dup", note: "Trùng hoàn toàn", q: { type: "mc", stem_html: "Câu trùng 1 $2x$", options: ["$1$", "$2$"], correct_index: 0 }, match: { id: "q_old_1", q: { type: "mc", stem_html: "Câu trùng 1 $2x$", options: ["$1$", "$2$"], correct_index: 0 } }, fp: { stem_hash: "s1", content_hash: "c1", ans_hash: "a1", img_hash: "noimg" } },
     { idx: 2, status: "exact_dup", note: "Trùng hoàn toàn", q: { type: "mc", stem_html: "Câu trùng 2 $3x$", options: ["$1$", "$2$"], correct_index: 0 }, match: { id: "q_old_2", q: { type: "mc", stem_html: "Câu trùng 2 $3x$", options: ["$1$", "$2$"], correct_index: 0 } }, fp: { stem_hash: "s2", content_hash: "c2", ans_hash: "a2", img_hash: "noimg" } },
-    { idx: 3, status: "ans_conflict", note: "Trùng đề LỆCH ĐÁP ÁN", q: { type: "mc", stem_html: String.raw`Đơn thức $A=\frac{1}{2}x^3y^2$ có bậc?`, options: ["$3$", "$5$"], correct_index: 1, hdg: "Bậc là $3+2=5$." }, match: { id: "q_old_3", q: { type: "mc", status: "approved", stem_html: String.raw`Đơn thức $A=\frac{1}{2}x^3y^2$ có bậc?`, options: ["$3$", "$5$"], correct_index: 0, hdg: "Bản cũ sai đáp án." } }, fp: { stem_hash: "s3", content_hash: "c3", ans_hash: "a3_new", img_hash: "noimg" } }
+    { idx: 3, status: "ans_conflict", note: "Trùng đề LỆCH ĐÁP ÁN", q: { type: "mc", stem_html: String.raw`Đơn thức $A=\frac{1}{2}x^3y^2$ có bậc?`, options: ["$3$", "$5$"], correct_index: 1, hdg: "Bậc là $3+2=5$." }, match: { id: "q_old_3", q: { type: "mc", status: "approved", stem_html: String.raw`Đơn thức $A=\frac{1}{2}x^3y^2$ có bậc?`, options: ["$3$", "$5$"], correct_index: 0, hdg: "Bản cũ sai đáp án." } }, fp: { stem_hash: "s3", content_hash: "c3", ans_hash: "a3_new", img_hash: "noimg" } },
+    { idx: 4, status: "ans_conflict", note: "Trùng đề LỆCH BIỂU ĐIỂM", q: { type: "essay", stem_html: "Bài toán thực tế bể nước hình hộp chữ nhật $V=30x^2y^2$.", essay_rubric: longRubNew, hdg: longRubNew }, match: { id: "q_old_4", q: { type: "essay", status: "approved", stem_html: "Bài toán thực tế bể nước hình hộp chữ nhật $V=30x^2y^2$.", essay_rubric: longRubOld, hdg: longRubOld } }, fp: { stem_hash: "s4", content_hash: "c4", ans_hash: "a4_new", img_hash: "noimg" } }
   ];
   const reportB6 = await cdp.evalJs(`(async () => {
     const analyzed = ${JSON.stringify(mockAnalyzed)};
     let result = null;
     window.__esBankV48.openDedupReviewModal("Test So Khop", analyzed, async sel => { result = sel; }, { allowReplace: true });
-    await new Promise(r => setTimeout(r, 120));
+    await new Promise(r => setTimeout(r, 140));
     const modal = document.getElementById("v48DedupModal");
+    const box = document.getElementById("v52DedupBox");
+    const closeBtn = document.getElementById("v48DdCloseTop");
     const dupDetails = document.getElementById("v52ExactDupDetails");
     const defaultChecked = modal.querySelector('input[name="v52_conf_3"]:checked');
+    const essayCard = modal.querySelector('.v52-conf-card[data-conf-idx="4"]');
+    const essayText = essayCard ? essayCard.innerText : "";
+    const diffLines = essayCard ? essayCard.querySelectorAll(".v52-diff-line").length : 0;
     const visibleKatex = Array.from(modal.querySelectorAll(".v52-conf-card .katex")).filter(k => !k.closest("details:not([open])"));
     const zeroW = visibleKatex.filter(k => k.getBoundingClientRect().width <= 0).length;
+    const boxRect = box.getBoundingClientRect();
+    const closeRect = closeBtn.getBoundingClientRect();
+    const noHorizClip = closeRect.right <= boxRect.right + 2 && box.scrollWidth <= box.clientWidth + 2;
     const useNewRadio = modal.querySelector('input[name="v52_conf_3"][value="use_new"]');
     useNewRadio.checked = true;
     useNewRadio.dispatchEvent(new Event("change"));
@@ -431,6 +453,10 @@ try {
     return {
       dupCollapsedByDefault: Boolean(dupDetails && !dupDetails.open),
       defaultSafeKeepOld: Boolean(defaultChecked && defaultChecked.value === "keep_old"),
+      essayHasFullOld: essayText.includes("KẾT THÚC TOÀN VĂN CŨ"),
+      essayHasFullNew: essayText.includes("KẾT THÚC TOÀN VĂN MỚI"),
+      diffLines,
+      noHorizClip,
       katexCount: visibleKatex.length,
       zeroW,
       insertCount: result ? result.toInsert.length : -1,
@@ -438,7 +464,7 @@ try {
       replaceTargetId: (result && result.toReplace[0] && result.toReplace[0].match) ? result.toReplace[0].match.id : ""
     };
   })()`);
-  check("DOM-B6: Hop trung v5.2 tu dong thu gon/bo qua trung 100%, so khop 2 cot KaTeX >0px, mac dinh giu cu & cap nhat tai cho khi chon moi", reportB6.dupCollapsedByDefault && reportB6.defaultSafeKeepOld && reportB6.katexCount >= 6 && reportB6.zeroW === 0 && reportB6.insertCount === 1 && reportB6.replaceCount === 1 && reportB6.replaceTargetId === "q_old_3", JSON.stringify(reportB6));
+  check("DOM-B6: Hop trung v5.2.1 hien 100% toan van Tu luan dai, to sang dong lech, nut Dong khong tran khung & mac dinh giu cu", reportB6.dupCollapsedByDefault && reportB6.defaultSafeKeepOld && reportB6.essayHasFullOld && reportB6.essayHasFullNew && reportB6.diffLines >= 2 && reportB6.noHorizClip && reportB6.katexCount >= 12 && reportB6.zeroW === 0 && reportB6.insertCount === 1 && reportB6.replaceCount === 1 && reportB6.replaceTargetId === "q_old_3", JSON.stringify(reportB6));
 } finally {
   cdp.close();
   srv.close();
