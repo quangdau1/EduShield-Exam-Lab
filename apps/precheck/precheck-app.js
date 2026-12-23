@@ -9,6 +9,7 @@ import {
   hydrateAssetsInHtml
 } from "./core/schema-v2.js";
 import { parseDocxFile, parseRawText } from "./vendor/docx-parser.js";
+import { computeQuestionFingerprints } from "./vendor/qbank-dedup.js";
 
 const byId = id => document.getElementById(id);
 const esc = s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -20,6 +21,7 @@ const state = {
   questions: [],
   compiledPkg: null,
   filter: "ALL",
+  dupReport: { clusters: [], byIndex: new Map(), dupCount: 0, conflictCount: 0 },
   embedMode: new URLSearchParams(location.search).get("mode") === "embed",
   embedPort: null,
   embedContext: null
@@ -126,6 +128,147 @@ async function loadRulePack() {
   } catch {}
 }
 
+
+function jaccardSet(a, b) {
+  if (!a || !b || !a.size || !b.size) return 0;
+  let inter = 0;
+  const sm = a.size <= b.size ? a : b;
+  const bg = a.size <= b.size ? b : a;
+  for (const w of sm) if (bg.has(w)) inter++;
+  const uni = a.size + b.size - inter;
+  return uni ? inter / uni : 0;
+}
+
+async function scanBatchDuplicates(questions) {
+  const fps = [];
+  for (let i = 0; i < questions.length; i++) {
+    fps.push({ idx: i, q: questions[i], fp: await computeQuestionFingerprints(questions[i]) });
+  }
+  const byIndex = new Map();
+  const clusters = [];
+  const usedInExact = new Set();
+
+  // 1. Gom nhom trung stem_hash (trung 100% hoac trung de lech dap an)
+  const stemGroups = new Map();
+  for (const rec of fps) {
+    const k = rec.fp.stem_hash;
+    if (!stemGroups.has(k)) stemGroups.set(k, []);
+    stemGroups.get(k).push(rec);
+  }
+  for (const [, grp] of stemGroups.entries()) {
+    if (grp.length < 2) continue;
+    const ansSet = new Set(grp.map(x => x.fp.ans_hash).filter(Boolean));
+    const conflict = ansSet.size > 1;
+    const kind = conflict ? "ans_conflict" : "exact_dup";
+    clusters.push({ kind, score: 1, items: grp });
+    const indices = grp.map(x => x.idx);
+    for (const rec of grp) {
+      usedInExact.add(rec.idx);
+      const others = indices.filter(i => i !== rec.idx).map(i => "Câu " + (i + 1)).join(", ");
+      byIndex.set(rec.idx, {
+        kind,
+        others,
+        label: conflict ? ("⚠️ Trùng đề LỆCH ĐÁP ÁN với " + others) : ("🔁 Trùng 100% với " + others)
+      });
+    }
+  }
+
+  // 2. Quet gan giong (>= 90% Jaccard, cung loai & cung so lieu) cho cac cau con lai
+  for (let i = 0; i < fps.length; i++) {
+    if (usedInExact.has(i)) continue;
+    for (let j = i + 1; j < fps.length; j++) {
+      if (usedInExact.has(j)) continue;
+      if ((fps[i].q.type || "mc") !== (fps[j].q.type || "mc")) continue;
+      if (fps[i].fp.img_hash !== fps[j].fp.img_hash) continue;
+      const sim = jaccardSet(fps[i].fp._tokens, fps[j].fp._tokens);
+      if (sim >= 0.90 && fps[i].fp._nums === fps[j].fp._nums) {
+        const pct = Math.round(sim * 100);
+        clusters.push({ kind: "near_dup", score: sim, items: [fps[i], fps[j]] });
+        if (!byIndex.has(i)) byIndex.set(i, { kind: "near_dup", others: "Câu " + (j + 1), label: "🟠 Nghi trùng " + pct + "% với Câu " + (j + 1) });
+        if (!byIndex.has(j)) byIndex.set(j, { kind: "near_dup", others: "Câu " + (i + 1), label: "🟠 Nghi trùng " + pct + "% với Câu " + (i + 1) });
+      }
+    }
+  }
+
+  const conflictCount = clusters.filter(c => c.kind === "ans_conflict").length;
+  return { clusters, byIndex, dupCount: byIndex.size, conflictCount };
+}
+
+function openDupModal() {
+  const modal = byId("dupModal");
+  const dr = state.dupReport || { clusters: [], dupCount: 0 };
+  modal.style.display = "flex";
+  if (!dr.clusters.length) {
+    modal.innerHTML =
+      '<div class="modal-box" style="width:min(640px,100%)">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0;color:#15803d">🔍 Kết quả quét câu trùng trong bộ đề</h3><button type="button" id="dmClose" class="btn btn-out btn-sm">Đóng</button></div>' +
+        '<div style="padding:14px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;color:#166534;font-weight:600">✅ Không phát hiện câu trùng lặp hay lệch đáp án nào trong ' + state.questions.length + ' câu hiện tại!</div>' +
+      '</div>';
+    byId("dmClose").onclick = () => { modal.style.display = "none"; };
+    return;
+  }
+
+  const rows = dr.clusters.map((cl, ci) => {
+    const badge = cl.kind === "ans_conflict"
+      ? '<span class="pill pill-err">⚠️ TRÙNG ĐỀ NHƯNG LỆCH ĐÁP ÁN</span>'
+      : (cl.kind === "exact_dup" ? '<span class="pill pill-warn">🔁 Trùng 100% nội dung</span>' : '<span class="pill pill-warn">🟠 Nghi trùng ' + Math.round(cl.score * 100) + '%</span>');
+    const itemsHtml = cl.items.map((it, k) => {
+      const plain = String(it.q.stem_html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
+      return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-top:6px;font-size:12.5px">' +
+        '<div><b>Câu ' + (it.idx + 1) + '</b> ' + (k === 0 ? '<span class="pill pill-ok">Gợi ý giữ</span> ' : '') + esc(plain) + '</div>' +
+        '<div style="display:flex;gap:5px;flex-shrink:0">' +
+          '<button type="button" class="btn btn-pri btn-sm" data-dm-edit="' + it.idx + '">Sửa</button>' +
+          '<button type="button" class="btn btn-out btn-sm" style="color:#b91c1c;border-color:#fca5a5" data-dm-del="' + it.idx + '">Xóa câu này</button>' +
+        '</div>' +
+      '</div>';
+    }).join("");
+    return '<div style="border:1.5px solid ' + (cl.kind === "ans_conflict" ? "#ef4444" : "#f59e0b") + ';border-radius:10px;padding:10px 12px;margin-bottom:10px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><b>Nhóm trùng #' + (ci + 1) + ' (' + cl.items.length + ' câu)</b>' + badge + '</div>' +
+      itemsHtml +
+    '</div>';
+  }).join("");
+
+  modal.innerHTML =
+    '<div class="modal-box" style="width:min(860px,100%)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:10px">' +
+        '<h3 style="margin:0;color:#b45309">🔍 Phát hiện ' + dr.clusters.length + ' nhóm câu trùng (' + dr.dupCount + ' câu liên quan)</h3>' +
+        '<button type="button" id="dmClose" class="btn btn-out btn-sm">Đóng</button>' +
+      '</div>' +
+      rows +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0">' +
+        '<button type="button" id="dmAutoKeepFirst" class="btn btn-warn btn-sm">🧹 Xóa tự động các bản trùng 100% dư thừa (giữ bản đầu, KHÔNG xóa nhóm lệch đáp án)</button>' +
+        '<button type="button" id="dmClose2" class="btn btn-out btn-sm">Đóng</button>' +
+      '</div>' +
+    '</div>';
+
+  const close = () => { modal.style.display = "none"; };
+  byId("dmClose").onclick = close;
+  byId("dmClose2").onclick = close;
+  modal.querySelectorAll("[data-dm-edit]").forEach(b => {
+    b.onclick = () => { close(); openTwoColEditor(Number(b.dataset.dmEdit)); };
+  });
+  modal.querySelectorAll("[data-dm-del]").forEach(b => {
+    b.onclick = async () => {
+      const idx = Number(b.dataset.dmDel);
+      state.questions.splice(idx, 1);
+      await rebuildAndRender(true);
+      openDupModal();
+    };
+  });
+  byId("dmAutoKeepFirst").onclick = async () => {
+    const toRemove = new Set();
+    for (const cl of dr.clusters) {
+      if (cl.kind !== "exact_dup") continue;
+      cl.items.slice(1).forEach(it => toRemove.add(it.idx));
+    }
+    if (!toRemove.size) return alert("Không có bản trùng 100% an toàn để xóa tự động (các nhóm lệch đáp án cần giáo viên tự kiểm tra).");
+    if (!confirm("Xóa " + toRemove.size + " câu trùng 100% dư thừa (giữ lại 1 bản gốc cho mỗi nhóm)?")) return;
+    state.questions = state.questions.filter((_, i) => !toRemove.has(i));
+    await rebuildAndRender(true);
+    openDupModal();
+  };
+}
+
 // ===== BIEN DICH TOAN BO DANH SACH SANG CANONICAL IR =====
 async function rebuildAndRender(persist = true) {
   const katexObj = await waitForKatex();
@@ -147,6 +290,7 @@ async function rebuildAndRender(persist = true) {
     meta: { source_app: "edushield-precheck-v2", embed_context: state.embedContext || null }
   });
 
+  state.dupReport = await scanBatchDuplicates(state.questions);
   if (persist) await saveDraftToIdb();
   renderSummaryAndList();
 }
@@ -169,7 +313,8 @@ function renderSummaryAndList() {
     '<div class="stat-box">Đạt chuẩn: <b style="color:#15803d">' + s.passed_count + '</b></div>' +
     '<div class="stat-box">Cần rà soát: <b style="color:' + (s.failed_count ? "#b91c1c" : "#15803d") + '">' + s.failed_count + '</b></div>' +
     '<div class="stat-box">Công thức đã biên dịch: <b>' + s.math_count + '</b></div>' +
-    '<div class="stat-box">Ảnh CAS: <b>' + s.asset_count + '</b></div>';
+    '<div class="stat-box">Ảnh CAS: <b>' + s.asset_count + '</b></div>' +
+    '<div class="stat-box">Câu trùng: <b style="color:' + (state.dupReport && state.dupReport.dupCount ? "#b45309" : "#15803d") + '">' + (state.dupReport ? state.dupReport.dupCount : 0) + '</b></div>';
 
   const listEl = byId("questionList");
   const assets = pkg.assets || {};
@@ -181,6 +326,8 @@ function renderSummaryAndList() {
     const aud = item.audit;
 
     if (state.filter === "REVIEW" && !aud.needs_review) return;
+    const dupInfo = state.dupReport && state.dupReport.byIndex ? state.dupReport.byIndex.get(idx) : null;
+    if (state.filter === "DUP" && !dupInfo) return;
     if (["mc", "tf", "essay", "short"].includes(state.filter) && src.type !== state.filter) return;
 
     const typeLabel = src.type === "mc" ? "Trắc nghiệm" : (src.type === "tf" ? "Đúng/Sai" : (src.type === "essay" ? "Tự luận" : "Điền ngắn"));
@@ -220,6 +367,7 @@ function renderSummaryAndList() {
             '<span class="badge badge-type">' + typeLabel + '</span>' +
             '<span class="badge badge-lv">[' + esc(src.level) + ']</span>' +
             (aud.ok ? '<span class="pill pill-ok">✅ Đạt chuẩn (' + aud.math_count + ' CT)</span>' : '<span class="pill pill-err">⚠️ Cần rà soát</span>') +
+            (dupInfo ? '<span class="pill ' + (dupInfo.kind === "ans_conflict" ? "pill-err" : "pill-warn") + '">' + esc(dupInfo.label) + '</span>' : '') +
           '</div>' +
           '<div style="display:flex;gap:6px">' +
             '<button type="button" class="btn btn-pri btn-sm" data-edit-idx="' + idx + '">✏️ Sửa 2 cột</button>' +
@@ -572,6 +720,7 @@ async function init() {
   };
   byId("btnExportPkg").onclick = downloadEspkg;
   byId("btnRulePack").onclick = openRulePackModal;
+  if (byId("btnDupModal")) byId("btnDupModal").onclick = openDupModal;
   byId("btnClearDraft").onclick = async () => {
     if (state.questions.length && !confirm("Xóa toàn bộ bài đang làm dở trong nháp IndexedDB?")) return;
     state.questions = [];
@@ -597,6 +746,7 @@ async function init() {
     parseRaw: handleRawTextParse,
     getPackage: () => state.compiledPkg,
     verifyPackage: verifyEspkg,
+    getDuplicates: () => ({ dupCount: state.dupReport.dupCount, conflictCount: state.dupReport.conflictCount, clusterCount: state.dupReport.clusters.length }),
     getState: () => ({ count: state.questions.length, rulePackVersion: state.rulePack.rule_pack_version })
   };
 }

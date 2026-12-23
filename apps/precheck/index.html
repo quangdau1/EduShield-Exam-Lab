@@ -111,11 +111,13 @@
           <select id="filterMode" style="width:auto;padding:5px 9px;font-size:12.5px">
             <option value="ALL">Hiện tất cả câu</option>
             <option value="REVIEW">Chỉ câu cần rà soát</option>
+            <option value="DUP">Chỉ câu trùng lặp / lệch đáp án</option>
             <option value="mc">Chỉ Trắc nghiệm</option>
             <option value="tf">Chỉ Đúng/Sai</option>
             <option value="essay">Chỉ Tự luận</option>
             <option value="short">Chỉ Điền ngắn</option>
           </select>
+          <button type="button" id="btnDupModal" class="btn btn-out btn-sm">🔍 Quét &amp; Xử lý câu trùng</button>
           <button type="button" id="btnAutoHealAll" class="btn btn-out btn-sm">✨ Tự chuẩn hóa lại theo Rule Pack</button>
         </div>
       </div>
@@ -126,6 +128,7 @@
 
   <div id="editModal" class="modal-bg"></div>
   <div id="ruleModal" class="modal-bg"></div>
+  <div id="dupModal" class="modal-bg"></div>
 
   <script type="module" src="./precheck-app.js"></script>
 </body>

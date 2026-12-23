@@ -363,7 +363,8 @@
     function sanitizeInlineMath(html) { return sanitizeRichMathText(html); }
     function formatRichLines(html) {
       const sh = shieldMath(sanitizeRichMathText(html));
-      let s = sh.text;
+      let s = sh.text.replace(/\r\n?/g, "\n");
+      s = s.replace(/<br\s*\/?>\s*\n/gi, "<br/>").replace(/\n\s*<br\s*\/?>/gi, "<br/>").replace(/\n/g, "<br/>");
       s = s.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (m, pre, ltr, lvTag) => {
         const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");
         const lvBadge = lvTag ? ' <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;padding:1px 6px">' + lvTag + '</span>' : "";
@@ -1127,7 +1128,20 @@
       rerenderBankList: () => renderBankList(),
       reloadBank: () => loadBankQuestions(),
       showAssembled: ex => showAssembledPreview(ex),
-      showMsg: (m, k) => showMsg(m, k)
+      showMsg: (m, k) => showMsg(m, k),
+      getSchoolData: () => schoolData,
+      getAllowedTracks: code => allowedTracks(code),
+      switchBankScope: (grade, subj, track) => {
+        if (grade && $("bGrade")) $("bGrade").value = String(grade);
+        if (subj && $("bSubject")) {
+          $("bSubject").value = String(subj);
+          populateBankTracks();
+        }
+        if (track && $("bTrack")) {
+          $("bTrack").value = String(track);
+          loadBankQuestions();
+        }
+      }
     };
     window.__esNormalizerHost = {
       getPending: () => pendingBankImport,

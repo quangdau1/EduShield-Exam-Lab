@@ -378,6 +378,33 @@ try {
   })()`);
   check("DOM-B3: Nut Mo Tram Tien kiem + Zero-Trust chan goi gia mao & chap nhan goi hop le", reportB3.hasPrecheckBtn && reportB3.hasImportPkgBtn && reportB3.rejectedTampered && reportB3.acceptedValid, JSON.stringify(reportB3));
   check("DOM-B4: Loc 'Chi hien X cau can ra soat' thu gon dung 1/2 cau loi & hien du nut Sua nhanh", reportB3.totalCards === 2 && reportB3.visibleAfterFilter === 1 && reportB3.jumpBtns === 1 && reportB3.fixBtnsBefore === 1, JSON.stringify(reportB3));
+
+  // ===== CHECK B5: Sua cau Tu luan dong bo hdg + essay_rubric, giu xuong dong <br/> & nut Chuyen Mon/Khoi =====
+  const essayQObj = {
+    type: "essay",
+    stem_html: "Tính đơn thức $S=5x^2y$.",
+    essay_rubric: "a). [NB]\n- Dòng 1: $S_{t?ng}=5$.\nb). [TH]\n- Dòng 2: $x=1$.",
+    hdg: "a). [NB]\n- Dòng 1: $S_{t?ng}=5$.\nb). [TH]\n- Dòng 2: $x=1$."
+  };
+  const fixedRubricStr = "a). [NB]\n- Dòng 1: $S_{\\text{tổng}}=5$.\nb). [TH]\n- Dòng 2: $x=1$.";
+  const reportB5 = await cdp.evalJs(`(async () => {
+    const essayQ = ${JSON.stringify(essayQObj)};
+    window.__esV49Review.openQuickFixModal({ title: "Câu 30", q: essayQ, onSave: () => {} });
+    const ta = document.getElementById("v49QfHdg");
+    ta.value = ${JSON.stringify(fixedRubricStr)};
+    ta.dispatchEvent(new Event("input"));
+    const auditText = (document.getElementById("v49QfAuditBar") || {}).innerText || "";
+    const pv = document.getElementById("v49QfLivePreview");
+    const brCount = pv ? pv.querySelectorAll("br").length : 0;
+    document.getElementById("v49QfClose").click();
+    return {
+      passedAfterFix: auditText.includes("ĐẠT 100%"),
+      auditText,
+      brCount,
+      hasCrossMoveBtn: Boolean(document.getElementById("v48BtnMoveSubject"))
+    };
+  })()`);
+  check("DOM-B5: Sua cau Tu luan xoa sach loi o ca hdg & essay_rubric, giu xuong dong <br/> & co nut Chuyen Mon/Khoi", reportB5.passedAfterFix && reportB5.brCount >= 4 && reportB5.hasCrossMoveBtn, JSON.stringify(reportB5));
 } finally {
   cdp.close();
   srv.close();

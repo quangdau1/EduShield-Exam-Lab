@@ -116,6 +116,8 @@ export function compileRichHtml(rawHtml, katexObj = null, rulePack = DEFAULT_RUL
     .replace(/(⟪ESMATH_\d+⟫)\s+\)/g, "$1)")
     .replace(/(⟪ESMATH_\d+⟫)\s+([.,;:?!])/g, "$1$2");
 
+  work = work.replace(/\r\n?/g, "\n");
+  work = work.replace(/<br\s*\/?>\s*\n/gi, "<br/>").replace(/\n\s*<br\s*\/?>/gi, "<br/>").replace(/\n/g, "<br/>");
   if (opts.formatSubItems) {
     work = work.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (m, pre, ltr, lvTag) => {
       const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");

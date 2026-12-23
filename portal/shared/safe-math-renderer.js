@@ -318,7 +318,7 @@ export function auditQuestionMath(q, katexObj = (typeof window !== "undefined" ?
     q.tf_statements.forEach((st, i) => fields.push({ field: "tf." + i, label: "Ý Đ/S " + "abcd"[i] + ")", val: (st && st.html) || "" }));
   }
   if (q.hdg) fields.push({ field: "hdg", label: "Hướng dẫn giải [HDG]", val: q.hdg });
-  if (q.essay_rubric) fields.push({ field: "essay_rubric", label: "Biểu điểm Tự luận", val: q.essay_rubric });
+  if (q.essay_rubric && q.essay_rubric !== q.hdg) fields.push({ field: "essay_rubric", label: "Biểu điểm Tự luận", val: q.essay_rubric });
 
   const leakedLatexRe = /\\(?:frac|sqrt|cdot|times|Rightarrow|Leftrightarrow|mathbb|left|right|le|ge|ne|in|sum|int|begin|end)\b/;
   const badQMarkRe = /(?:[a-zA-Z\u00C0-\u1EF9]\?[a-zA-Z\u00C0-\u1EF9]|_[{\s]*[a-zA-Z]*\?[a-zA-Z]*)/;

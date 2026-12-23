@@ -1,6 +1,6 @@
 import { db, ref, update } from "./firebase-core.js";
 import { escapeHtml } from "./rbac.js";
-import { auditQuestionMath, sanitizeRichMathText, renderSafeRichText, hydrateSafeMath } from "./safe-math-renderer.js";
+import { shieldMath, unshieldMath, auditQuestionMath, sanitizeRichMathText, renderSafeRichText, hydrateSafeMath } from "./safe-math-renderer.js";
 
 const byId = id => document.getElementById(id);
 let filterOnlyReview = false;
@@ -65,8 +65,28 @@ function openQuickFixModal({ title, q, onSave }) {
     } else if (isTf) {
       m.querySelectorAll(".v49-qf-tf").forEach(ta => { draft.tf_statements[Number(ta.dataset.ti)].html = ta.value; });
     }
-    if (isEssay) draft.essay_rubric = byId("v49QfHdg").value;
-    else draft.hdg = byId("v49QfHdg").value;
+    if (isEssay) {
+      const val = byId("v49QfHdg").value;
+      draft.essay_rubric = val;
+      draft.hdg = val;
+    } else {
+      draft.hdg = byId("v49QfHdg").value;
+    }
+  }
+
+  function formatPreviewHtml(rawText, formatSubs = true) {
+    const sh = shieldMath(sanitizeRichMathText(rawText || ""));
+    let txt = sh.text.replace(/\r\n?/g, "\n");
+    txt = txt.replace(/<br\s*\/?>\s*\n/gi, "<br/>").replace(/\n\s*<br\s*\/?>/gi, "<br/>").replace(/\n/g, "<br/>");
+    if (formatSubs) {
+      txt = txt.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (m, pre, ltr, lvTag) => {
+        const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");
+        const lvBadge = lvTag ? ' <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;padding:1px 6px">' + lvTag + '</span>' : "";
+        return br + '<b style="color:#1e3a8a">' + ltr.toLowerCase() + ')</b>' + lvBadge + " ";
+      });
+      txt = txt.replace(/^(?:<br\s*\/?>\s*)+/i, "");
+    }
+    return unshieldMath(txt, sh.tokens);
   }
 
   function refreshLivePreview() {
@@ -77,17 +97,20 @@ function openQuickFixModal({ title, q, onSave }) {
       ab.innerHTML = '<span class="badge" style="background:#dcfce7;color:#166534">✅ ĐẠT 100% — ' + rep.mathCount + ' công thức hợp lệ</span>';
     } else {
       ab.innerHTML = '<span class="badge badge-danger">⚠️ Còn ' + rep.issues.length + ' lỗi cần sửa:</span> ' +
-        rep.issues.map(x => '<span style="color:#b91c1c">[' + escapeHtml(x.fieldLabel) + '] ' + escapeHtml(x.reason) + '</span>').join(" • ");
+        rep.issues.map(x => {
+          const smp = x.sample ? ' <code style="background:#fee2e2;padding:1px 5px;border-radius:4px;color:#7f1d1d">' + escapeHtml(String(x.sample).slice(0, 60)) + '</code>' : "";
+          return '<span style="color:#b91c1c">[' + escapeHtml(x.fieldLabel) + '] ' + escapeHtml(x.reason) + smp + '</span>';
+        }).join(" • ");
     }
     const pv = byId("v49QfLivePreview");
-    let combined = '<div><b>Đề bài:</b><br/>' + (draft.stem_html || "") + '</div>';
+    let combined = '<div><b>Đề bài:</b><br/>' + formatPreviewHtml(draft.stem_html || "", true) + '</div>';
     if (isMc) {
-      combined += '<div style="margin-top:8px">' + (draft.options || []).map((o, i) => '<div><b>' + String.fromCharCode(65 + i) + '.</b> ' + (o || "") + '</div>').join("") + '</div>';
+      combined += '<div style="margin-top:8px">' + (draft.options || []).map((o, i) => '<div><b>' + String.fromCharCode(65 + i) + '.</b> ' + formatPreviewHtml(o || "", false) + '</div>').join("") + '</div>';
     } else if (isTf) {
-      combined += '<div style="margin-top:8px">' + (draft.tf_statements || []).map((st, i) => '<div><b>' + "abcd"[i] + ')</b> ' + ((st && st.html) || "") + '</div>').join("") + '</div>';
+      combined += '<div style="margin-top:8px">' + (draft.tf_statements || []).map((st, i) => '<div><b>' + "abcd"[i] + ')</b> ' + formatPreviewHtml((st && st.html) || "", false) + '</div>').join("") + '</div>';
     }
     const sol = isEssay ? (draft.essay_rubric || draft.hdg) : draft.hdg;
-    if (sol) combined += '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1"><b>Lời giải / Biểu điểm:</b><br/>' + sol + '</div>';
+    if (sol) combined += '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1"><b>Lời giải / Biểu điểm:</b><br/>' + formatPreviewHtml(sol, true) + '</div>';
     renderSafeRichText(pv, combined, window.katex);
   }
 

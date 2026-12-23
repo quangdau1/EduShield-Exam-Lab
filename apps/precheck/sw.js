@@ -1,4 +1,4 @@
-const CACHE_NAME = "es-precheck-v2.0.0";
+const CACHE_NAME = "es-precheck-v2.1.0";
 const CORE_URLS = [
   "./",
   "./index.html",
@@ -10,7 +10,8 @@ const CORE_URLS = [
   "./vendor/exam-normalizer.js",
   "./vendor/img-compress.js",
   "./vendor/mathtype-converter.js",
-  "./vendor/safe-math-renderer.js"
+  "./vendor/safe-math-renderer.js",
+  "./vendor/qbank-dedup.js"
 ];
 
 self.addEventListener("install", ev => {

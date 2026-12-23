@@ -347,6 +347,7 @@ function mountShell() {
           '<span style="color:#64748b">&rarr;</span>' +
           '<select id="v48MoveNode" style="width:auto;max-width:255px;padding:5px 8px;font-size:12.5px"><option value="">Chọn nhánh đích trên cây...</option></select>' +
           '<button type="button" id="v48BtnMove" class="btn btn-ok btn-sm">Chuyển nhánh</button>' +
+          '<button type="button" id="v48BtnMoveSubject" class="btn btn-primary btn-sm" style="background:#0f766e;border-color:#0f766e">↪️ Chuyển Môn/Khối</button>' +
           '<button type="button" id="v48BtnPushGroup" class="btn btn-primary btn-sm">Đẩy lên Nhóm</button>' +
           '<button type="button" id="v48BtnPushSchool" class="btn btn-primary btn-sm" style="background:#7c3aed;border-color:#7c3aed">Đề xuất lên Trường</button>' +
           '<button type="button" id="v48BtnArchiveBatch" class="btn btn-danger btn-sm">Lưu trữ / Xóa nhóm</button>' +
@@ -1149,6 +1150,225 @@ function bindGlobalButtons() {
   if (byId("v48BtnPushGroup")) byId("v48BtnPushGroup").onclick = () => pushSelectedToTier("group");
   if (byId("v48BtnPushSchool")) byId("v48BtnPushSchool").onclick = () => pushSelectedToTier("school");
 
+
+async function openCrossSubjectMoveModal() {
+  const h = ctx();
+  const targets = applyFullFilter(getTierEntries());
+  if (!targets.length) return h.showMsg("Không có câu hỏi nào trong nhóm/nhánh đang chọn để chuyển sang Môn/Khối khác.", "warn");
+
+  const { grade: srcGrade, subject: srcSubj, track: srcTrack } = getGS();
+  const gradeOpts = Array.from((byId("bGrade") && byId("bGrade").options) || []).map(o => ({ v: o.value, l: o.textContent.trim() }));
+  const subjOpts = Array.from((byId("bSubject") && byId("bSubject").options) || []).map(o => ({ v: o.value, l: o.textContent.trim() }));
+  const getTracksFor = code => {
+    if (h.getAllowedTracks) {
+      const tr = h.getAllowedTracks(code);
+      if (tr && Object.keys(tr).length) return tr;
+    }
+    const sd = h.getSchoolData ? h.getSchoolData() : null;
+    const sj = sd && sd.subjects ? sd.subjects[code] : null;
+    return (sj && sj.tracks) ? sj.tracks : { core: (sj && sj.name) || code };
+  };
+
+  let m = byId("v51CrossMoveModal");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "v51CrossMoveModal";
+    m.style.cssText = "display:none;position:fixed;inset:0;background:rgba(15,23,42,.66);z-index:10040;align-items:center;justify-content:center;padding:14px";
+    document.body.appendChild(m);
+  }
+  const srcIdx = buildTreeIndex(getTierEntries());
+  const scopeDesc = st.selMode === "NODE" && srcIdx.byIdMap.has(st.selNodeId)
+    ? ("Nhánh: " + srcIdx.getPathNames(st.selNodeId).join(" › "))
+    : (st.selMode === "UNASSIGNED" ? "Các câu chưa phân nhánh" : "Toàn bộ câu đang lọc");
+
+  m.style.display = "flex";
+  m.innerHTML =
+    '<div style="background:#fff;width:min(560px,100%);border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:12px">' +
+        '<h3 style="margin:0;color:#0f766e">↪️ Chuyển nhánh &amp; câu hỏi sang Khối / Môn / Phân môn khác</h3>' +
+        '<button type="button" id="v51CmClose" class="btn btn-outline btn-sm">Đóng</button>' +
+      '</div>' +
+      '<div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:9px;padding:9px 11px;font-size:12.5px;color:#115e59;margin-bottom:12px">' +
+        '<b>Nguồn:</b> Khối ' + escapeHtml(srcGrade) + ' • ' + escapeHtml(srcSubj) + ' • ' + escapeHtml(scopeDesc) + ' (<b>' + targets.length + ' câu</b>)' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">' +
+        '<div><label style="font-size:12px;font-weight:700">Khối đích</label><select id="v51CmGrade" style="width:100%;padding:6px">' +
+          gradeOpts.map(o => '<option value="' + escapeHtml(o.v) + '"' + (o.v === srcGrade ? ' selected' : '') + '>' + escapeHtml(o.l) + '</option>').join("") +
+        '</select></div>' +
+        '<div><label style="font-size:12px;font-weight:700">Môn học đích</label><select id="v51CmSubj" style="width:100%;padding:6px">' +
+          subjOpts.map(o => '<option value="' + escapeHtml(o.v) + '"' + (o.v === srcSubj ? ' selected' : '') + '>' + escapeHtml(o.l) + '</option>').join("") +
+        '</select></div>' +
+        '<div><label style="font-size:12px;font-weight:700">Phân môn đích</label><select id="v51CmTrack" style="width:100%;padding:6px"></select></div>' +
+      '</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;margin-bottom:14px">' +
+        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="v51CmKeepTree" checked /> Tự dựng &amp; giữ nguyên cấu trúc cây nhánh (Chương › Bài › Mức) sang môn đích</label>' +
+        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="v51CmDeleteSrc" checked /> Di chuyển (xóa câu khỏi môn nguồn sau khi chép thành công — bỏ tích nếu chỉ muốn sao chép)</label>' +
+        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="v51CmPruneTree" checked /> Tự dọn các nhánh rỗng bên môn nguồn sau khi di chuyển hết câu</label>' +
+      '</div>' +
+      '<div id="v51CmStatus" style="font-size:12.5px;color:#b45309;margin-bottom:10px"></div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+        '<button type="button" id="v51CmCancel" class="btn btn-outline btn-sm">Hủy</button>' +
+        '<button type="button" id="v51CmRun" class="btn btn-ok btn-sm">Thực hiện chuyển (' + targets.length + ' câu)</button>' +
+      '</div>' +
+    '</div>';
+
+  const fillTracks = () => {
+    const code = byId("v51CmSubj").value;
+    const trMap = getTracksFor(code);
+    byId("v51CmTrack").innerHTML = Object.entries(trMap).map(([k, v]) => '<option value="' + escapeHtml(k) + '">' + escapeHtml(v) + '</option>').join("");
+  };
+  byId("v51CmSubj").onchange = fillTracks;
+  fillTracks();
+
+  const close = () => { m.style.display = "none"; };
+  byId("v51CmClose").onclick = close;
+  byId("v51CmCancel").onclick = close;
+
+  byId("v51CmRun").onclick = async () => {
+    const dGrade = byId("v51CmGrade").value;
+    const dSubj = byId("v51CmSubj").value;
+    const dTrack = byId("v51CmTrack").value;
+    const dTrackName = (byId("v51CmTrack").selectedOptions[0] && byId("v51CmTrack").selectedOptions[0].textContent.trim()) || dTrack;
+    const keepTree = byId("v51CmKeepTree").checked;
+    const delSrc = byId("v51CmDeleteSrc").checked;
+    const pruneTree = byId("v51CmPruneTree").checked;
+
+    if (!dGrade || !dSubj || !dTrack) return alert("Hãy chọn đủ Khối, Môn và Phân môn đích.");
+    if (dGrade === srcGrade && dSubj === srcSubj && dTrack === srcTrack) {
+      return alert("Đích đang trùng với Khối • Môn • Phân môn hiện tại! Hãy chọn môn/khối khác.");
+    }
+    const actWord = delSrc ? "DI CHUYỂN" : "SAO CHÉP";
+    if (!confirm(actWord + " " + targets.length + " câu hỏi sang [Khối " + dGrade + " • " + dSubj + " • " + dTrackName + "]?")) return;
+
+    const btn = byId("v51CmRun");
+    btn.disabled = true;
+    byId("v51CmStatus").textContent = "Đang đồng bộ cây phân cấp và dữ liệu câu hỏi sang môn đích...";
+
+    try {
+      const srcBase = getBasePathForTier(st.tier, srcGrade, srcSubj, srcTrack);
+      const destBase = getBasePathForTier(st.tier, dGrade, dSubj, dTrack);
+
+      // 1. Doc cay phan cap cua dich de hop nhat nhanh theo ten
+      const destMetaSnap = await get(ref(db, destBase + "/" + META_KEY));
+      const destMetaVal = destMetaSnap.val();
+      const destNodes = (destMetaVal && Array.isArray(destMetaVal.nodes))
+        ? destMetaVal.nodes.filter(n => n && n.id && n.name).map(n => ({ ...n }))
+        : [];
+      let destTreeDirty = false;
+
+      const ensureDestPath = (pathNames) => {
+        if (!keepTree || !Array.isArray(pathNames) || !pathNames.length) return { folderId: "", path: [] };
+        let parentId = "";
+        const cleanNames = [];
+        for (const rawName of pathNames.slice(0, MAX_DEPTH)) {
+          const nm = String(rawName || "").trim();
+          if (!nm) continue;
+          cleanNames.push(nm);
+          let hit = destNodes.find(n => (n.parent_id || "") === parentId && n.name.toLowerCase() === nm.toLowerCase());
+          if (!hit) {
+            hit = {
+              id: newNodeId(),
+              name: nm,
+              parent_id: parentId,
+              locked: false,
+              created_by: getUid(),
+              order: destNodes.filter(n => (n.parent_id || "") === parentId).length + 1
+            };
+            destNodes.push(hit);
+            destTreeDirty = true;
+          }
+          parentId = hit.id;
+        }
+        return { folderId: parentId, path: cleanNames };
+      };
+
+      // 2. Chuan bi ghi sang dich truoc (an toan tuyet doi — chi xoa nguon sau khi dich ghi xong)
+      const writeUpdates = {};
+      const movedIds = [];
+      for (const [qid, rawQ] of targets) {
+        const q = JSON.parse(JSON.stringify(rawQ));
+        const srcPath = (q.folder_id && srcIdx.byIdMap.has(q.folder_id))
+          ? srcIdx.getPathNames(q.folder_id)
+          : ((Array.isArray(q.folder_path) && q.folder_path.length)
+            ? q.folder_path
+            : [q.chapter || q.topic, q.lesson, q.question_set].filter(Boolean));
+        const mapped = ensureDestPath(srcPath);
+        q.grade = dGrade;
+        q.subject = dSubj;
+        q.sub_subject = dTrack;
+        q.sub_subject_name = dTrackName;
+        q.track = dTrack;
+        q.folder_id = mapped.folderId;
+        q.folder_path = mapped.path;
+        q.chapter = mapped.path[0] || "";
+        q.lesson = mapped.path[1] || "";
+        q.question_set = mapped.path.slice(2).join(" › ") || "";
+        q.topic = mapped.path.join(" › ");
+        q.moved_from = srcGrade + "/" + srcSubj + "/" + srcTrack;
+        q.moved_at = Date.now();
+        q.moved_by = getUid();
+        writeUpdates[destBase + "/" + qid] = q;
+        movedIds.push(qid);
+      }
+
+      if (destTreeDirty) {
+        writeUpdates[destBase + "/" + META_KEY] = { is_meta: true, version: 2, updated_at: Date.now(), nodes: destNodes };
+      }
+
+      await update(ref(db), writeUpdates);
+
+      // 3. Neu chon Di chuyen -> xoa cau o nguon & don nhanh rong neu can
+      if (delSrc) {
+        const delUpdates = {};
+        for (const qid of movedIds) delUpdates[srcBase + "/" + qid] = null;
+        await update(ref(db), delUpdates);
+
+        if (pruneTree && taxNodes.length) {
+          const movedSet = new Set(movedIds);
+          const remainEntries = getTierEntries().filter(([id]) => !movedSet.has(id));
+          const usedNodeIds = new Set();
+          const byIdSrc = new Map(taxNodes.map(n => [n.id, n]));
+          for (const [, rq] of remainEntries) {
+            let cur = rq.folder_id || "";
+            let guard = 0;
+            while (cur && byIdSrc.has(cur) && guard++ < 10) {
+              usedNodeIds.add(cur);
+              cur = byIdSrc.get(cur).parent_id || "";
+            }
+          }
+          const nextNodes = taxNodes.filter(n => usedNodeIds.has(n.id));
+          if (nextNodes.length !== taxNodes.length) {
+            taxNodes = nextNodes;
+            await persistNodes();
+          }
+        }
+      }
+
+      try {
+        await writeAuditLog("qbank_cross_move", {
+          tier: st.tier, count: movedIds.length, mode: delSrc ? "move" : "copy",
+          from: srcGrade + "/" + srcSubj + "/" + srcTrack,
+          to: dGrade + "/" + dSubj + "/" + dTrack
+        });
+      } catch {}
+
+      close();
+      st.selMode = "ALL"; st.selNodeId = ""; st.batchKey = "ALL";
+      const jump = confirm("✅ Đã " + (delSrc ? "di chuyển" : "sao chép") + " thành công " + movedIds.length + " câu sang [Khối " + dGrade + " • " + dSubj + " • " + dTrackName + "]!\n\nBạn có muốn chuyển màn hình sang môn đích để kiểm tra ngay không?");
+      if (jump && h.switchBankScope) {
+        h.switchBankScope(dGrade, dSubj, dTrack);
+      } else {
+        await h.reloadBank();
+      }
+      h.showMsg("Đã " + (delSrc ? "di chuyển" : "sao chép") + " " + movedIds.length + " câu sang Khối " + dGrade + " • " + dSubj + "!", "ok");
+    } catch (err) {
+      btn.disabled = false;
+      byId("v51CmStatus").textContent = "Lỗi khi chuyển: " + (err && err.message ? err.message : err);
+    }
+  };
+}
+
+  if (byId("v48BtnMoveSubject")) byId("v48BtnMoveSubject").onclick = openCrossSubjectMoveModal;
   if (byId("v48BtnMove")) {
     byId("v48BtnMove").onclick = async () => {
       const h = ctx();

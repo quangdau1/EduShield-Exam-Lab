@@ -241,6 +241,37 @@ try {
   check("P2-B1: Trang precheck_public/index.html nap 0 loi JS", cdp.exceptions.length === 0, JSON.stringify(cdp.exceptions));
   check("P2-B2: Bien dich Dual-Layer thanh cong (Cau 4 & 57 DAT, Cau 99 vao needs_review)", rep.total === 3 && rep.q0Ok && rep.q1Ok && rep.q2Review && rep.precompiled && rep.validSig, JSON.stringify(rep));
   check("P2-B3: 100% HTML KaTeX bien dich san (17/17 CT) hien thi width > 0px & 0 nuot the <a>", rep.compiledKatexCount === 17 && rep.zeroWidth === 0 && rep.swallowedAnchors === 0, JSON.stringify(rep));
+
+  // P2-B4: Kiem chung giu xuong dong <br/> trong loi giai & phat hien cau trung / lech dap an
+  const sample2Text = [
+    "Câu 1. [TL] [VD] Tính đơn thức $S=5x^2y$.",
+    "[HDG] a). [NB]",
+    "- Dòng 1: $5$.",
+    "- Dòng 2: $2+1=3$.",
+    "b). [TH]",
+    "- Dòng 3: $S_{\\text{tổng}}=3S$.",
+    "",
+    "Câu 2. [NB] Chọn đơn thức đúng?",
+    "A. $x+1$.",
+    "[[U]]B. $2x^2y$.[[/U]]",
+    "C. $\\frac{2}{x}$.",
+    "D. $x-1$.",
+    "",
+    "Câu 3. [NB] Chọn đơn thức đúng?",
+    "[[U]]A. $x+1$.[[/U]]",
+    "B. $2x^2y$.",
+    "C. $\\frac{2}{x}$.",
+    "D. $x-1$."
+  ].join("\n");
+  const repDup = await cdp.evalJs(`(async () => {
+    await window.__esPrecheckApi.parseRaw(${JSON.stringify(sample2Text)}, "Test_Break_Dup.txt");
+    const pkg = window.__esPrecheckApi.getPackage();
+    const d = window.__esPrecheckApi.getDuplicates();
+    const rub = (pkg.items[0] && pkg.items[0].compiled && pkg.items[0].compiled.essay_rubric) || "";
+    const brCount = rub.toLowerCase().split("<br").length - 1;
+    return { brCount, dup: d };
+  })()`);
+  check("P2-B4: Giu nguyen xuong dong <br/> trong loi giai (>=4 dong) & phat hien trung de lech dap an", repDup.brCount >= 4 && repDup.dup.dupCount === 2 && repDup.dup.conflictCount === 1, JSON.stringify(repDup));
 } finally {
   cdp.close();
   srv.close();
