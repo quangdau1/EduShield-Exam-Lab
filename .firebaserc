@@ -7,6 +7,9 @@
       "hosting": {
         "exam": [
           "edushield-exam-edu"
+        ],
+        "precheck": [
+          "edushield-precheck-edu"
         ]
       }
     }

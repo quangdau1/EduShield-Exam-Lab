@@ -1,0 +1,604 @@
+import {
+  DEFAULT_RULE_PACK,
+  DEFAULT_KATEX_VERSION,
+  buildEspkg,
+  verifyEspkg,
+  lintQuestionWithPack,
+  compileRichHtml,
+  normalizeSourceText,
+  hydrateAssetsInHtml
+} from "./core/schema-v2.js";
+import { parseDocxFile, parseRawText } from "./vendor/docx-parser.js";
+
+const byId = id => document.getElementById(id);
+const esc = s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ===== TRANG THAI UNG DUNG =====
+const state = {
+  rulePack: DEFAULT_RULE_PACK,
+  fileName: "",
+  questions: [],
+  compiledPkg: null,
+  filter: "ALL",
+  embedMode: new URLSearchParams(location.search).get("mode") === "embed",
+  embedPort: null,
+  embedContext: null
+};
+
+// ===== INDEXEDDB LUU NHAP TU DONG =====
+const IDB_NAME = "EduShieldPrecheckV2";
+const IDB_STORE = "drafts";
+
+function openDraftDb() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return resolve(null);
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function saveDraftToIdb() {
+  try {
+    const db = await openDraftDb();
+    if (!db) return;
+    await new Promise(resolve => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).put({
+        fileName: state.fileName,
+        questions: state.questions,
+        savedAt: Date.now()
+      }, "latest");
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+    });
+  } catch {}
+}
+
+async function loadDraftFromIdb() {
+  try {
+    const db = await openDraftDb();
+    if (!db) return null;
+    return await new Promise(resolve => {
+      const tx = db.transaction(IDB_STORE, "readonly");
+      const req = tx.objectStore(IDB_STORE).get("latest");
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function clearDraftInIdb() {
+  try {
+    const db = await openDraftDb();
+    if (!db) return;
+    await new Promise(resolve => {
+      const tx = db.transaction(IDB_STORE, "readwrite");
+      tx.objectStore(IDB_STORE).delete("latest");
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+    });
+  } catch {}
+}
+
+function showMsg(text, kind = "info") {
+  const box = byId("statusMsg");
+  if (!box) return;
+  if (!text) { box.style.display = "none"; return; }
+  const styles = {
+    info: "background:#eff6ff;border:1px solid #93c5fd;color:#1e40af",
+    ok: "background:#f0fdf4;border:1px solid #86efac;color:#166534",
+    warn: "background:#fffbeb;border:1px solid #fcd34d;color:#92400e",
+    err: "background:#fef2f2;border:1px solid #fca5a5;color:#991b1b"
+  };
+  box.style.cssText = "display:block;padding:9px 12px;border-radius:9px;margin-bottom:12px;font-size:13px;font-weight:600;" + (styles[kind] || styles.info);
+  box.textContent = text;
+}
+
+async function waitForKatex(maxMs = 6000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < maxMs) {
+    if (window.katex && typeof window.katex.renderToString === "function") return window.katex;
+    await new Promise(r => setTimeout(r, 50));
+  }
+  return window.katex || null;
+}
+
+async function loadRulePack() {
+  try {
+    const custom = localStorage.getItem("es_precheck_custom_rulepack");
+    if (custom) {
+      state.rulePack = JSON.parse(custom);
+      byId("rulePackBadge").textContent = "Rule Pack v" + (state.rulePack.rule_pack_version || "custom") + " (Tùy chỉnh)";
+      return;
+    }
+    const resp = await fetch("./core/rule-packs.json", { cache: "no-cache" });
+    if (resp.ok) {
+      state.rulePack = await resp.json();
+      byId("rulePackBadge").textContent = "Rule Pack v" + (state.rulePack.rule_pack_version || "2.0.0");
+    }
+  } catch {}
+}
+
+// ===== BIEN DICH TOAN BO DANH SACH SANG CANONICAL IR =====
+async function rebuildAndRender(persist = true) {
+  const katexObj = await waitForKatex();
+  if (!state.questions.length) {
+    state.compiledPkg = null;
+    byId("summaryCard").style.display = "none";
+    byId("questionList").innerHTML = "";
+    byId("btnExportPkg").disabled = true;
+    byId("btnSendEmbed").disabled = true;
+    return;
+  }
+
+  state.compiledPkg = await buildEspkg({
+    questions: state.questions,
+    fileName: state.fileName || "De_TienKiem.docx",
+    rulePack: state.rulePack,
+    katexObj,
+    katexVersion: DEFAULT_KATEX_VERSION,
+    meta: { source_app: "edushield-precheck-v2", embed_context: state.embedContext || null }
+  });
+
+  if (persist) await saveDraftToIdb();
+  renderSummaryAndList();
+}
+
+function renderSummaryAndList() {
+  const pkg = state.compiledPkg;
+  if (!pkg) return;
+  const s = pkg.audit_summary;
+  byId("summaryCard").style.display = "block";
+  byId("btnExportPkg").disabled = false;
+  byId("btnSendEmbed").disabled = false;
+
+  const badgeStatus = s.audit_passed
+    ? '<span class="pill pill-ok">✅ ĐẠT CHUẨN 100% — SẴN SÀNG XUẤT</span>'
+    : '<span class="pill pill-warn">⚠️ CÒN ' + s.failed_count + ' CÂU CẦN RÀ SOÁT</span>';
+
+  byId("statsBar").innerHTML =
+    badgeStatus +
+    '<div class="stat-box">Tổng câu: <b>' + s.total + '</b></div>' +
+    '<div class="stat-box">Đạt chuẩn: <b style="color:#15803d">' + s.passed_count + '</b></div>' +
+    '<div class="stat-box">Cần rà soát: <b style="color:' + (s.failed_count ? "#b91c1c" : "#15803d") + '">' + s.failed_count + '</b></div>' +
+    '<div class="stat-box">Công thức đã biên dịch: <b>' + s.math_count + '</b></div>' +
+    '<div class="stat-box">Ảnh CAS: <b>' + s.asset_count + '</b></div>';
+
+  const listEl = byId("questionList");
+  const assets = pkg.assets || {};
+  const htmlParts = [];
+
+  pkg.items.forEach((item, idx) => {
+    const src = item.source;
+    const cmp = item.compiled;
+    const aud = item.audit;
+
+    if (state.filter === "REVIEW" && !aud.needs_review) return;
+    if (["mc", "tf", "essay", "short"].includes(state.filter) && src.type !== state.filter) return;
+
+    const typeLabel = src.type === "mc" ? "Trắc nghiệm" : (src.type === "tf" ? "Đúng/Sai" : (src.type === "essay" ? "Tự luận" : "Điền ngắn"));
+    const stemHtml = hydrateAssetsInHtml(cmp.stem_html, assets);
+
+    let bodyExtra = "";
+    if (src.type === "mc") {
+      bodyExtra = '<div class="q-opts">' + (cmp.options || []).map((o, oi) =>
+        '<div class="opt-row' + (oi === src.correct_index ? " ans" : "") + '"><b>' + String.fromCharCode(65 + oi) + '.</b> ' + hydrateAssetsInHtml(o, assets) + '</div>'
+      ).join("") + '</div>';
+    } else if (src.type === "tf") {
+      bodyExtra = '<div style="margin-top:8px;display:grid;gap:6px">' + (cmp.tf_statements || []).map((st, ti) =>
+        '<div class="opt-row' + (src.tf_answers[ti] ? " ans" : "") + '"><b>' + esc(st.key || "abcd"[ti]) + ')</b> ' +
+        (st.sub_level ? '<span class="es-lv-sub">[' + esc(st.sub_level) + ']</span> ' : "") +
+        hydrateAssetsInHtml(st.html, assets) + ' <b style="float:right">' + (src.tf_answers[ti] ? "ĐÚNG" : "SAI") + '</b></div>'
+      ).join("") + '</div>';
+    } else if (src.type === "short") {
+      bodyExtra = '<div style="margin-top:8px"><span class="pill pill-ok">Đáp án điền ngắn: ' + esc(src.short_answer || "(trống)") + '</span></div>';
+    }
+
+    const solHtml = hydrateAssetsInHtml(src.type === "essay" ? (cmp.essay_rubric || cmp.hdg) : cmp.hdg, assets);
+    const hdgBlock = solHtml
+      ? '<div class="hdg-box"><b>' + (src.type === "essay" ? "[Tự luận] Hướng dẫn chấm / Biểu điểm:" : "Hướng dẫn giải [HDG]:") + '</b><br/>' + solHtml + '</div>'
+      : "";
+
+    const issueBlock = (aud.issues && aud.issues.length)
+      ? '<div class="issue-box">' + aud.issues.map(is =>
+          '<div>' + (is.severity === "error" ? "❌" : "⚠️") + ' <b>[' + esc(is.fieldLabel) + ']</b> ' + esc(is.reason) + '</div>'
+        ).join("") + '</div>'
+      : "";
+
+    htmlParts.push(
+      '<article class="q-card' + (aud.needs_review ? " bad" : "") + '" data-qidx="' + idx + '">' +
+        '<div class="q-head">' +
+          '<div class="q-meta">' +
+            '<b>Câu ' + (idx + 1) + '</b>' +
+            '<span class="badge badge-type">' + typeLabel + '</span>' +
+            '<span class="badge badge-lv">[' + esc(src.level) + ']</span>' +
+            (aud.ok ? '<span class="pill pill-ok">✅ Đạt chuẩn (' + aud.math_count + ' CT)</span>' : '<span class="pill pill-err">⚠️ Cần rà soát</span>') +
+          '</div>' +
+          '<div style="display:flex;gap:6px">' +
+            '<button type="button" class="btn btn-pri btn-sm" data-edit-idx="' + idx + '">✏️ Sửa 2 cột</button>' +
+            '<button type="button" class="btn btn-out btn-sm" data-del-idx="' + idx + '">Xóa</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="q-stem">' + stemHtml + '</div>' +
+        bodyExtra + hdgBlock + issueBlock +
+      '</article>'
+    );
+  });
+
+  listEl.innerHTML = htmlParts.length ? htmlParts.join("") : '<div class="card" style="text-align:center;color:#64748b">Không có câu hỏi nào khớp bộ lọc đang chọn.</div>';
+
+  listEl.querySelectorAll("[data-edit-idx]").forEach(btn => {
+    btn.onclick = () => openTwoColEditor(Number(btn.dataset.editIdx));
+  });
+  listEl.querySelectorAll("[data-del-idx]").forEach(btn => {
+    btn.onclick = async () => {
+      const i = Number(btn.dataset.delIdx);
+      if (!confirm("Xóa Câu " + (i + 1) + " khỏi phiên tiền kiểm?")) return;
+      state.questions.splice(i, 1);
+      await rebuildAndRender(true);
+    };
+  });
+}
+
+// ===== HOP SUA 2 COT (GOC <-> BIEN DICH KATEX TUC THI) =====
+function openTwoColEditor(idx) {
+  const q = JSON.parse(JSON.stringify(state.questions[idx]));
+  const modal = byId("editModal");
+  const isMc = q.type === "mc";
+  const isTf = q.type === "tf";
+  const isEssay = q.type === "essay";
+  const isShort = q.type === "short";
+
+  const extraFields = isMc
+    ? (q.options || []).map((o, oi) =>
+        '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:700"><input type="radio" name="edMcAns" value="' + oi + '"' + (oi === q.correct_index ? " checked" : "") + ' /> Phương án ' + String.fromCharCode(65 + oi) + ' (chọn làm đáp án đúng)</label>' +
+        '<textarea rows="2" class="ed-opt" data-oi="' + oi + '" style="font-family:monospace;font-size:12.5px">' + esc(o || "") + '</textarea></div>'
+      ).join("")
+    : (isTf
+      ? (q.tf_statements || []).map((st, ti) =>
+          '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:700"><input type="checkbox" class="ed-tf-ans" data-ti="' + ti + '"' + (q.tf_answers && q.tf_answers[ti] ? " checked" : "") + ' /> Ý ' + esc(st.key || "abcd"[ti]) + ') (tích nếu ĐÚNG)</label>' +
+          '<textarea rows="2" class="ed-tf-txt" data-ti="' + ti + '" style="font-family:monospace;font-size:12.5px">' + esc((st && st.html) || "") + '</textarea></div>'
+        ).join("")
+      : (isShort
+        ? '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:700">Đáp án điền ngắn (ngăn cách nhiều giá trị bằng |)</label><input type="text" id="edShortAns" value="' + esc(q.short_answer || "") + '" /></div>'
+        : ""));
+
+  modal.style.display = "flex";
+  modal.innerHTML =
+    '<div class="modal-box">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:12px">' +
+        '<div><h3 style="margin:0;color:#1e3a8a">Sửa 2 cột &amp; Kiểm định KaTeX tức thì — Câu ' + (idx + 1) + '</h3><div id="edAuditBar" style="margin-top:4px;font-size:12.5px"></div></div>' +
+        '<button type="button" id="edClose" class="btn btn-out btn-sm">Đóng</button>' +
+      '</div>' +
+      '<div class="edit-grid">' +
+        '<div>' +
+          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">Đề bài (LaTeX nằm trong $...$)</label><textarea id="edStem" rows="4" style="font-family:monospace;font-size:12.5px">' + esc(q.stem_html || "") + '</textarea></div>' +
+          extraFields +
+          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">' + (isEssay ? "Hướng dẫn chấm / Biểu điểm" : "Hướng dẫn giải [HDG]") + '</label><textarea id="edHdg" rows="4" style="font-family:monospace;font-size:12.5px">' + esc((isEssay ? (q.essay_rubric || q.hdg) : q.hdg) || "") + '</textarea></div>' +
+        '</div>' +
+        '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
+          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px">Bản biên dịch KaTeX tĩnh (giống 100% khi lên Ngân hàng &amp; Phòng thi)</div>' +
+          '<div id="edLiveCompiled" style="font-size:14px;line-height:1.65"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0">' +
+        '<button type="button" id="edAutoClean" class="btn btn-out btn-sm">✨ Tự dọn theo Rule Pack</button>' +
+        '<button type="button" id="edCancel" class="btn btn-out btn-sm">Hủy</button>' +
+        '<button type="button" id="edSave" class="btn btn-ok btn-sm">Lưu &amp; Biên dịch lại</button>' +
+      '</div>' +
+    '</div>';
+
+  function pullDraft() {
+    q.stem_html = byId("edStem").value;
+    if (isMc) {
+      modal.querySelectorAll(".ed-opt").forEach(ta => { q.options[Number(ta.dataset.oi)] = ta.value; });
+      const checked = modal.querySelector('input[name="edMcAns"]:checked');
+      if (checked) q.correct_index = Number(checked.value);
+    } else if (isTf) {
+      modal.querySelectorAll(".ed-tf-txt").forEach(ta => { q.tf_statements[Number(ta.dataset.ti)].html = ta.value; });
+      q.tf_answers = Array.from(modal.querySelectorAll(".ed-tf-ans")).map(cb => cb.checked);
+    } else if (isShort && byId("edShortAns")) {
+      q.short_answer = byId("edShortAns").value.trim();
+    }
+    if (isEssay) {
+      q.essay_rubric = byId("edHdg").value;
+      q.hdg = byId("edHdg").value;
+    } else {
+      q.hdg = byId("edHdg").value;
+    }
+  }
+
+  function refreshLive() {
+    pullDraft();
+    const aud = lintQuestionWithPack(q, window.katex, state.rulePack);
+    const ab = byId("edAuditBar");
+    if (aud.ok) {
+      ab.innerHTML = '<span class="pill pill-ok">✅ ĐẠT CHUẨN 100% — ' + aud.mathCount + ' công thức biên dịch sạch</span>';
+    } else {
+      ab.innerHTML = '<span class="pill pill-err">⚠️ Còn ' + aud.errorCount + ' lỗi:</span> ' +
+        aud.issues.map(x => '<span style="color:#b91c1c">[' + esc(x.fieldLabel) + '] ' + esc(x.reason) + '</span>').join(" • ");
+    }
+    const assets = (state.compiledPkg && state.compiledPkg.assets) || {};
+    let html = '<div><b>Đề bài:</b><br/>' + hydrateAssetsInHtml(compileRichHtml(q.stem_html, window.katex, state.rulePack, { formatSubItems: true }).html, assets) + '</div>';
+    if (isMc) {
+      html += '<div style="margin-top:8px">' + (q.options || []).map((o, oi) =>
+        '<div class="opt-row' + (oi === q.correct_index ? " ans" : "") + '" style="margin-bottom:4px"><b>' + String.fromCharCode(65 + oi) + '.</b> ' +
+        hydrateAssetsInHtml(compileRichHtml(o, window.katex, state.rulePack).html, assets) + '</div>'
+      ).join("") + '</div>';
+    } else if (isTf) {
+      html += '<div style="margin-top:8px">' + (q.tf_statements || []).map((st, ti) =>
+        '<div class="opt-row' + (q.tf_answers && q.tf_answers[ti] ? " ans" : "") + '" style="margin-bottom:4px"><b>' + esc(st.key || "abcd"[ti]) + ')</b> ' +
+        hydrateAssetsInHtml(compileRichHtml(st.html, window.katex, state.rulePack).html, assets) + '</div>'
+      ).join("") + '</div>';
+    }
+    const sol = isEssay ? (q.essay_rubric || q.hdg) : q.hdg;
+    if (sol) {
+      html += '<div class="hdg-box"><b>Lời giải / Biểu điểm:</b><br/>' +
+        hydrateAssetsInHtml(compileRichHtml(sol, window.katex, state.rulePack, { formatSubItems: true }).html, assets) + '</div>';
+    }
+    byId("edLiveCompiled").innerHTML = html;
+  }
+
+  modal.querySelectorAll("textarea, input").forEach(el => { el.oninput = refreshLive; el.onchange = refreshLive; });
+  byId("edClose").onclick = () => { modal.style.display = "none"; };
+  byId("edCancel").onclick = () => { modal.style.display = "none"; };
+  byId("edAutoClean").onclick = () => {
+    byId("edStem").value = normalizeSourceText(byId("edStem").value, state.rulePack);
+    modal.querySelectorAll(".ed-opt, .ed-tf-txt").forEach(ta => { ta.value = normalizeSourceText(ta.value, state.rulePack); });
+    byId("edHdg").value = normalizeSourceText(byId("edHdg").value, state.rulePack);
+    refreshLive();
+  };
+  byId("edSave").onclick = async () => {
+    pullDraft();
+    state.questions[idx] = q;
+    modal.style.display = "none";
+    await rebuildAndRender(true);
+  };
+  refreshLive();
+}
+
+// ===== HOP XEM / NAP RULE PACK JSON =====
+function openRulePackModal() {
+  const modal = byId("ruleModal");
+  modal.style.display = "flex";
+  modal.innerHTML =
+    '<div class="modal-box" style="width:min(780px,100%)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
+        '<h3 style="margin:0;color:#1e3a8a">⚙️ Rule Pack Khai báo (JSON) — Không cần sửa mã lõi</h3>' +
+        '<button type="button" id="rpClose" class="btn btn-out btn-sm">Đóng</button>' +
+      '</div>' +
+      '<textarea id="rpJsonArea" rows="16" style="font-family:monospace;font-size:12px">' + esc(JSON.stringify(state.rulePack, null, 2)) + '</textarea>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">' +
+        '<button type="button" id="rpReset" class="btn btn-out btn-sm">Khôi phục mặc định</button>' +
+        '<button type="button" id="rpApply" class="btn btn-pri btn-sm">Áp dụng &amp; Biên dịch lại</button>' +
+      '</div>' +
+    '</div>';
+  byId("rpClose").onclick = () => { modal.style.display = "none"; };
+  byId("rpReset").onclick = async () => {
+    localStorage.removeItem("es_precheck_custom_rulepack");
+    state.rulePack = DEFAULT_RULE_PACK;
+    await loadRulePack();
+    modal.style.display = "none";
+    await rebuildAndRender(true);
+    showMsg("Đã khôi phục Rule Pack mặc định.", "ok");
+  };
+  byId("rpApply").onclick = async () => {
+    try {
+      const parsed = JSON.parse(byId("rpJsonArea").value);
+      state.rulePack = parsed;
+      localStorage.setItem("es_precheck_custom_rulepack", JSON.stringify(parsed));
+      byId("rulePackBadge").textContent = "Rule Pack v" + (parsed.rule_pack_version || "custom") + " (Tùy chỉnh)";
+      modal.style.display = "none";
+      await rebuildAndRender(true);
+      showMsg("Đã áp dụng Rule Pack mới và biên dịch lại toàn bộ câu hỏi.", "ok");
+    } catch (e) {
+      alert("JSON không hợp lệ: " + e.message);
+    }
+  };
+}
+
+// ===== NHAP LIEU (.docx / .txt / .md / .espkg.json) =====
+async function handleFile(file) {
+  if (!file) return;
+  showMsg("Đang phân tích và biên dịch tệp '" + file.name + "'...", "info");
+  try {
+    const name = file.name || "De_TienKiem";
+    if (/\.json$/i.test(name)) {
+      const txt = await file.text();
+      const obj = JSON.parse(txt);
+      if (obj && obj.schema_version === "2.0" && Array.isArray(obj.items)) {
+        const ver = await verifyEspkg(obj);
+        state.fileName = obj.file_name || name;
+        const assets = obj.assets || {};
+        state.questions = obj.items.map(it => {
+          const s = { ...it.source };
+          s.stem_html = hydrateAssetsInHtml(s.stem_html, assets);
+          if (Array.isArray(s.options)) s.options = s.options.map(o => hydrateAssetsInHtml(o, assets));
+          if (Array.isArray(s.tf_statements)) s.tf_statements = s.tf_statements.map(st => ({ ...st, html: hydrateAssetsInHtml(st.html, assets) }));
+          s.hdg = hydrateAssetsInHtml(s.hdg, assets);
+          s.essay_rubric = hydrateAssetsInHtml(s.essay_rubric, assets);
+          return s;
+        });
+        await rebuildAndRender(true);
+        showMsg(
+          ver.valid_signature
+            ? "✅ Đã mở gói .espkg.json hợp lệ (chữ ký SHA-256 khớp 100%)."
+            : "⚠️ Gói .espkg.json có cảnh báo chữ ký: " + ver.errors.join(" "),
+          ver.valid_signature ? "ok" : "warn"
+        );
+        return;
+      }
+      throw new Error("Tệp JSON không phải định dạng chuẩn .espkg.json v2.0.");
+    }
+
+    let parsed;
+    if (/\.docx$/i.test(name)) {
+      parsed = await parseDocxFile(file, "auto");
+    } else {
+      const txt = await file.text();
+      parsed = await parseRawText(txt, name, "auto");
+    }
+    state.fileName = name;
+    state.questions = parsed.questions || [];
+    byId("fileInfo").textContent = "Đang kiểm định: " + name + " (" + state.questions.length + " câu)";
+    await rebuildAndRender(true);
+    const s = state.compiledPkg && state.compiledPkg.audit_summary;
+    showMsg(
+      s && s.audit_passed
+        ? `✅ Đạt chuẩn 100%: Đã biên dịch ${s.math_count} công thức trên ${s.total} câu — sẵn sàng xuất gói .espkg.json.`
+        : `⚠️ Phát hiện ${s ? s.failed_count : 0} câu cần rà soát. Hãy lọc "Chỉ câu cần rà soát" và bấm "Sửa 2 cột".`,
+      s && s.audit_passed ? "ok" : "warn"
+    );
+  } catch (err) {
+    showMsg("Lỗi đọc tệp: " + (err && err.message ? err.message : err), "err");
+  }
+}
+
+async function handleRawTextParse(rawText, label = "VanBan_DanTrucTiep.txt") {
+  const txt = String(rawText || "").trim();
+  if (!txt) return showMsg("Hãy dán nội dung câu hỏi vào ô bên phải trước.", "warn");
+  showMsg("Đang phân tích văn bản và biên dịch KaTeX...", "info");
+  const parsed = await parseRawText(txt, label, "auto");
+  state.fileName = label;
+  state.questions = parsed.questions || [];
+  byId("fileInfo").textContent = "Nguồn: " + label + " (" + state.questions.length + " câu)";
+  await rebuildAndRender(true);
+  const s = state.compiledPkg && state.compiledPkg.audit_summary;
+  showMsg(
+    s && s.audit_passed
+      ? `✅ Đạt chuẩn 100%: ${s.total} câu (${s.math_count} công thức đã biên dịch).`
+      : `⚠️ Có ${s ? s.failed_count : 0}/${s ? s.total : 0} câu cần rà soát lỗi công thức / ngữ nghĩa.`,
+    s && s.audit_passed ? "ok" : "warn"
+  );
+}
+
+// ===== XUAT GOI .espkg.json & CAU NOI EMBED MESSAGECHANNEL =====
+function downloadEspkg() {
+  const pkg = state.compiledPkg;
+  if (!pkg) return;
+  if (!pkg.audit_summary.audit_passed) {
+    const ok = confirm("Gói hiện còn " + pkg.audit_summary.failed_count + " câu chưa đạt kiểm định (Kho Nhóm/Trường sẽ chặn). Bạn vẫn muốn xuất bản nháp .espkg.json?");
+    if (!ok) return;
+  }
+  const baseName = (state.fileName || "De_TienKiem").replace(/\.[^.]+$/, "");
+  const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = baseName + ".espkg.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showMsg("Đã xuất gói " + baseName + ".espkg.json (chữ ký SHA-256: " + pkg.integrity_sha256.slice(0, 12) + "...).", "ok");
+}
+
+function isAllowedParentOrigin(origin) {
+  return origin === "https://edushield-exam-edu.web.app" ||
+    origin === "https://edushield-exam-edu.firebaseapp.com" ||
+    /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(origin) ||
+    origin === location.origin;
+}
+
+function setupEmbedBridge() {
+  if (!state.embedMode) return;
+  byId("btnSendEmbed").style.display = "inline-flex";
+  byId("embedBanner").style.display = "block";
+  byId("embedBanner").textContent = "🔗 Chế độ nhúng từ Ngân hàng câu hỏi — Đang chờ bắt tay kênh bảo mật MessageChannel...";
+
+  window.addEventListener("message", ev => {
+    if (!isAllowedParentOrigin(ev.origin)) return;
+    if (ev.data && ev.data.type === "ES_PRECHECK_INIT" && ev.ports && ev.ports[0]) {
+      state.embedPort = ev.ports[0];
+      state.embedContext = ev.data.context || {};
+      const label = state.embedContext.branchLabel || "Nhánh đang chọn";
+      byId("embedBanner").textContent = "🔗 Đã kết nối Ngân hàng câu hỏi (" + label + "). Kiểm định đạt chuẩn rồi bấm 'Chuyển thẳng vào Ngân hàng'.";
+      state.embedPort.postMessage({ type: "ES_PRECHECK_READY", rule_pack_version: state.rulePack.rule_pack_version });
+    }
+  });
+
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: "ES_PRECHECK_LOADED" }, "*");
+  }
+
+  byId("btnSendEmbed").onclick = () => {
+    const pkg = state.compiledPkg;
+    if (!pkg) return;
+    if (!pkg.audit_summary.audit_passed) {
+      if (!confirm("Vẫn còn " + pkg.audit_summary.failed_count + " câu lỗi. Bạn có chắc muốn chuyển sang Ngân hàng (Kho Nhóm/Trường sẽ giữ ở trạng thái Nháp)?")) return;
+    }
+    if (state.embedPort) {
+      state.embedPort.postMessage({ type: "ES_PRECHECK_PACKAGE", pkg });
+      showMsg("✅ Đã chuyển gói chuẩn sang Ngân hàng câu hỏi qua kênh MessageChannel.", "ok");
+    } else {
+      showMsg("Chưa bắt tay được kênh MessageChannel với trang cha — bạn có thể bấm 'Xuất gói .espkg.json' để nạp trực tiếp.", "warn");
+    }
+  };
+}
+
+// ===== KHOI TAO =====
+async function init() {
+  await loadRulePack();
+  setupEmbedBridge();
+
+  if ("serviceWorker" in navigator && !location.hostname.startsWith("127.0.0.1")) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+
+  const dz = byId("dropZone");
+  const fi = byId("fileInput");
+  dz.onclick = () => fi.click();
+  fi.onchange = () => { if (fi.files && fi.files[0]) handleFile(fi.files[0]); fi.value = ""; };
+  dz.ondragover = e => { e.preventDefault(); dz.classList.add("drag"); };
+  dz.ondragleave = () => dz.classList.remove("drag");
+  dz.ondrop = e => {
+    e.preventDefault();
+    dz.classList.remove("drag");
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  };
+
+  byId("btnParseRaw").onclick = () => handleRawTextParse(byId("rawInput").value);
+  byId("filterMode").onchange = e => { state.filter = e.target.value; renderSummaryAndList(); };
+  byId("btnAutoHealAll").onclick = async () => {
+    await rebuildAndRender(true);
+    showMsg("Đã chuẩn hóa & biên dịch lại toàn bộ theo Rule Pack v" + (state.rulePack.rule_pack_version || "2.0.0") + ".", "ok");
+  };
+  byId("btnExportPkg").onclick = downloadEspkg;
+  byId("btnRulePack").onclick = openRulePackModal;
+  byId("btnClearDraft").onclick = async () => {
+    if (state.questions.length && !confirm("Xóa toàn bộ bài đang làm dở trong nháp IndexedDB?")) return;
+    state.questions = [];
+    state.fileName = "";
+    byId("fileInfo").textContent = "";
+    byId("rawInput").value = "";
+    await clearDraftInIdb();
+    await rebuildAndRender(false);
+    showMsg("Đã xóa nháp sạch sẽ.", "info");
+  };
+
+  // Khoi phuc ban nhap tu IndexedDB (neu co)
+  const draft = await loadDraftFromIdb();
+  if (draft && Array.isArray(draft.questions) && draft.questions.length) {
+    state.fileName = draft.fileName || "BanNhap_KhoiPhuc.docx";
+    state.questions = draft.questions;
+    byId("fileInfo").textContent = "Đã tự khôi phục bản nháp: " + state.fileName + " (" + state.questions.length + " câu)";
+    await rebuildAndRender(false);
+  }
+
+  // API phuc vu Cong Kiem dinh Chrome that (tests/precheck_gate.mjs)
+  window.__esPrecheckApi = {
+    parseRaw: handleRawTextParse,
+    getPackage: () => state.compiledPkg,
+    verifyPackage: verifyEspkg,
+    getState: () => ({ count: state.questions.length, rulePackVersion: state.rulePack.rule_pack_version })
+  };
+}
+
+init();

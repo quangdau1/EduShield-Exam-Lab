@@ -1,0 +1,57 @@
+{
+  "rule_pack_version": "2.0.0",
+  "updated_at": "2026-12-23",
+  "description": "EduShield Precheck Rule Pack — Sua phong MathType, Kiem dinh ngu nghia boc hoi cong thuc & Chan dinh loi giai",
+  "math_font_repairs": [
+    { "pattern": "\\bm\\?i\\b", "flags": "gi", "replace": "\\text{mới}", "note": "mới" },
+    { "pattern": "\\bt\\?ng\\b", "flags": "gi", "replace": "\\text{tổng}", "note": "tổng" },
+    { "pattern": "\\bc\\?(?=[\\s},.)\\]_^]|$)", "flags": "gi", "replace": "\\text{cũ}", "note": "cũ" },
+    { "pattern": "\\b[đd]\\?u\\b", "flags": "gi", "replace": "\\text{đầu}", "note": "đầu" },
+    { "pattern": "\\bl\\?n\\b", "flags": "gi", "replace": "\\text{lớn}", "note": "lớn" },
+    { "pattern": "\\bnh\\?(?=[\\s},.)\\]_^]|$)", "flags": "gi", "replace": "\\text{nhỏ}", "note": "nhỏ" },
+    { "pattern": "\\bt\\?i\\b", "flags": "gi", "replace": "\\text{tối}", "note": "tối" },
+    { "pattern": "\\bth\\?c\\b", "flags": "gi", "replace": "\\text{thực}", "note": "thực" },
+    { "pattern": "\\bhi\\?u\\b", "flags": "gi", "replace": "\\text{hiệu}", "note": "hiệu" },
+    { "pattern": "\\bch\\?nh\\b", "flags": "gi", "replace": "\\text{chính}", "note": "chính" },
+    { "pattern": "\\bnh\\?t\\b", "flags": "gi", "replace": "\\text{nhất}", "note": "nhất" },
+    { "pattern": "\\bg\\?c\\b", "flags": "gi", "replace": "\\text{gốc}", "note": "gốc" },
+    { "pattern": "\\btr\\?c\\b", "flags": "gi", "replace": "\\text{trước}", "note": "trước" },
+    { "pattern": "\\bk\\?t\\b", "flags": "gi", "replace": "\\text{kết}", "note": "kết" },
+    { "pattern": "\\bqu\\?(?=[\\s},.)\\]_^]|$)", "flags": "gi", "replace": "\\text{quả}", "note": "quả" },
+    { "pattern": "\\bb\\?c\\b", "flags": "gi", "replace": "\\text{bậc}", "note": "bậc" },
+    { "pattern": "\\bc\\?p\\b", "flags": "gi", "replace": "\\text{cấp}", "note": "cấp" },
+    { "pattern": "\\bph\\?(?=[\\s},.)\\]_^]|$)", "flags": "gi", "replace": "\\text{phụ}", "note": "phụ" }
+  ],
+  "semantic_evaporation_rules": [
+    {
+      "id": "EVAP_SUBITEM_DOT",
+      "pattern": "(?:^|\\n|\\s)[a-d]\\)\\s*(?:\\[[A-ZĐ]{1,4}\\]\\s*)?\\.(?:\\s|$)",
+      "flags": "gi",
+      "message": "Nghi bốc hơi công thức: ý con chỉ còn dấu chấm ngay sau nhãn a)/b)/c)/d)."
+    },
+    {
+      "id": "EVAP_COLON_DOT",
+      "pattern": "(?:phương\\s+trình|biểu\\s+thức|thay\\s+vào|ta\\s+có|suy\\s+ra|kết\\s+quả|tính)\\s*:\\s*\\.(?:\\s|$)",
+      "flags": "gi",
+      "message": "Nghi bốc hơi công thức: sau dấu hai chấm không có biểu thức (chỉ còn dấu chấm)."
+    },
+    {
+      "id": "EVAP_DANGLING_NOUN_DOT",
+      "pattern": "\\b(?:tổng|hiệu|tích|thương|đơn\\s+thức|đa\\s+thức|giá\\s+trị\\s+của\\s+đơn\\s+thức)\\s+\\.",
+      "flags": "gi",
+      "message": "Nghi bốc hơi công thức: khoảng trắng bất thường trước dấu chấm (thiếu ký hiệu toán học)."
+    },
+    {
+      "id": "EVAP_SO_SANH_VA",
+      "pattern": "\\bso\\s+sánh\\s+và\\s*:\\s*và\\s*\\.",
+      "flags": "gi",
+      "message": "Nghi bốc hơi công thức: cụm 'So sánh ... và ...' bị mất biểu thức."
+    }
+  ],
+  "option_leak_regex": "(?:hướng\\s+dẫn|lời\\s+giải|giải\\s+thích|đáp\\s+án\\s+đúng|ta\\s+có\\s*:|xét\\s+)",
+  "limits": {
+    "max_image_kb": 450,
+    "min_leak_length": 220,
+    "max_option_len_ratio": 3.0
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "EduShield Trạm Tiền kiểm Đề thi",
+  "short_name": "EduShield Tiền kiểm",
+  "description": "Công cụ tiền kiểm, biên dịch sẵn KaTeX & đóng gói .espkg.json độc lập (chạy offline, 0 Firebase).",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#1e3a8a",
+  "icons": []
+}
