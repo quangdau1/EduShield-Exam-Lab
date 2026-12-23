@@ -28,10 +28,14 @@ export function normalizeForDedup(html) {
   s = s.replace(/\[\[\/?U\]\]/gi, "");
   s = s.replace(/^(?:câu|bài|question)\s*\d+\s*[:.)]\s*/i, "");
   s = s.replace(/\[\s*(?:NB|TH|VD|VDC|PT|ToH|ĐG|ST|TL|Tự\s*luận|TF|ĐS|TLN|MC)\s*\]/gi, " ");
-  // Chuan hoa nhe LaTeX nhung giu nguyen so lieu va phep toan
-  s = s.replace(/\\(?:left|right|quad|qquad|,|;|!|displaystyle)\b/g, " ");
-  s = s.replace(/\{([a-zA-Z0-9])\}/g, "$1");
+  // Chuan hoa ky hieu LaTeX tuong duong de khong bao gia lech dap an do khac dau cach / \text / $
+  s = s.replace(/\\(?:text|mathrm|textbf|textit|operatorname)\s*\{([^{}]*)\}/g, "$1");
+  s = s.replace(/\\(?:left|right|quad|qquad|,|;|!|displaystyle|limits)\b/g, " ");
+  s = s.replace(/\\cdot\b/g, "*").replace(/\\times\b/g, "*").replace(/[·×]/g, "*");
+  s = s.replace(/\{([a-zA-Z0-9\u00C0-\u1EF9]+)\}/g, "$1");
+  s = s.replace(/\$/g, "");
   s = s.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
+  s = s.replace(/\s*([=+\-*/^_(),.:;])\s*/g, "$1");
   return s.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
@@ -100,7 +104,7 @@ export async function computeQuestionFingerprints(q) {
     ansSig = keys.join(" || ");
   } else {
     optSig = "ESSAY";
-    ansSig = normalizeForDedup(q.essay_rubric || q.hdg || "").slice(0, 120);
+    ansSig = normalizeForDedup(q.essay_rubric || q.hdg || "");
   }
 
   const stemHash = await sha256Short(type + "::" + normStem + "::" + imgHash, 24);
@@ -128,16 +132,9 @@ export async function analyzeDuplicates(incomingQs, existingEntries) {
   const byStem = new Map();
   const existingPool = [];
 
+  // Luon tinh tuoi dau van tay tu noi dung that (tranh lech gia do ans_hash cu luu trong DB)
   for (const [id, q] of liveExisting) {
-    const fp = (q.stem_hash && q.content_hash && q.ans_hash)
-      ? {
-          stem_hash: q.stem_hash, content_hash: q.content_hash, ans_hash: q.ans_hash,
-          img_hash: q.img_hash || "noimg", variant_sig: q.variant_group_id || "",
-          _normStem: normalizeForDedup(q.stem_html || ""),
-          _nums: extractNumbersKey(normalizeForDedup(q.stem_html || "")),
-          _tokens: buildTokenSet(normalizeForDedup(q.stem_html || ""))
-        }
-      : await computeQuestionFingerprints(q);
+    const fp = await computeQuestionFingerprints(q);
     const rec = { id, q, fp };
     existingPool.push(rec);
     if (q.lineage_id && !byLineage.has(q.lineage_id)) byLineage.set(q.lineage_id, rec);
@@ -156,9 +153,15 @@ export async function analyzeDuplicates(incomingQs, existingEntries) {
     // Tang 1: Trung pha he lineage_id
     if (q.lineage_id && byLineage.has(q.lineage_id)) {
       match = byLineage.get(q.lineage_id);
-      status = "lineage_dup";
-      score = 1;
-      note = "Đã từng đẩy câu này lên kho đích (cùng phả hệ)";
+      if (match.fp.ans_hash && fp.ans_hash && match.fp.ans_hash !== fp.ans_hash) {
+        status = "ans_conflict";
+        score = 1;
+        note = "CẢNH BÁO: Cùng câu trong kho nhưng LỆCH ĐÁP ÁN / BIỂU ĐIỂM!";
+      } else {
+        status = "lineage_dup";
+        score = 1;
+        note = "Đã từng đẩy câu này lên kho đích (cùng phả hệ)";
+      }
     }
     // Tang 2a: Trung noi dung + cung anh -> kiem tra lech dap an
     else if (byContent.has(fp.content_hash)) {
@@ -226,9 +229,7 @@ export async function scanExistingDuplicates(entries) {
   const live = entries.filter(([id, q]) => id !== "__meta_taxonomy" && q && !q.is_meta && q.status !== "archived");
   const groups = new Map();
   for (const [id, q] of live) {
-    const fp = (q.stem_hash && q.content_hash && q.ans_hash)
-      ? { stem_hash: q.stem_hash, content_hash: q.content_hash, ans_hash: q.ans_hash }
-      : await computeQuestionFingerprints(q);
+    const fp = await computeQuestionFingerprints(q);
     const key = fp.stem_hash;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push({ id, q, fp });
@@ -238,7 +239,6 @@ export async function scanExistingDuplicates(entries) {
     if (items.length < 2) continue;
     const ansSet = new Set(items.map(x => x.fp.ans_hash).filter(Boolean));
     const hasConflict = ansSet.size > 1;
-    // Cham diem chat luong de goi y ban khuyen giu (co HDG, da duyet, khong loi anh)
     items.sort((a, b) => {
       const sc = x => (x.q.status === "approved" ? 40 : 0) + (x.q.hdg ? 30 : 0) + (String(x.q.stem_html || "").includes("$") ? 15 : 0) - (x.q.created_at ? 0 : 5);
       return sc(b) - sc(a);

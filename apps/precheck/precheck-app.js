@@ -446,7 +446,7 @@ function openTwoColEditor(idx) {
             '<textarea id="edHdg" rows="9" spellcheck="false" data-field="hdg" style="font-family:monospace;font-size:12.5px">' + esc((isEssay ? (q.essay_rubric || q.hdg) : q.hdg) || "") + '</textarea></div>' +
         '</div>' +
         '<div id="edRightPane" style="min-height:0;overflow-y:auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
-          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><span>Bản biên dịch KaTeX tĩnh (tự bám theo ô đang sửa)</span><span style="font-size:11px;color:#64748b">Khung đỏ = lỗi cần sửa</span></div>' +
+          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><span>Bản biên dịch KaTeX tĩnh • <span id="edSyncBadge" style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:99px;font-size:11px">Đang bám: Đề bài</span></span><span style="font-size:11px;color:#64748b">Khung đỏ = lỗi cần sửa</span></div>' +
           '<div id="edLiveCompiled" style="font-size:14px;line-height:1.65"></div>' +
         '</div>' +
       '</div>' +
@@ -481,13 +481,28 @@ function openTwoColEditor(idx) {
 
   function highlightActivePreview(fk, doScroll = true) {
     activeField = normFieldKey(fk);
+    const b = byId("edSyncBadge");
+    if (b) {
+      const lbl = activeField === "stem_html" ? "Đề bài" : (activeField === "hdg" ? (isEssay ? "Biểu điểm" : "[HDG]") : (activeField.startsWith("options.") ? "Phương án " + String.fromCharCode(65 + Number(activeField.split(".")[1] || 0)) : (activeField.startsWith("tf.") ? "Ý " + "abcd"[Number(activeField.split(".")[1] || 0)] + ")" : activeField)));
+      b.textContent = "Đang bám: " + lbl;
+    }
     const pv = byId("edLiveCompiled");
+    const pane = byId("edRightPane");
     if (!pv) return;
     pv.querySelectorAll("[data-pv-field]").forEach(el => {
       const hit = el.dataset.pvField === activeField;
-      el.style.outline = hit ? "2px solid #3b82f6" : "";
+      el.style.borderLeft = hit ? "4px solid #2563eb" : "4px solid transparent";
+      el.style.boxShadow = hit ? "inset 0 0 0 1.5px #3b82f6" : "";
       el.style.background = hit ? "#eff6ff" : "";
-      if (hit && doScroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (hit && doScroll) {
+        if (pane) {
+          const pRect = pane.getBoundingClientRect();
+          const eRect = el.getBoundingClientRect();
+          pane.scrollTo({ top: Math.max(0, pane.scrollTop + (eRect.top - pRect.top) - 42), behavior: "smooth" });
+        } else {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
     });
   }
 

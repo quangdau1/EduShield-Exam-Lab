@@ -1,5 +1,6 @@
 import { db, ref, update } from "./firebase-core.js";
 import { escapeHtml } from "./rbac.js";
+import { computeQuestionFingerprints } from "./qbank-dedup.js";
 import { shieldMath, unshieldMath, auditQuestionMath, sanitizeRichMathText, renderSafeRichText, hydrateSafeMath } from "./safe-math-renderer.js";
 
 const byId = id => document.getElementById(id);
@@ -68,7 +69,7 @@ function openQuickFixModal({ title, q, onSave }) {
             '<textarea id="v49QfHdg" rows="9" spellcheck="false" data-field="hdg" style="width:100%;font-family:monospace;font-size:12.5px;border:1.5px solid #cbd5e1;border-radius:8px;padding:7px">' + escapeHtml((isEssay ? (draft.essay_rubric || draft.hdg) : draft.hdg) || "") + '</textarea></div>' +
         '</div>' +
         '<div id="v49QfRightPane" style="min-height:0;overflow-y:auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
-          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><span>Xem trước Safe-DOM KaTeX tức thì (tự bám theo ô đang sửa)</span><span style="font-size:11px;color:#64748b">Khung đỏ = lỗi cần sửa</span></div>' +
+          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><span>Xem trước Safe-DOM KaTeX tức thì • <span id="v49QfSyncBadge" style="background:#dbeafe;color:#1e40af;padding:2px 7px;border-radius:99px;font-size:11px">Đang bám: Đề bài</span></span><span style="font-size:11px;color:#64748b">Khung đỏ = lỗi cần sửa</span></div>' +
           '<div id="v49QfLivePreview" style="font-size:14px;line-height:1.65"></div>' +
         '</div>' +
       '</div>' +
@@ -98,15 +99,36 @@ function openQuickFixModal({ title, q, onSave }) {
     }
   }
 
+  const fieldLabelMap = k => {
+    if (k === "stem_html") return "Đề bài";
+    if (k === "hdg") return isEssay ? "Hướng dẫn chấm / Biểu điểm" : "Hướng dẫn giải [HDG]";
+    if (k === "short_answer") return "Đáp án điền ngắn";
+    if (k.startsWith("options.")) return "Phương án " + String.fromCharCode(65 + Number(k.split(".")[1] || 0));
+    if (k.startsWith("tf.")) return "Ý " + ("abcd"[Number(k.split(".")[1] || 0)] || "") + ")";
+    return k;
+  };
+
   function highlightActivePreviewSection(fldKey, doScroll = true) {
     activeField = normFieldKey(fldKey);
+    const badge = byId("v49QfSyncBadge");
+    if (badge) badge.textContent = "Đang bám: " + fieldLabelMap(activeField);
     const pv = byId("v49QfLivePreview");
+    const pane = byId("v49QfRightPane");
     if (!pv) return;
     pv.querySelectorAll("[data-pv-field]").forEach(el => {
       const isHit = el.dataset.pvField === activeField;
-      el.style.outline = isHit ? "2px solid #3b82f6" : "";
+      el.style.borderLeft = isHit ? "4px solid #2563eb" : "4px solid transparent";
+      el.style.boxShadow = isHit ? "inset 0 0 0 1.5px #3b82f6" : "";
       el.style.background = isHit ? "#eff6ff" : "";
-      if (isHit && doScroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (isHit && doScroll) {
+        if (pane) {
+          const pRect = pane.getBoundingClientRect();
+          const eRect = el.getBoundingClientRect();
+          pane.scrollTo({ top: Math.max(0, pane.scrollTop + (eRect.top - pRect.top) - 42), behavior: "smooth" });
+        } else {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
     });
   }
 
@@ -252,6 +274,19 @@ function openQuickFixModal({ title, q, onSave }) {
     el.oninput = () => refreshLivePreview(false);
     el.onfocus = () => highlightActivePreviewSection(el.dataset.field, true);
     el.onclick = () => highlightActivePreviewSection(el.dataset.field, true);
+    if (el.tagName === "TEXTAREA") {
+      el.onscroll = () => {
+        const maxTa = el.scrollHeight - el.clientHeight;
+        if (maxTa <= 20) return;
+        const pane = byId("v49QfRightPane");
+        const sec = byId("v49QfLivePreview") && byId("v49QfLivePreview").querySelector('[data-pv-field="' + normFieldKey(el.dataset.field) + '"]');
+        if (!pane || !sec) return;
+        const ratio = el.scrollTop / maxTa;
+        const secTop = sec.offsetTop;
+        const maxSecScroll = Math.max(0, sec.offsetHeight - pane.clientHeight + 70);
+        pane.scrollTop = Math.max(0, secTop - 36 + Math.round(ratio * maxSecScroll));
+      };
+    }
   });
   byId("v49QfClose").onclick = () => { m.style.display = "none"; };
   byId("v49QfCancel").onclick = () => { m.style.display = "none"; };
@@ -396,6 +431,13 @@ function enhanceSavedCard(card, qid, q, basePath, reloadBank) {
         };
         if (Array.isArray(updated.options)) patch.options = updated.options;
         if (Array.isArray(updated.tf_statements)) patch.tf_statements = updated.tf_statements;
+        try {
+          const fp = await computeQuestionFingerprints({ ...q, ...patch });
+          patch.stem_hash = fp.stem_hash;
+          patch.content_hash = fp.content_hash;
+          patch.ans_hash = fp.ans_hash;
+          patch.img_hash = fp.img_hash;
+        } catch {}
         await update(ref(db, basePath + "/" + qid), patch);
         if (typeof reloadBank === "function") await reloadBank();
       }

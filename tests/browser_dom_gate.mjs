@@ -484,6 +484,53 @@ try {
     };
   })()`);
   check("DOM-B6: Hop trung v5.3 co tom tat diem lech, nut Toi cho lech, bôi màu từ khác (Token Diff), toan van & khong tran khung", reportB6.dupCollapsedByDefault && reportB6.defaultSafeKeepOld && reportB6.mcSummaryOk && reportB6.essayHasFullOld && reportB6.essayHasFullNew && reportB6.diffLines >= 4 && reportB6.diffToks >= 4 && reportB6.jumpBtns === 2 && reportB6.noHorizClip && reportB6.katexCount >= 12 && reportB6.zeroW === 0 && reportB6.insertCount === 1 && reportB6.replaceCount === 1 && reportB6.replaceTargetId === "q_old_3", JSON.stringify(reportB6));
+
+  // ===== CHECK B7: v5.3.1 (chong bao gia lech dap an do ans_hash cu + nut Toi cho lech mo Raw Diff + vien xanh duong bam nhip) =====
+  const b7OldEssay = {
+    type: "essay",
+    stem_html: String.raw`Bài toán hộp quà $V=4x \cdot 2y \cdot 3xy$.`,
+    essay_rubric: "a) $S = 8xy$.\nb) $V = 24x^{2}y^{2}$.",
+    hdg: "a) $S = 8xy$.\nb) $V = 24x^{2}y^{2}$.",
+    stem_hash: "stale_s",
+    content_hash: "stale_c",
+    ans_hash: "STALE_OLD_HASH_999"
+  };
+  const b7NewEssay = {
+    type: "essay",
+    stem_html: String.raw`Bài toán hộp quà $V = 4x \cdot 2y \cdot 3xy$.`,
+    essay_rubric: "a) $S=8xy$.\nb) $V=24x^2y^2$.",
+    hdg: "a) $S=8xy$.\nb) $V=24x^2y^2$."
+  };
+  const b7CosmeticConf = [{
+    idx: 0,
+    status: "ans_conflict",
+    note: "Test raw diff",
+    q: { type: "essay", stem_html: "Đề", essay_rubric: "Đáp án $x^2$", hdg: "Đáp án $x^2$" },
+    match: { id: "q1", q: { type: "essay", stem_html: "Đề", essay_rubric: "Đáp án  $x^2$  ", hdg: "Đáp án  $x^2$  " } },
+    fp: { stem_hash: "a", content_hash: "b", ans_hash: "c", img_hash: "noimg" }
+  }];
+  const reportB7 = await cdp.evalJs(`(async () => {
+    const { analyzeDuplicates } = await import("/portal/shared/qbank-dedup.js");
+    const an1 = await analyzeDuplicates([${JSON.stringify(b7NewEssay)}], [["q_db_1", ${JSON.stringify(b7OldEssay)}]]);
+    window.__esBankV48.openDedupReviewModal("Test Jump Raw", ${JSON.stringify(b7CosmeticConf)}, () => {}, { allowReplace: true });
+    await new Promise(r => setTimeout(r, 80));
+    const jb = document.querySelector("[data-v53-jump-diff]");
+    if (jb) jb.click();
+    const rawSlot = document.querySelector(".v53-raw-diff-slot");
+    const rawSlotVisible = Boolean(rawSlot && rawSlot.style.display === "block");
+    const closeBtn = document.getElementById("v48DdCloseTop");
+    const closeInView = closeBtn ? (closeBtn.getBoundingClientRect().right <= window.innerWidth - 2) : false;
+    if (closeBtn) closeBtn.click();
+    window.__esV49Review.openQuickFixModal({ title: "Test Sync", q: { type: "mc", stem_html: "Đề $x$", options: ["$1$", "$2$"], correct_index: 0, hdg: "Giải $x=1$" }, onSave: () => {} });
+    const hdgTa = document.getElementById("v49QfHdg");
+    hdgTa.focus(); hdgTa.click();
+    const syncBadge = (document.getElementById("v49QfSyncBadge") || {}).innerText || "";
+    const hdgPv = document.querySelector('#v49QfLivePreview [data-pv-field="hdg"]');
+    const blueBorder = hdgPv ? getComputedStyle(hdgPv).borderLeftColor : "";
+    document.getElementById("v49QfClose").click();
+    return { dedupStatusNoFalseConflict: an1[0] ? an1[0].status : "", rawSlotVisible, closeInView, syncBadge, blueBorder };
+  })()`);
+  check("DOM-B7: v5.3.1 chong bao gia ans_conflict do hash cu, nut Toi cho lech mo Raw Diff, nut Dong gon khung & vien xanh duong bam nhip", reportB7.dedupStatusNoFalseConflict === "exact_dup" && reportB7.rawSlotVisible && reportB7.closeInView && reportB7.syncBadge.includes("HDG") && reportB7.blueBorder.includes("37, 99, 235"), JSON.stringify(reportB7));
 } finally {
   cdp.close();
   srv.close();
