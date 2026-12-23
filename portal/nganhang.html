@@ -308,6 +308,7 @@
 
   <script type="module">
     import { auth, db, ref, get, set, update, push, remove, onAuthStateChanged } from "./shared/firebase-core.js";
+    import { shieldMath, unshieldMath, protectMathForHtml, protectQuestionForRender, hydrateSafeMath, sanitizeRichMathText } from "./shared/safe-math-renderer.js";
     import { escapeHtml, hasRole, hasAnyRole, loadUserProfile, writeAuditLog } from "./shared/rbac.js";
     import { parseAnyQuestionFile, parseRawText, splitZeroAnswerLeak, LEVEL_META } from "./shared/docx-parser.js";
 
@@ -337,15 +338,7 @@
     function renderMathIn(el) {
       if (!el || typeof window.renderMathInElement !== "function") return;
       try {
-        window.renderMathInElement(el, {
-          delimiters: [
-            { left: "$$", right: "$$", display: true },
-            { left: "\\[", right: "\\]", display: true },
-            { left: "$", right: "$", display: false },
-            { left: "\\(", right: "\\)", display: false }
-          ],
-          throwOnError: false
-        });
+        window.hydrateSafeMath(el, window.katex);
       } catch {}
     }
 
@@ -369,37 +362,21 @@
       return res;
     }
 
-    function sanitizeInlineMath(html) {
-  let s = String(html || "");
-  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (_, inner) => {
-    let t = inner;
-    t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
-    t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
-    t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
-    t = t.replace(/[\^_]\s*$/, "");
-    /*V484_ESC_LT*/
-    t = t.replace(/m\?i/gi, "\\text{mới}");
-    t = t.replace(/</g, "&lt;");
-    return t ? ("$" + t + "$") : "";
-  });
-  s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);
-  return s;
-}
+    function sanitizeInlineMath(html) { return sanitizeRichMathText(html); }
     function formatRichLines(html) {
-      html = sanitizeInlineMath(html);
-      let s = String(html || "");
-      // Gon khoang trang thua quanh cong thuc $...$ va truoc dau cau
-      s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, "$$$1");
-      // Xuong dong ro rang cho cac y a) b) c) d) bi dinh cung dong
+      const sh = shieldMath(sanitizeRichMathText(html));
+      let s = sh.text;
       s = s.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (m, pre, ltr, lvTag) => {
         const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");
         const lvBadge = lvTag ? ' <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;padding:1px 6px">' + lvTag + '</span>' : "";
         return br + '<b style="color:#1e3a8a">' + ltr.toLowerCase() + ')</b>' + lvBadge + " ";
       });
-      return s.replace(/^(?:<br\s*\/?>\s*)+/i, "");
+      s = s.replace(/^(?:<br\s*\/?>\s*)+/i, "");
+      return protectMathForHtml(unshieldMath(s, sh.tokens));
     }
 
     function renderQuestionCard(q, index, opts = {}) {
+      q = protectQuestionForRender(q);
       const typeLabel = q.type === "mc" ? "Trắc nghiệm" : (q.type === "tf" ? "Đúng/Sai" : (q.type === "essay" ? "Tự luận" : "Điền ngắn"));
       const lvColor = q.level_source === "explicit" ? "#0f766e" : "#b45309";
       const lvTxt = q.level_source === "explicit" ? `[${q.raw_level || q.level}]` : `[Tự động: ${q.level}]`;
@@ -1194,6 +1171,7 @@
   <script type="module" src="./shared/v45-nh-editor.js"></script>
   <script type="module" src="./shared/v45-nh-audit.js"></script>
   <script type="module" src="./shared/v46-bank-tree.js"></script>
+  <script type="module" src="./shared/v49-review-queue.js"></script>
   <script type="module" src="./shared/v46-matrix-builder.js"></script>
 </body>
 </html>

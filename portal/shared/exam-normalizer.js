@@ -1,22 +1,8 @@
+import { shieldMath, unshieldMath, sanitizeRichMathText } from "./safe-math-renderer.js";
 // EduShield v4.5 — Bo Chuan hoa De thi chua dung chuan (Word / Van ban / De lap ghep)
 const stripHtml = s => String(s || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/[ \t]+/g, " ").trim();
 
-export function sanitizeInlineMath(html) {
-  let s = String(html || "");
-  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (_, inner) => {
-    let t = inner;
-    t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
-    t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
-    t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
-    t = t.replace(/[\^_]\s*$/, "");
-    /*V484_ESC_LT*/
-    t = t.replace(/m\?i/gi, "\\text{mới}");
-    t = t.replace(/</g, "&lt;");
-    return t ? ("$" + t + "$") : "";
-  });
-  s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);
-  return s;
-}
+export function sanitizeInlineMath(html) { return sanitizeRichMathText(html); }
 function cleanLatexStr(s) { /*V482_CLEAN_MATH*/
   let t = String(s || "");
   t = t.replace(/\\\(([\s\S]*?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
@@ -208,11 +194,12 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
     /*V481_PEEL_HDG*/
     const leakRe = /(?:(?:^|\n)\s*|\s+|(?<=[.!?;:)\]}>$]))(?:<(?:b|strong|i|em|u)>|\s)*(?:\[\s*HDG\s*\]|(?:Hướng\s+dẫn\s+giải|Lời\s+giải|Giải\s+thích|HDG)(?:\s+(?:chi\s+tiết|ngắn\s+gọn|gợi\s+ý|nhanh))?(?:<\/(?:b|strong|i|em|u)>|\s)*:)(?:<\/(?:b|strong|i|em|u)>|\s)*/i;
     const peelHdg = txt => {
-      const m = String(txt || "").match(leakRe);
+      const __s = shieldMath(txt || "");
+      const m = __s.text.match(leakRe);
       if (!m || m.index < 0) return null;
       return {
-        clean: String(txt).slice(0, m.index).replace(/(?:<br\s*\/?>|\s)+$/i, "").trim(),
-        extra: String(txt).slice(m.index + m[0].length).trim()
+        clean: unshieldMath(__s.text.slice(0, m.index).replace(/(?:<br\s*\/?>|\s)+$/i, "").trim(), __s.tokens),
+        extra: unshieldMath(__s.text.slice(m.index + m[0].length).trim(), __s.tokens)
       };
     };
     if (q.type === "mc" && Array.isArray(q.options)) {

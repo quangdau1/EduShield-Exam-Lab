@@ -317,7 +317,7 @@ function mountShell() {
       '<option value="approved">Đã duyệt</option>' +
       '<option value="pending">Chờ thẩm định</option>' +
       '<option value="draft">Nháp</option>' +
-      '<option value="rejected">Bị trả về</option>' +
+      '<option value="needs_review">Cần rà soát (Lỗi công thức)</option><option value="rejected">Bị trả về</option>' +
       '<option value="archived">Thùng rác (Xóa mềm)</option>';
     if (byId("bFilterType")) {
       const ft = byId("bFilterType");
@@ -674,6 +674,7 @@ function filterBaseEntries(entries, idx) {
     if (id === META_KEY || !q || q.is_meta) return false;
     const qSt = q.status || "draft";
     if (stF === "all") { if (qSt === "archived") return false; }
+    else if (stF === "needs_review") { if (!q.needs_review || qSt === "archived") return false; }
     else if (qSt !== stF) return false;
     if (st.qtype !== "ALL" && (q.type || "mc") !== st.qtype) return false;
     if (st.authorFilter !== "ALL" && (q.author_uid || "") !== st.authorFilter) return false;
@@ -856,7 +857,9 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
           topic: folderPath.join(" › "),
           sub_subject: track,
           sub_subject_name: trackName,
-          status: initStatus,
+          status: (rec.q && rec.q.needs_review && st.tier !== "personal") ? "draft" : initStatus,
+          needs_review: Boolean(rec.q && rec.q.needs_review),
+          review_issues: Array.isArray(rec.q && rec.q.review_issues) ? rec.q.review_issues : [],
           lineage_id: cleanQ.lineage_id || makeLineageId(),
           revision: 1,
           author_uid: uid,
@@ -905,6 +908,10 @@ async function pushSelectedToTier(targetTier) {
   const destRaw = snap.val() || {};
   const destEntries = Object.entries(destRaw).filter(([id, q]) => id !== META_KEY && q && !q.is_meta && (targetTier === "school" ? q.tier === "school" : q.tier !== "school"));
 
+  if (targetTier === "school") {
+    const badCnt = selected.filter(([, q]) => q && q.needs_review).length;
+    if (badCnt > 0) return h.showMsg("Có " + badCnt + " câu đang nằm trong Hàng chờ rà soát (needs_review). Hãy sửa nhanh công thức trước khi đề xuất lên Kho Toàn trường!", "warn");
+  }
   const incomingQs = selected.map(([, q]) => q);
   const analyzed = await analyzeDuplicates(incomingQs, destEntries);
   const hasFlag = analyzed.some(x => x.status !== "unique");
@@ -1058,6 +1065,7 @@ function enhanceBankListCards(container) {
     bar.className = "v48-prov";
     bar.innerHTML = '<div>' + parts.join(" • ") + '</div><div style="display:flex;gap:5px;flex-wrap:wrap">' + actBtns.join("") + '</div>';
     card.appendChild(bar);
+    if (window.__esV49Review && window.__esV49Review.enhanceSavedCard) window.__esV49Review.enhanceSavedCard(card, qid, q, base, () => ctx().reloadBank());
 
     bar.querySelectorAll("[data-v48-appr]").forEach(b => {
       b.onclick = async () => {

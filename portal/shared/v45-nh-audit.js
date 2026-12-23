@@ -1,3 +1,4 @@
+import { auditQuestionMath } from "./safe-math-renderer.js";
 import { escapeHtml } from "./rbac.js";
 
 const $ = id => document.getElementById(id);
@@ -56,6 +57,8 @@ function analyzeExam(examObj) {
     } else {
       const ans = String(q.short_answer ?? q.answer ?? q.answer_key ?? "").trim();
       if (q.type !== "essay" && !ans) errors.push(`${label} (Điền ngắn): Chưa có khóa đáp án.`);
+    const mAud = auditQuestionMath(q, window.katex);
+    if (q.needs_review || !mAud.ok) errors.push(`${label}: Lỗi công thức / Cần rà soát (${(mAud.issues[0] && mAud.issues[0].reason) || "needs_review"}).`);
     }
   });
 

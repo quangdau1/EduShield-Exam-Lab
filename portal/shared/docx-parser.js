@@ -1,19 +1,5 @@
-function sanitizeInlineMath(html) {
-  let s = String(html || "");
-  s = s.replace(/(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)/g, (_, inner) => {
-    let t = inner;
-    t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
-    t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
-    t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
-    t = t.replace(/[\^_]\s*$/, "");
-    /*V484_ESC_LT*/
-    t = t.replace(/m\?i/gi, "\\text{mới}");
-    t = t.replace(/</g, "&lt;");
-    return t ? ("$" + t + "$") : "";
-  });
-  s = s.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, (_, p) => "$" + p);
-  return s;
-}
+import { shieldMath, unshieldMath, sanitizeRichMathText, auditQuestionMath } from "./safe-math-renderer.js";
+function sanitizeInlineMath(html) { return sanitizeRichMathText(html); }
 import { convertOleToLatex, extractMtefFromWmf, convertWmfToSvgDataUrl } from "./mathtype-converter.js";
 import { preNormalizeRawText } from "./exam-normalizer.js";
 import { compressImageDataUrl } from "./img-compress.js";
@@ -520,11 +506,14 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
 
   let joined = rawLines.join("\n");
   joined = joined.replace(/^(?:<b>|\[\[U\]\]|\s)*(?:Câu|Bài|Question)\s*\d+\s*[:.)]\s*(?:<\/b>|\[\[\/U\]\])*/i, "");
+  /*V49_SHIELD_START*/
+  const __sh = shieldMath(joined);
+  joined = __sh.text;
 
   // Tach [HDG] / Loi giai
   let hdg = "";
   /*V481_HDG_SPLIT*/
-  const hdgMarkerRe = /(?:(?:^|\n)\s*|\s+|(?<=[.!?;:)\]}>$]))(?:<(?:b|strong|i|em|u)>|\[\[U\]\]|\s)*(?:\[\s*HDG\s*\]|(?:Hướng\s+dẫn\s+giải|Lời\s+giải|Giải\s+thích|HDG)(?:\s+(?:chi\s+tiết|ngắn\s+gọn|gợi\s+ý|nhanh))?(?:<\/(?:b|strong|i|em|u)>|\[\[\/U\]\]|\s)*:)(?:<\/(?:b|strong|i|em|u)>|\[\[\/U\]\]|\s)*/i;
+  const hdgMarkerRe = /(?:(?:^|\n)\s*|\s+|(?<=[.!?;:)\]}>$⟫]))(?:<(?:b|strong|i|em|u)>|\[\[U\]\]|\s)*(?:\[\s*HDG\s*\]|(?:Hướng\s+dẫn\s+giải|Lời\s+giải|Giải\s+thích|HDG)(?:\s+(?:chi\s+tiết|ngắn\s+gọn|gợi\s+ý|nhanh))?(?:<\/(?:b|strong|i|em|u)>|\[\[\/U\]\]|\s)*:)(?:<\/(?:b|strong|i|em|u)>|\[\[\/U\]\]|\s)*/i;
   const hdgMatch = joined.match(hdgMarkerRe);
   if (hdgMatch && hdgMatch.index >= 0) {
     hdg = joined.slice(hdgMatch.index + hdgMatch[0].length).trim();
@@ -689,19 +678,38 @@ async function finalizeQuestion(block, idx, fallbackPolicy) {
   }
   if (block.hasOle) warnings.push("Có đối tượng MathType cũ (OLE) — nên dùng Toggle TeX trong Word để hiển thị KaTeX sắc nét.");
 
+  /*V49_UNSHIELD_END*/
+  const __un = s => sanitizeRichMathText(unshieldMath(s, __sh.tokens));
+  const __stemFinal = __un(stemHtml);
+  const __optsFinal = Array.isArray(options) ? options.map(__un) : options;
+  const __tfFinal = Array.isArray(tfStatements) ? tfStatements.map(x => ({ ...x, html: __un(x.html || "") })) : tfStatements;
+  const __hdgFinal = __un(stripUMarkers(hdg));
+  const __rubricFinal = type === "essay" ? __un(stripUMarkers(essayRubric || hdg || "")) : "";
+  const __shortFinal = shortKey ? unshieldMath(shortKey, __sh.tokens) : "";
+  const __audit49 = auditQuestionMath({
+    type,
+    stem_html: __stemFinal,
+    options: __optsFinal,
+    tf_statements: __tfFinal,
+    hdg: __hdgFinal,
+    essay_rubric: __rubricFinal
+  });
+
   const baseQ = {
     num,
     type,
-    stem_html: sanitizeInlineMath(stemHtml),
-    options,
+    stem_html: __stemFinal,
+    options: __optsFinal,
     correct_index: mcCorrect,
     pinned_indices: mcPinned,
-    tf_statements: Array.isArray(tfStatements) ? tfStatements.map(x => ({ ...x, html: sanitizeInlineMath(x.html || "") })) : tfStatements,
+    tf_statements: __tfFinal,
     tf_answers: tfAnswers,
-    short_answer: shortKey,
-    essay_rubric: type === "essay" ? (essayRubric || hdg || "") : "",
-    hdg: sanitizeInlineMath(stripUMarkers(hdg)),
+    short_answer: __shortFinal,
+    essay_rubric: __rubricFinal,
+    hdg: __hdgFinal,
     raw_level: rawLevel,
+    needs_review: __audit49.needs_review,
+    review_issues: __audit49.issues,
     errors,
     warnings
   };
