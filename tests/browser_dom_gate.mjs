@@ -379,34 +379,48 @@ try {
   check("DOM-B3: Nut Mo Tram Tien kiem + Zero-Trust chan goi gia mao & chap nhan goi hop le", reportB3.hasPrecheckBtn && reportB3.hasImportPkgBtn && reportB3.rejectedTampered && reportB3.acceptedValid, JSON.stringify(reportB3));
   check("DOM-B4: Loc 'Chi hien X cau can ra soat' thu gon dung 1/2 cau loi & hien du nut Sua nhanh", reportB3.totalCards === 2 && reportB3.visibleAfterFilter === 1 && reportB3.jumpBtns === 1 && reportB3.fixBtnsBefore === 1, JSON.stringify(reportB3));
 
-  // ===== CHECK B5: Sua cau Tu luan dong bo hdg + essay_rubric, giu xuong dong <br/> & nut Chuyen Mon/Khoi =====
+  // ===== CHECK B5: Sua nhanh v5.3 (2 cot cuon doc lap, spellcheck=false, bam Tim loi boi den dung $S_{d?y}=5$, to do <mark> & dong bo hdg/rubric) =====
   const essayQObj = {
     type: "essay",
     stem_html: "Tính đơn thức $S=5x^2y$.",
-    essay_rubric: "a). [NB]\n- Dòng 1: $S_{t?ng}=5$.\nb). [TH]\n- Dòng 2: $x=1$.",
-    hdg: "a). [NB]\n- Dòng 1: $S_{t?ng}=5$.\nb). [TH]\n- Dòng 2: $x=1$."
+    essay_rubric: "a). [NB]\n- Dòng 1: $S_{d?y}=5$.\nb). [TH]\n- Dòng 2: $x=1$.",
+    hdg: "a). [NB]\n- Dòng 1: $S_{d?y}=5$.\nb). [TH]\n- Dòng 2: $x=1$."
   };
-  const fixedRubricStr = "a). [NB]\n- Dòng 1: $S_{\\text{tổng}}=5$.\nb). [TH]\n- Dòng 2: $x=1$.";
+  const fixedRubricStr = "a). [NB]\n- Dòng 1: $S_{\\text{đáy}}=5$.\nb). [TH]\n- Dòng 2: $x=1$.";
   const reportB5 = await cdp.evalJs(`(async () => {
     const essayQ = ${JSON.stringify(essayQObj)};
     window.__esV49Review.openQuickFixModal({ title: "Câu 30", q: essayQ, onSave: () => {} });
     const ta = document.getElementById("v49QfHdg");
+    const pv = document.getElementById("v49QfLivePreview");
+    const jumpBtn = document.querySelector("#v49QfAuditBar .v53-jump-err");
+    const errMarksBefore = pv ? pv.querySelectorAll(".es-err-mark").length : 0;
+    let selectedTxt = "";
+    if (jumpBtn) {
+      jumpBtn.click();
+      selectedTxt = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    }
+    const hasTwoPanes = Boolean(document.getElementById("v49QfLeftPane") && document.getElementById("v49QfRightPane"));
+    const spellOff = ta.getAttribute("spellcheck") === "false";
     ta.value = ${JSON.stringify(fixedRubricStr)};
     ta.dispatchEvent(new Event("input"));
     const auditText = (document.getElementById("v49QfAuditBar") || {}).innerText || "";
-    const pv = document.getElementById("v49QfLivePreview");
+    const errMarksAfter = pv ? pv.querySelectorAll(".es-err-mark").length : -1;
     const brCount = pv ? pv.querySelectorAll("br").length : 0;
     document.getElementById("v49QfClose").click();
     return {
+      hasTwoPanes,
+      spellOff,
+      errMarksBefore,
+      selectedTxt,
+      errMarksAfter,
       passedAfterFix: auditText.includes("ĐẠT 100%"),
-      auditText,
       brCount,
       hasCrossMoveBtn: Boolean(document.getElementById("v48BtnMoveSubject"))
     };
   })()`);
-  check("DOM-B5: Sua cau Tu luan xoa sach loi o ca hdg & essay_rubric, giu xuong dong <br/> & co nut Chuyen Mon/Khoi", reportB5.passedAfterFix && reportB5.brCount >= 4 && reportB5.hasCrossMoveBtn, JSON.stringify(reportB5));
+  check("DOM-B5: Sua nhanh v5.3 co 2 cot doc lap, bam Tim loi boi den dung $S_{d?y}=5$, to do <mark> & sua xong DAT 100%", reportB5.hasTwoPanes && reportB5.spellOff && reportB5.errMarksBefore >= 1 && reportB5.selectedTxt.includes("d?y") && reportB5.errMarksAfter === 0 && reportB5.passedAfterFix && reportB5.brCount >= 4 && reportB5.hasCrossMoveBtn, JSON.stringify(reportB5));
 
-  // ===== CHECK B6: Hop kiem tra trung v5.2.1 (100% toan van Tu luan dai, diff dong, khong tran nut Dong & mac dinh giu cu) =====
+  // ===== CHECK B6: Hop kiem tra trung v5.3 (toan van Tu luan, tom tat diem lech, nut Toi cho lech, Token Diff & khong tran nut Dong) =====
   const longRubOld = [
     "a). [NB] Diện tích mặt đáy của bể chứa nước là $S_{day} = (5x)\\cdot(3y) = 15xy$.",
     "b). [TH] Thể tích $V$ của hình hộp chữ nhật: $V = S_{day}\\cdot cao = (15xy)\\cdot(2xy) = 30x^2y^2$.",
@@ -415,10 +429,9 @@ try {
   ].join("\n");
   const longRubNew = [
     "a). [NB] Diện tích mặt đáy của bể chứa nước là $S_{day} = (5x)\\cdot(3y) = 15xy$.",
-    "b). [TH] Thể tích $V$ của hình hộp chữ nhật: $V = S_{day}\\cdot cao = (15xy)\\cdot(2xy)$.",
-    "Thu gọn đơn thức: $V = (15\\cdot 2)\\cdot(x\\cdot x)\\cdot(y\\cdot y) = 30x^2y^2$.",
-    "c). [VD] Khi tăng kích thước lên 2 lần thì thể tích mới tăng gấp $8$ lần so với thể tích ban đầu.",
-    "d). [VDC] Tại $x=2, y=1$ ta có $V = 30\\cdot 4\\cdot 1 = 120$ m3, chi phí là $12.000.000$ VNĐ — KẾT THÚC TOÀN VĂN MỚI."
+    "b). [TH] Thể tích $V$ của hình hộp chữ nhật: $V = S_{day}\\cdot cao = (15xy)\\cdot(2xy) = 30x^2y^2$.",
+    "c). [VD] Khi tăng kích thước lên 2 lần thì thể tích mới tăng gấp $6$ lần so với thể tích ban đầu.",
+    "d). [VDC] Tại $x=2, y=1$ ta có $V = 30\\cdot 4\\cdot 1 = 120$ m3, chi phí là $15.000.000$ VNĐ — KẾT THÚC TOÀN VĂN MỚI."
   ].join("\n");
   const mockAnalyzed = [
     { idx: 0, status: "unique", note: "", q: { type: "mc", stem_html: "Câu mới $x+1=2$", options: ["$1$", "$2$"], correct_index: 0 }, fp: { stem_hash: "s0", content_hash: "c0", ans_hash: "a0", img_hash: "noimg" } },
@@ -437,9 +450,12 @@ try {
     const closeBtn = document.getElementById("v48DdCloseTop");
     const dupDetails = document.getElementById("v52ExactDupDetails");
     const defaultChecked = modal.querySelector('input[name="v52_conf_3"]:checked');
+    const mcSummary = (modal.querySelector('.v52-conf-card[data-conf-idx="3"] .v53-diff-summary') || {}).innerText || "";
     const essayCard = modal.querySelector('.v52-conf-card[data-conf-idx="4"]');
     const essayText = essayCard ? essayCard.innerText : "";
     const diffLines = essayCard ? essayCard.querySelectorAll(".v52-diff-line").length : 0;
+    const diffToks = essayCard ? essayCard.querySelectorAll(".v53-diff-tok").length : 0;
+    const jumpBtns = modal.querySelectorAll("[data-v53-jump-diff]").length;
     const visibleKatex = Array.from(modal.querySelectorAll(".v52-conf-card .katex")).filter(k => !k.closest("details:not([open])"));
     const zeroW = visibleKatex.filter(k => k.getBoundingClientRect().width <= 0).length;
     const boxRect = box.getBoundingClientRect();
@@ -453,9 +469,12 @@ try {
     return {
       dupCollapsedByDefault: Boolean(dupDetails && !dupDetails.open),
       defaultSafeKeepOld: Boolean(defaultChecked && defaultChecked.value === "keep_old"),
+      mcSummaryOk: mcSummary.includes("[A]") && mcSummary.includes("[B]"),
       essayHasFullOld: essayText.includes("KẾT THÚC TOÀN VĂN CŨ"),
       essayHasFullNew: essayText.includes("KẾT THÚC TOÀN VĂN MỚI"),
       diffLines,
+      diffToks,
+      jumpBtns,
       noHorizClip,
       katexCount: visibleKatex.length,
       zeroW,
@@ -464,7 +483,7 @@ try {
       replaceTargetId: (result && result.toReplace[0] && result.toReplace[0].match) ? result.toReplace[0].match.id : ""
     };
   })()`);
-  check("DOM-B6: Hop trung v5.2.1 hien 100% toan van Tu luan dai, to sang dong lech, nut Dong khong tran khung & mac dinh giu cu", reportB6.dupCollapsedByDefault && reportB6.defaultSafeKeepOld && reportB6.essayHasFullOld && reportB6.essayHasFullNew && reportB6.diffLines >= 2 && reportB6.noHorizClip && reportB6.katexCount >= 12 && reportB6.zeroW === 0 && reportB6.insertCount === 1 && reportB6.replaceCount === 1 && reportB6.replaceTargetId === "q_old_3", JSON.stringify(reportB6));
+  check("DOM-B6: Hop trung v5.3 co tom tat diem lech, nut Toi cho lech, bôi màu từ khác (Token Diff), toan van & khong tran khung", reportB6.dupCollapsedByDefault && reportB6.defaultSafeKeepOld && reportB6.mcSummaryOk && reportB6.essayHasFullOld && reportB6.essayHasFullNew && reportB6.diffLines >= 4 && reportB6.diffToks >= 4 && reportB6.jumpBtns === 2 && reportB6.noHorizClip && reportB6.katexCount >= 12 && reportB6.zeroW === 0 && reportB6.insertCount === 1 && reportB6.replaceCount === 1 && reportB6.replaceTargetId === "q_old_3", JSON.stringify(reportB6));
 } finally {
   cdp.close();
   srv.close();

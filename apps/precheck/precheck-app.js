@@ -396,6 +396,15 @@ function renderSummaryAndList() {
 }
 
 // ===== HOP SUA 2 COT (GOC <-> BIEN DICH KATEX TUC THI) =====
+function scrollTextareaToOffset(ta, offset) {
+  if (!ta) return;
+  const pos = Math.max(0, Number(offset) || 0);
+  const linesBefore = ta.value.slice(0, pos).split("\n").length - 1;
+  const totalLines = Math.max(1, ta.value.split("\n").length);
+  const ratio = Math.max(0, (linesBefore - 2) / totalLines);
+  ta.scrollTop = Math.round(ratio * ta.scrollHeight);
+}
+
 function openTwoColEditor(idx) {
   const q = JSON.parse(JSON.stringify(state.questions[idx]));
   const modal = byId("editModal");
@@ -403,45 +412,52 @@ function openTwoColEditor(idx) {
   const isTf = q.type === "tf";
   const isEssay = q.type === "essay";
   const isShort = q.type === "short";
+  let lastIssues = [];
+  let activeField = "stem_html";
 
   const extraFields = isMc
     ? (q.options || []).map((o, oi) =>
-        '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:700"><input type="radio" name="edMcAns" value="' + oi + '"' + (oi === q.correct_index ? " checked" : "") + ' /> Phương án ' + String.fromCharCode(65 + oi) + ' (chọn làm đáp án đúng)</label>' +
-        '<textarea rows="2" class="ed-opt" data-oi="' + oi + '" style="font-family:monospace;font-size:12.5px">' + esc(o || "") + '</textarea></div>'
+        '<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700"><input type="radio" name="edMcAns" value="' + oi + '"' + (oi === q.correct_index ? " checked" : "") + ' /> Phương án ' + String.fromCharCode(65 + oi) + ' (đáp án đúng)</label><span data-ed-badge="options.' + oi + '"></span></div>' +
+        '<textarea rows="2" spellcheck="false" class="ed-opt" data-field="options.' + oi + '" data-oi="' + oi + '" style="font-family:monospace;font-size:12.5px">' + esc(o || "") + '</textarea></div>'
       ).join("")
     : (isTf
       ? (q.tf_statements || []).map((st, ti) =>
-          '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:700"><input type="checkbox" class="ed-tf-ans" data-ti="' + ti + '"' + (q.tf_answers && q.tf_answers[ti] ? " checked" : "") + ' /> Ý ' + esc(st.key || "abcd"[ti]) + ') (tích nếu ĐÚNG)</label>' +
-          '<textarea rows="2" class="ed-tf-txt" data-ti="' + ti + '" style="font-family:monospace;font-size:12.5px">' + esc((st && st.html) || "") + '</textarea></div>'
+          '<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700"><input type="checkbox" class="ed-tf-ans" data-ti="' + ti + '"' + (q.tf_answers && q.tf_answers[ti] ? " checked" : "") + ' /> Ý ' + esc(st.key || "abcd"[ti]) + ') (tích nếu ĐÚNG)</label><span data-ed-badge="tf.' + ti + '"></span></div>' +
+          '<textarea rows="2" spellcheck="false" class="ed-tf-txt" data-field="tf.' + ti + '" data-ti="' + ti + '" style="font-family:monospace;font-size:12.5px">' + esc((st && st.html) || "") + '</textarea></div>'
         ).join("")
       : (isShort
-        ? '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:700">Đáp án điền ngắn (ngăn cách nhiều giá trị bằng |)</label><input type="text" id="edShortAns" value="' + esc(q.short_answer || "") + '" /></div>'
+        ? '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">Đáp án điền ngắn (ngăn cách nhiều giá trị bằng |)</label><input type="text" spellcheck="false" data-field="short_answer" id="edShortAns" value="' + esc(q.short_answer || "") + '" /></div>'
         : ""));
 
   modal.style.display = "flex";
   modal.innerHTML =
-    '<div class="modal-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:12px">' +
-        '<div><h3 style="margin:0;color:#1e3a8a">Sửa 2 cột &amp; Kiểm định KaTeX tức thì — Câu ' + (idx + 1) + '</h3><div id="edAuditBar" style="margin-top:4px;font-size:12.5px"></div></div>' +
-        '<button type="button" id="edClose" class="btn btn-out btn-sm">Đóng</button>' +
+    '<div class="modal-box" style="width:min(1180px,96vw);height:min(92vh,880px);max-height:94vh;display:flex;flex-direction:column;overflow:hidden">' +
+      '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:10px">' +
+        '<div style="min-width:0;flex:1"><h3 style="margin:0;color:#1e3a8a">Sửa 2 cột &amp; Kiểm định KaTeX tức thì — Câu ' + (idx + 1) + '</h3>' +
+        '<div id="edAuditBar" style="margin-top:6px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div></div>' +
+        '<button type="button" id="edClose" class="btn btn-out btn-sm" style="flex-shrink:0">Đóng</button>' +
       '</div>' +
-      '<div class="edit-grid">' +
-        '<div>' +
-          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">Đề bài (LaTeX nằm trong $...$)</label><textarea id="edStem" rows="4" style="font-family:monospace;font-size:12.5px">' + esc(q.stem_html || "") + '</textarea></div>' +
+      '<div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' +
+        '<div id="edLeftPane" style="min-height:0;overflow-y:auto;padding-right:6px">' +
+          '<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700">Đề bài (LaTeX nằm trong $...$)</label><span data-ed-badge="stem_html"></span></div>' +
+            '<textarea id="edStem" rows="5" spellcheck="false" data-field="stem_html" style="font-family:monospace;font-size:12.5px">' + esc(q.stem_html || "") + '</textarea></div>' +
           extraFields +
-          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">' + (isEssay ? "Hướng dẫn chấm / Biểu điểm" : "Hướng dẫn giải [HDG]") + '</label><textarea id="edHdg" rows="4" style="font-family:monospace;font-size:12.5px">' + esc((isEssay ? (q.essay_rubric || q.hdg) : q.hdg) || "") + '</textarea></div>' +
+          '<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700">' + (isEssay ? "Hướng dẫn chấm / Biểu điểm" : "Hướng dẫn giải [HDG]") + '</label><span data-ed-badge="hdg"></span></div>' +
+            '<textarea id="edHdg" rows="9" spellcheck="false" data-field="hdg" style="font-family:monospace;font-size:12.5px">' + esc((isEssay ? (q.essay_rubric || q.hdg) : q.hdg) || "") + '</textarea></div>' +
         '</div>' +
-        '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
-          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px">Bản biên dịch KaTeX tĩnh (giống 100% khi lên Ngân hàng &amp; Phòng thi)</div>' +
+        '<div id="edRightPane" style="min-height:0;overflow-y:auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
+          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><span>Bản biên dịch KaTeX tĩnh (tự bám theo ô đang sửa)</span><span style="font-size:11px;color:#64748b">Khung đỏ = lỗi cần sửa</span></div>' +
           '<div id="edLiveCompiled" style="font-size:14px;line-height:1.65"></div>' +
         '</div>' +
       '</div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0">' +
+      '<div style="flex-shrink:0;display:flex;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid #e2e8f0">' +
         '<button type="button" id="edAutoClean" class="btn btn-out btn-sm">✨ Tự dọn theo Rule Pack</button>' +
         '<button type="button" id="edCancel" class="btn btn-out btn-sm">Hủy</button>' +
         '<button type="button" id="edSave" class="btn btn-ok btn-sm">Lưu &amp; Biên dịch lại</button>' +
       '</div>' +
     '</div>';
+
+  const normFieldKey = f => (f === "essay_rubric" ? "hdg" : String(f || "stem_html"));
 
   function pullDraft() {
     q.stem_html = byId("edStem").value;
@@ -463,45 +479,128 @@ function openTwoColEditor(idx) {
     }
   }
 
-  function refreshLive() {
+  function highlightActivePreview(fk, doScroll = true) {
+    activeField = normFieldKey(fk);
+    const pv = byId("edLiveCompiled");
+    if (!pv) return;
+    pv.querySelectorAll("[data-pv-field]").forEach(el => {
+      const hit = el.dataset.pvField === activeField;
+      el.style.outline = hit ? "2px solid #3b82f6" : "";
+      el.style.background = hit ? "#eff6ff" : "";
+      if (hit && doScroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function compileWithErrHighlight(raw, fieldIssues, opts) {
+    let html = compileRichHtml(raw, window.katex, state.rulePack, opts).html;
+    if (fieldIssues && fieldIssues.length) {
+      html = html.replace(/class="es-math-err"/g, 'class="es-math-err es-err-mark"');
+      for (const is of fieldIssues) {
+        if (is.code === "FONT_CORRUPT_QMARK" && is.sample) {
+          html += ' <mark class="es-err-mark" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:12px;font-weight:700">⚠️ Hỏng phông: ' + esc(is.sample) + '</mark>';
+        } else if (is.code === "ODD_DOLLAR" || is.code === "LEAKED_LATEX" || (is.code && is.code.startsWith("EVAP_"))) {
+          html += ' <mark class="es-err-mark" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:1px 5px;border-radius:4px;font-size:12px;font-weight:700">⚠️ ' + esc(is.reason) + '</mark>';
+        }
+      }
+    }
+    return html;
+  }
+
+  function jumpToIssue(iIdx) {
+    const is = lastIssues[iIdx];
+    if (!is) return;
+    const fk = normFieldKey(is.field);
+    const el = modal.querySelector('[data-field="' + fk + '"]');
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.focus();
+      const val = String(el.value || "");
+      let sPos = (typeof is.start === "number" && is.start >= 0 && is.start < val.length) ? is.start : -1;
+      let ePos = (typeof is.end === "number" && is.end > sPos && is.end <= val.length) ? is.end : -1;
+      if (sPos < 0 && is.needle) {
+        const hit = val.indexOf(is.needle);
+        if (hit >= 0) { sPos = hit; ePos = hit + is.needle.length; }
+      }
+      if (sPos >= 0 && typeof el.setSelectionRange === "function") {
+        el.setSelectionRange(sPos, ePos > sPos ? ePos : Math.min(val.length, sPos + 12));
+        scrollTextareaToOffset(el, sPos);
+      }
+    }
+    highlightActivePreview(fk, true);
+  }
+
+  function refreshLive(doScrollSync = false) {
     pullDraft();
     const aud = lintQuestionWithPack(q, window.katex, state.rulePack);
+    lastIssues = aud.issues || [];
+    const byField = new Map();
+    lastIssues.forEach(is => {
+      const k = normFieldKey(is.field);
+      if (!byField.has(k)) byField.set(k, []);
+      byField.get(k).push(is);
+    });
+    modal.querySelectorAll("[data-field]").forEach(el => {
+      const k = el.dataset.field;
+      const cnt = (byField.get(k) || []).length;
+      el.style.borderColor = cnt ? "#ef4444" : "#cbd5e1";
+      el.style.background = cnt ? "#fffbfb" : "#fff";
+      const bd = modal.querySelector('[data-ed-badge="' + k + '"]');
+      if (bd) bd.innerHTML = cnt ? ('<span class="pill pill-err">' + cnt + ' lỗi</span>') : '<span style="font-size:11px;color:#15803d">✓</span>';
+    });
+
     const ab = byId("edAuditBar");
     if (aud.ok) {
       ab.innerHTML = '<span class="pill pill-ok">✅ ĐẠT CHUẨN 100% — ' + aud.mathCount + ' công thức biên dịch sạch</span>';
     } else {
-      ab.innerHTML = '<span class="pill pill-err">⚠️ Còn ' + aud.errorCount + ' lỗi:</span> ' +
-        aud.issues.map(x => '<span style="color:#b91c1c">[' + esc(x.fieldLabel) + '] ' + esc(x.reason) + '</span>').join(" • ");
+      ab.innerHTML = '<span class="pill pill-err">⚠️ Còn ' + aud.errorCount + ' lỗi (bấm để nhảy tới):</span>' +
+        lastIssues.map((x, iIdx) =>
+          '<button type="button" class="btn btn-out btn-sm ed-jump-err" data-err-idx="' + iIdx + '" style="padding:2px 8px;font-size:11.5px;border-color:#ef4444;color:#991b1b;background:#fef2f2">🎯 [' + esc(x.fieldLabel) + '] ' + esc(x.reason.slice(0, 44)) + (x.sample ? ' <code>' + esc(String(x.sample).slice(0, 32)) + '</code>' : '') + '</button>'
+        ).join("");
+      ab.querySelectorAll(".ed-jump-err").forEach(btn => {
+        btn.onclick = () => jumpToIssue(Number(btn.dataset.errIdx));
+      });
     }
+
     const assets = (state.compiledPkg && state.compiledPkg.assets) || {};
-    let html = '<div><b>Đề bài:</b><br/>' + hydrateAssetsInHtml(compileRichHtml(q.stem_html, window.katex, state.rulePack, { formatSubItems: true }).html, assets) + '</div>';
+    let html = '<div data-pv-field="stem_html" style="padding:6px 8px;border-radius:8px"><b>Đề bài:</b><br/>' +
+      hydrateAssetsInHtml(compileWithErrHighlight(q.stem_html, byField.get("stem_html"), { formatSubItems: true }), assets) + '</div>';
     if (isMc) {
-      html += '<div style="margin-top:8px">' + (q.options || []).map((o, oi) =>
-        '<div class="opt-row' + (oi === q.correct_index ? " ans" : "") + '" style="margin-bottom:4px"><b>' + String.fromCharCode(65 + oi) + '.</b> ' +
-        hydrateAssetsInHtml(compileRichHtml(o, window.katex, state.rulePack).html, assets) + '</div>'
+      html += '<div style="margin-top:6px">' + (q.options || []).map((o, oi) =>
+        '<div data-pv-field="options.' + oi + '" class="opt-row' + (oi === q.correct_index ? " ans" : "") + '" style="margin-bottom:4px"><b>' + String.fromCharCode(65 + oi) + '.</b> ' +
+        hydrateAssetsInHtml(compileWithErrHighlight(o, byField.get("options." + oi), { formatSubItems: false }), assets) + '</div>'
       ).join("") + '</div>';
     } else if (isTf) {
-      html += '<div style="margin-top:8px">' + (q.tf_statements || []).map((st, ti) =>
-        '<div class="opt-row' + (q.tf_answers && q.tf_answers[ti] ? " ans" : "") + '" style="margin-bottom:4px"><b>' + esc(st.key || "abcd"[ti]) + ')</b> ' +
-        hydrateAssetsInHtml(compileRichHtml(st.html, window.katex, state.rulePack).html, assets) + '</div>'
+      html += '<div style="margin-top:6px">' + (q.tf_statements || []).map((st, ti) =>
+        '<div data-pv-field="tf.' + ti + '" class="opt-row' + (q.tf_answers && q.tf_answers[ti] ? " ans" : "") + '" style="margin-bottom:4px"><b>' + esc(st.key || "abcd"[ti]) + ')</b> ' +
+        hydrateAssetsInHtml(compileWithErrHighlight(st.html, byField.get("tf." + ti), { formatSubItems: false }), assets) + '</div>'
       ).join("") + '</div>';
+    } else if (isShort) {
+      html += '<div data-pv-field="short_answer" style="padding:6px 8px;border-radius:8px;margin-top:6px"><b>Đáp án điền ngắn:</b> <code>' + esc(q.short_answer || "(trống)") + '</code></div>';
     }
     const sol = isEssay ? (q.essay_rubric || q.hdg) : q.hdg;
     if (sol) {
-      html += '<div class="hdg-box"><b>Lời giải / Biểu điểm:</b><br/>' +
-        hydrateAssetsInHtml(compileRichHtml(sol, window.katex, state.rulePack, { formatSubItems: true }).html, assets) + '</div>';
+      html += '<div data-pv-field="hdg" class="hdg-box"><b>Lời giải / Biểu điểm:</b><br/>' +
+        hydrateAssetsInHtml(compileWithErrHighlight(sol, byField.get("hdg"), { formatSubItems: true }), assets) + '</div>';
     }
     byId("edLiveCompiled").innerHTML = html;
+    highlightActivePreview(activeField, doScrollSync);
   }
 
-  modal.querySelectorAll("textarea, input").forEach(el => { el.oninput = refreshLive; el.onchange = refreshLive; });
+  modal.querySelectorAll("textarea, input").forEach(el => {
+    el.oninput = () => refreshLive(false);
+    el.onchange = () => refreshLive(false);
+    if (el.dataset && el.dataset.field) {
+      el.onfocus = () => highlightActivePreview(el.dataset.field, true);
+      el.onclick = () => highlightActivePreview(el.dataset.field, true);
+    }
+  });
   byId("edClose").onclick = () => { modal.style.display = "none"; };
   byId("edCancel").onclick = () => { modal.style.display = "none"; };
   byId("edAutoClean").onclick = () => {
     byId("edStem").value = normalizeSourceText(byId("edStem").value, state.rulePack);
     modal.querySelectorAll(".ed-opt, .ed-tf-txt").forEach(ta => { ta.value = normalizeSourceText(ta.value, state.rulePack); });
     byId("edHdg").value = normalizeSourceText(byId("edHdg").value, state.rulePack);
-    refreshLive();
+    refreshLive(false);
   };
   byId("edSave").onclick = async () => {
     pullDraft();
@@ -509,7 +608,7 @@ function openTwoColEditor(idx) {
     modal.style.display = "none";
     await rebuildAndRender(true);
   };
-  refreshLive();
+  refreshLive(false);
 }
 
 // ===== HOP XEM / NAP RULE PACK JSON =====
@@ -744,6 +843,7 @@ async function init() {
   // API phuc vu Cong Kiem dinh Chrome that (tests/precheck_gate.mjs)
   window.__esPrecheckApi = {
     parseRaw: handleRawTextParse,
+    openEditor: idx => openTwoColEditor(idx),
     getPackage: () => state.compiledPkg,
     verifyPackage: verifyEspkg,
     getDuplicates: () => ({ dupCount: state.dupReport.dupCount, conflictCount: state.dupReport.conflictCount, clusterCount: state.dupReport.clusters.length }),

@@ -752,7 +752,7 @@ function refreshToolbarControls(idx) {
   if (byId("v48BtnDeleg")) byId("v48BtnDeleg").style.display = isAdminOrBoard(getProf()) ? "" : "none";
 }
 
-// ===== HOP KIEM TRA TRUNG 3 TANG TRUOC KHI LUU / DAY (v5.2.1: Full toan van, Diff dong & Khong tran khung) =====
+// ===== HOP KIEM TRA TRUNG 3 TANG TRUOC KHI LUU / DAY (v5.3: Tom tat diem lech + Nhay toi cho lech + Token Diff) =====
 function fmtDedupRich(rawHtml, maxChars = 0) {
   let txt = String(rawHtml || "");
   if (maxChars > 0 && txt.length > maxChars && !txt.includes("<img") && !txt.includes("<table")) {
@@ -779,6 +779,47 @@ function normProtectedLine(line) {
     .toLowerCase();
 }
 
+function tokenizeProtectedLine(lineHtml) {
+  return String(lineHtml || "").match(/<es-math\b[^>]*><\/es-math>|<[^>]+>|\s+|[^\s<]+/gi) || [];
+}
+
+function normTokKey(tok) {
+  if (/^<es-math\b/i.test(tok)) {
+    const m = tok.match(/b64="([^"]+)"/i);
+    return m ? ("M:" + m[1]) : tok;
+  }
+  return tok.toLowerCase();
+}
+
+function highlightInlineTokenDiff(lineHtml, peerLines, side) {
+  const toks = tokenizeProtectedLine(lineHtml);
+  const wordKeys = toks.filter(t => !/^\s+$/.test(t) && (!/^</.test(t) || /^<es-math\b/i.test(t))).map(normTokKey);
+  if (!wordKeys.length || !peerLines.length) return lineHtml;
+
+  // Tim dong tuong dong nhat ben cot doi dien de chi to sang dung tu/cong thuc bi lech
+  let bestPeerSet = null, bestScore = -1;
+  for (const pl of peerLines) {
+    const pToks = tokenizeProtectedLine(pl).filter(t => !/^\s+$/.test(t) && (!/^</.test(t) || /^<es-math\b/i.test(t))).map(normTokKey);
+    const pSet = new Set(pToks);
+    let hits = 0;
+    for (const k of wordKeys) if (pSet.has(k)) hits++;
+    const sc = hits / Math.max(1, Math.max(wordKeys.length, pSet.size));
+    if (sc > bestScore) { bestScore = sc; bestPeerSet = pSet; }
+  }
+  if (!bestPeerSet || bestScore < 0.25) return lineHtml;
+
+  const bg = side === "new" ? "#86efac" : "#fca5a5";
+  const fg = side === "new" ? "#14532d" : "#7f1d1d";
+  return toks.map(t => {
+    if (/^\s+$/.test(t)) return t;
+    if (/^</.test(t) && !/^<es-math\b/i.test(t)) return t;
+    if (!bestPeerSet.has(normTokKey(t))) {
+      return '<mark class="v53-diff-tok" style="background:' + bg + ';color:' + fg + ';padding:0 3px;border-radius:4px;font-weight:700">' + t + '</mark>';
+    }
+    return t;
+  }).join("");
+}
+
 function renderDiffRichLines(rawHtml, peerRawHtml, side = "old") {
   const s = String(rawHtml || "");
   if (!s) return "";
@@ -787,7 +828,8 @@ function renderDiffRichLines(rawHtml, peerRawHtml, side = "old") {
   }
   const pSelf = protectMathForHtml(s).replace(/\r\n?/g, "\n");
   const pPeer = protectMathForHtml(String(peerRawHtml || "")).replace(/\r\n?/g, "\n");
-  const peerSet = new Set(pPeer.split(/<br\s*\/?>|\n/i).map(normProtectedLine).filter(Boolean));
+  const peerLines = pPeer.split(/<br\s*\/?>|\n/i).map(x => x.trim()).filter(Boolean);
+  const peerSet = new Set(peerLines.map(normProtectedLine).filter(Boolean));
   const lines = pSelf.split(/<br\s*\/?>|\n/i);
   const diffBg = side === "new" ? "#dcfce7" : "#fee2e2";
   const diffBd = side === "new" ? "#16a34a" : "#ef4444";
@@ -798,10 +840,55 @@ function renderDiffRichLines(rawHtml, peerRawHtml, side = "old") {
     const key = normProtectedLine(t);
     const isDiff = key && !peerSet.has(key);
     if (isDiff) {
-      return '<div class="v52-diff-line" style="background:' + diffBg + ';border-left:3px solid ' + diffBd + ';padding:2px 6px;border-radius:4px;margin:3px 0">' + t + '</div>';
+      const inner = highlightInlineTokenDiff(t, peerLines, side);
+      return '<div class="v52-diff-line v53-diff-target" style="background:' + diffBg + ';border-left:3.5px solid ' + diffBd + ';padding:3px 7px;border-radius:5px;margin:4px 0">' + inner + '</div>';
     }
     return '<div style="margin:2px 0">' + t + '</div>';
   }).join("");
+}
+
+function summarizeConflictDiff(oldQ, newQ) {
+  if (!oldQ || !newQ) return "Lệch đáp án giữa bản cũ và bản mới.";
+  const type = newQ.type || oldQ.type || "mc";
+  const letters = ["A", "B", "C", "D", "E", "F"];
+  if (type === "mc") {
+    const oi = Number(oldQ.correct_index), ni = Number(newQ.correct_index);
+    const parts = [];
+    if (oi !== ni) parts.push("Đáp án đúng: Kho [" + (letters[oi] || "?") + "] ↔ Mới [" + (letters[ni] || "?") + "]");
+    const oOpts = Array.isArray(oldQ.options) ? oldQ.options : [];
+    const nOpts = Array.isArray(newQ.options) ? newQ.options : [];
+    const diffLetters = [];
+    for (let i = 0; i < Math.max(oOpts.length, nOpts.length); i++) {
+      if (normProtectedLine(protectMathForHtml(oOpts[i] || "")) !== normProtectedLine(protectMathForHtml(nOpts[i] || ""))) {
+        diffLetters.push(letters[i] || (i + 1));
+      }
+    }
+    if (diffLetters.length) parts.push("Khác nội dung phương án: " + diffLetters.join(", "));
+    return parts.join(" • ") || "Khác chi tiết đáp án / [HDG]";
+  }
+  if (type === "tf") {
+    const oA = Array.isArray(oldQ.tf_answers) ? oldQ.tf_answers : [];
+    const nA = Array.isArray(newQ.tf_answers) ? newQ.tf_answers : [];
+    const diffs = [];
+    for (let i = 0; i < Math.max(oA.length, nA.length); i++) {
+      if (Boolean(oA[i]) !== Boolean(nA[i])) {
+        diffs.push("abcd"[i] + ") [Kho: " + (oA[i] ? "ĐÚNG" : "SAI") + " ↔ Mới: " + (nA[i] ? "ĐÚNG" : "SAI") + "]");
+      }
+    }
+    return diffs.length ? ("Lệch ý Đ/S: " + diffs.join(", ")) : "Khác nội dung ý Đ/S hoặc [HDG]";
+  }
+  if (type === "short") {
+    return "Đáp án điền ngắn: Kho [" + (oldQ.short_answer || "trống") + "] ↔ Mới [" + (newQ.short_answer || "trống") + "]";
+  }
+  // Essay
+  const oLines = protectMathForHtml(oldQ.essay_rubric || oldQ.hdg || "").replace(/\r\n?/g, "\n").split(/<br\s*\/?>|\n/i).map(normProtectedLine).filter(Boolean);
+  const nLines = protectMathForHtml(newQ.essay_rubric || newQ.hdg || "").replace(/\r\n?/g, "\n").split(/<br\s*\/?>|\n/i).map(normProtectedLine).filter(Boolean);
+  const oSet = new Set(oLines), nSet = new Set(nLines);
+  const diffOld = oLines.filter(x => !nSet.has(x)).length;
+  const diffNew = nLines.filter(x => !oSet.has(x)).length;
+  const totalDiff = Math.max(diffOld, diffNew);
+  if (totalDiff > 0) return "Khác " + totalDiff + " dòng trong Biểu điểm / Lời giải (đã tô nền & bôi màu từ khác)";
+  return "Nội dung hiển thị tương đương — chỉ khác nhẹ mã LaTeX / dấu cách (nên giữ bản trong kho)";
 }
 
 function renderDedupAnswerBlock(q, peerQ = null, side = "old") {
@@ -811,11 +898,16 @@ function renderDedupAnswerBlock(q, peerQ = null, side = "old") {
   if (type === "mc") {
     const letters = ["A", "B", "C", "D", "E", "F"];
     const opts = Array.isArray(q.options) ? q.options : [];
+    const peerIdx = peerQ ? Number(peerQ.correct_index) : -1;
     out = '<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">' + opts.map((o, i) => {
       const isAns = i === Number(q.correct_index);
-      return '<div style="padding:5px 8px;border-radius:7px;font-size:12.5px;border:1px solid ' + (isAns ? '#16a34a' : '#e2e8f0') + ';background:' + (isAns ? '#dcfce7' : '#fff') + ';overflow-wrap:anywhere">' +
+      const isDiffAns = peerQ && (isAns !== (i === peerIdx));
+      const bd = isDiffAns ? '#ef4444' : (isAns ? '#16a34a' : '#e2e8f0');
+      const bg = isDiffAns ? (isAns ? '#bbf7d0' : '#fee2e2') : (isAns ? '#dcfce7' : '#fff');
+      return '<div class="' + (isDiffAns ? 'v53-diff-target ' : '') + '" style="padding:5px 8px;border-radius:7px;font-size:12.5px;border:' + (isDiffAns ? '2px' : '1px') + ' solid ' + bd + ';background:' + bg + ';overflow-wrap:anywhere">' +
         '<b>' + (letters[i] || (i + 1)) + '.</b> ' + fmtDedupRich(o, 0) +
         (isAns ? ' <span class="badge" style="background:#15803d;color:#fff;font-size:10.5px;margin-left:5px">✔ ĐÁP ÁN</span>' : '') +
+        (isDiffAns ? ' <span class="badge badge-danger" style="font-size:10.5px;margin-left:4px">⚡ LỆCH</span>' : '') +
       '</div>';
     }).join("") + '</div>';
   } else if (type === "tf") {
@@ -825,15 +917,16 @@ function renderDedupAnswerBlock(q, peerQ = null, side = "old") {
     out = '<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">' + sts.map((st, i) => {
       const isT = Boolean(ans[i]);
       const diff = peerAns && (Boolean(peerAns[i]) !== isT);
-      return '<div style="padding:5px 8px;border-radius:7px;font-size:12.5px;border:1.5px solid ' + (diff ? '#ef4444' : '#e2e8f0') + ';background:' + (diff ? '#fef2f2' : '#fff') + ';overflow-wrap:anywhere">' +
+      return '<div class="' + (diff ? 'v53-diff-target' : '') + '" style="padding:5px 8px;border-radius:7px;font-size:12.5px;border:' + (diff ? '2px solid #ef4444' : '1px solid #e2e8f0') + ';background:' + (diff ? '#fef2f2' : '#fff') + ';overflow-wrap:anywhere">' +
         '<b>' + escapeHtml((st && st.key) || "abcd"[i] || "") + ')</b> ' + fmtDedupRich((st && st.html) || "", 0) +
         ' <span class="badge" style="background:' + (isT ? '#15803d' : '#b91c1c') + ';color:#fff;font-size:10.5px;margin-left:5px">' + (isT ? 'ĐÚNG' : 'SAI') + '</span>' +
-        (diff ? ' <span style="color:#b91c1c;font-weight:700;font-size:11px">(Lệch!)</span>' : '') +
+        (diff ? ' <span class="badge badge-danger" style="font-size:10.5px;margin-left:4px">⚡ LỆCH!</span>' : '') +
       '</div>';
     }).join("") + '</div>';
   } else if (type === "short") {
     const keyTxt = q.short_answer || (Array.isArray(q.short_answers) ? q.short_answers.join(" | ") : "(trống)");
-    out = '<div style="margin-top:6px;padding:6px 9px;border-radius:7px;background:#dcfce7;border:1px solid #16a34a;font-size:12.5px;overflow-wrap:anywhere"><b>Đáp án điền ngắn:</b> <code>' + escapeHtml(keyTxt) + '</code></div>';
+    const diff = peerQ && String(peerQ.short_answer || "").trim() !== String(q.short_answer || "").trim();
+    out = '<div class="' + (diff ? 'v53-diff-target' : '') + '" style="margin-top:6px;padding:6px 9px;border-radius:7px;background:' + (diff ? '#fef2f2' : '#dcfce7') + ';border:' + (diff ? '2px solid #ef4444' : '1px solid #16a34a') + ';font-size:12.5px;overflow-wrap:anywhere"><b>Đáp án điền ngắn:</b> <code>' + escapeHtml(keyTxt) + '</code>' + (diff ? ' <span class="badge badge-danger" style="font-size:10.5px;margin-left:5px">⚡ LỆCH</span>' : '') + '</div>';
   } else {
     const rub = q.essay_rubric || q.hdg || "";
     const peerRub = peerQ ? (peerQ.essay_rubric || peerQ.hdg || "") : "";
@@ -862,28 +955,33 @@ function openDedupReviewModal(title, analyzed, onConfirm, opts = {}) {
   const exactDups = analyzed.filter(x => x.status === "exact_dup" || x.status === "lineage_dup" || x.status === "near_dup");
   const conflicts = analyzed.filter(x => x.status === "ans_conflict");
 
-  // 1. Nhom LECH DAP AN: So sanh 2 cot song song toan van, sticky thanh chon, to sang dong khac nhau
+  // 1. Nhom LECH DAP AN: Tom tat diem lech + nut Nhay toi cho lech + so khop 2 cot toan van + Token Diff
   const conflictHtml = conflicts.length
     ? '<div style="margin-bottom:14px">' +
-        '<div style="font-weight:700;font-size:13px;color:#b91c1c;margin-bottom:8px">⚠️ ' + conflicts.length + ' câu TRÙNG ĐỀ NHƯNG LỆCH ĐÁP ÁN / BIỂU ĐIỂM — Đọc đủ 2 cột (dòng khác nhau được tô nền nổi) rồi chọn bản đúng:</div>' +
+        '<div style="font-weight:700;font-size:13px;color:#b91c1c;margin-bottom:8px">⚠️ ' + conflicts.length + ' câu TRÙNG ĐỀ NHƯNG LỆCH ĐÁP ÁN / BIỂU ĐIỂM — Bấm "🎯 Tới chỗ lệch" để nhảy thẳng tới vị trí khác nhau:</div>' +
         conflicts.map(x => {
           const oldQ = x.match && x.match.q;
           const canRepThis = allowReplace && Boolean(x.match && x.match.id);
           const oldSt = oldQ ? (oldQ.status || "draft") : "";
           const oldAuthor = oldQ ? (oldQ.author_name || oldQ.author_email || "") : "";
+          const diffSummary = summarizeConflictDiff(oldQ, x.q);
           return '<div class="v52-conf-card" data-conf-idx="' + x.idx + '" style="border:1.5px solid #ef4444;border-radius:11px;padding:0 12px 12px;margin-bottom:12px;background:#fff">' +
-            '<div style="position:sticky;top:0;z-index:5;background:#fff;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 0 8px;margin-bottom:8px;border-bottom:1px solid #fee2e2">' +
-              '<b style="color:#991b1b;font-size:13px">Câu ' + (x.idx + 1) + ' — ' + escapeHtml(x.note) + '</b>' +
-              '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px">' +
-                '<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;cursor:pointer;margin:0;font-weight:600;color:#1e3a8a">' +
-                  '<input type="radio" name="v52_conf_' + x.idx + '" value="keep_old" checked style="width:auto;margin:0" /> 🛡️ Giữ bản trong kho' +
-                '</label>' +
-                (canRepThis
-                  ? '<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:#f0fdf4;border:1px solid #86efac;cursor:pointer;margin:0;font-weight:600;color:#166534">' +
-                      '<input type="radio" name="v52_conf_' + x.idx + '" value="use_new" style="width:auto;margin:0" /> ✅ Lấy bản mới (cập nhật câu cũ)' +
-                    '</label>'
-                  : '<span style="font-size:11.5px;color:#64748b">(Không đủ quyền ghi đè câu cũ ở kho đích)</span>') +
+            '<div style="position:sticky;top:0;z-index:5;background:#fff;padding:10px 0 8px;margin-bottom:8px;border-bottom:1px solid #fee2e2">' +
+              '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">' +
+                '<b style="color:#991b1b;font-size:13px">Câu ' + (x.idx + 1) + ' — ' + escapeHtml(x.note) + '</b>' +
+                '<div style="display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px;align-items:center">' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-v53-jump-diff="' + x.idx + '" style="border-color:#d97706;color:#92400e;background:#fffbeb;padding:3px 9px;font-size:12px">🎯 Tới chỗ lệch</button>' +
+                  '<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;cursor:pointer;margin:0;font-weight:600;color:#1e3a8a">' +
+                    '<input type="radio" name="v52_conf_' + x.idx + '" value="keep_old" checked style="width:auto;margin:0" /> 🛡️ Giữ bản trong kho' +
+                  '</label>' +
+                  (canRepThis
+                    ? '<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:#f0fdf4;border:1px solid #86efac;cursor:pointer;margin:0;font-weight:600;color:#166534">' +
+                        '<input type="radio" name="v52_conf_' + x.idx + '" value="use_new" style="width:auto;margin:0" /> ✅ Lấy bản mới (cập nhật câu cũ)' +
+                      '</label>'
+                    : '<span style="font-size:11.5px;color:#64748b">(Không đủ quyền ghi đè câu cũ ở kho đích)</span>') +
+                '</div>' +
               '</div>' +
+              '<div class="v53-diff-summary" style="margin-top:6px;padding:5px 9px;border-radius:7px;background:#fef2f2;border:1px solid #fecaca;font-size:12px;color:#991b1b;font-weight:600">🔍 Điểm lệch: ' + escapeHtml(diffSummary) + '</div>' +
             '</div>' +
             '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px">' +
               '<div style="min-width:0;overflow-wrap:anywhere;background:#f8fafc;border:1px solid #cbd5e1;border-radius:9px;padding:9px 10px">' +
@@ -902,7 +1000,6 @@ function openDedupReviewModal(title, analyzed, onConfirm, opts = {}) {
       '</div>'
     : "";
 
-  // 2. Nhom BIEN THE DOI SO: Tu dong tich nap
   const variantHtml = variants.length
     ? '<details open style="border:1px solid #eab308;background:#fefce8;border-radius:10px;padding:9px 12px;margin-bottom:12px">' +
         '<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#854d0e">🟡 ' + variants.length + ' câu BIẾN THỂ ĐỔI SỐ (mặc định tự nạp thêm làm câu biến thể)</summary>' +
@@ -916,7 +1013,6 @@ function openDedupReviewModal(title, analyzed, onConfirm, opts = {}) {
       '</details>'
     : "";
 
-  // 3. Nhom TRUNG HOAN TOAN: Tu dong BO QUA & thu gon thanh 1 dong <details>
   const dupHtml = exactDups.length
     ? '<details id="v52ExactDupDetails" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:9px 12px;margin-bottom:10px">' +
         '<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#334155">⏭️ Tự động bỏ qua ' + exactDups.length + ' câu TRÙNG HOÀN TOÀN (giữ nguyên bản trong kho — bấm để xem danh sách)</summary>' +
@@ -950,6 +1046,23 @@ function openDedupReviewModal(title, analyzed, onConfirm, opts = {}) {
 
   hydrateAssetsInElement(m);
   hydrateSafeMath(m, window.katex);
+
+  // Nut "Toi cho lech": cuon thang toi phan tu lech dau tien trong the cau & nhap nhay vien cam
+  m.querySelectorAll("[data-v53-jump-diff]").forEach(btn => {
+    btn.onclick = () => {
+      const card = m.querySelector('.v52-conf-card[data-conf-idx="' + btn.dataset.v53JumpDiff + '"]');
+      if (!card) return;
+      const target = card.querySelector(".v53-diff-target");
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.style.boxShadow = "0 0 0 3px #f59e0b";
+        setTimeout(() => { if (target) target.style.boxShadow = ""; }, 1300);
+      } else {
+        const det = card.querySelector("details");
+        if (det) { det.open = true; det.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      }
+    };
+  });
 
   const computeSelection = () => {
     const chosenVarIds = new Set();

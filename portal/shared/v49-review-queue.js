@@ -6,57 +6,79 @@ const byId = id => document.getElementById(id);
 let filterOnlyReview = false;
 let obsTimer = null;
 
+function scrollTextareaToOffset(ta, offset) {
+  if (!ta) return;
+  const pos = Math.max(0, Number(offset) || 0);
+  const linesBefore = ta.value.slice(0, pos).split("\n").length - 1;
+  const totalLines = Math.max(1, ta.value.split("\n").length);
+  const ratio = Math.max(0, (linesBefore - 2) / totalLines);
+  ta.scrollTop = Math.round(ratio * ta.scrollHeight);
+}
+
 function openQuickFixModal({ title, q, onSave }) {
   let m = byId("v49QuickFixModal");
   if (!m) {
     m = document.createElement("div");
     m.id = "v49QuickFixModal";
-    m.style.cssText = "display:none;position:fixed;inset:0;background:rgba(15,23,42,.68);z-index:10050;align-items:center;justify-content:center;padding:14px";
+    m.style.cssText = "display:none;position:fixed;inset:0;background:rgba(15,23,42,.70);z-index:10050;align-items:center;justify-content:center;padding:10px;box-sizing:border-box";
     document.body.appendChild(m);
   }
   const draft = JSON.parse(JSON.stringify(q));
   const isMc = draft.type === "mc";
   const isTf = draft.type === "tf";
   const isEssay = draft.type === "essay";
+  const isShort = draft.type === "short";
+  let lastIssues = [];
+  let activeField = "stem_html";
 
   const optInputs = isMc
     ? (draft.options || []).map((o, i) =>
-        '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">Phương án ' + String.fromCharCode(65 + i) + '</label>' +
-        '<textarea rows="2" class="v49-qf-opt" data-oi="' + i + '" style="width:100%;font-family:monospace;font-size:12.5px">' + escapeHtml(o || "") + '</textarea></div>'
+        '<div class="v53-fld-wrap" data-fld-wrap="options.' + i + '" style="margin-bottom:9px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700;margin:0">Phương án ' + String.fromCharCode(65 + i) + '</label><span class="v53-fld-badge" data-fld-badge="options.' + i + '"></span></div>' +
+          '<textarea rows="2" spellcheck="false" class="v49-qf-opt" data-field="options.' + i + '" data-oi="' + i + '" style="width:100%;font-family:monospace;font-size:12.5px;border:1.5px solid #cbd5e1;border-radius:8px;padding:7px">' + escapeHtml(o || "") + '</textarea></div>'
       ).join("")
     : (isTf
       ? (draft.tf_statements || []).map((st, i) =>
-          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">Ý ' + "abcd"[i] + ')</label>' +
-          '<textarea rows="2" class="v49-qf-tf" data-ti="' + i + '" style="width:100%;font-family:monospace;font-size:12.5px">' + escapeHtml((st && st.html) || "") + '</textarea></div>'
+          '<div class="v53-fld-wrap" data-fld-wrap="tf.' + i + '" style="margin-bottom:9px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700;margin:0">Ý ' + "abcd"[i] + ')</label><span class="v53-fld-badge" data-fld-badge="tf.' + i + '"></span></div>' +
+            '<textarea rows="2" spellcheck="false" class="v49-qf-tf" data-field="tf.' + i + '" data-ti="' + i + '" style="width:100%;font-family:monospace;font-size:12.5px;border:1.5px solid #cbd5e1;border-radius:8px;padding:7px">' + escapeHtml((st && st.html) || "") + '</textarea></div>'
         ).join("")
-      : "");
+      : (isShort
+        ? '<div class="v53-fld-wrap" data-fld-wrap="short_answer" style="margin-bottom:9px">' +
+            '<label style="font-size:12px;font-weight:700">Đáp án điền ngắn</label>' +
+            '<input id="v49QfShort" type="text" spellcheck="false" data-field="short_answer" value="' + escapeHtml(draft.short_answer || "") + '" style="width:100%;font-family:monospace;font-size:12.5px;border:1.5px solid #cbd5e1;border-radius:8px;padding:7px" /></div>'
+        : ""));
 
   m.style.display = "flex";
   m.innerHTML =
-    '<div style="background:#fff;width:min(1040px,100%);max-height:93vh;overflow:auto;border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.38)">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px">' +
-        '<div><h3 style="margin:0;color:#1e3a8a">Sửa nhanh công thức &amp; Xác nhận rà soát — ' + escapeHtml(title) + '</h3>' +
-        '<div id="v49QfAuditBar" style="margin-top:4px;font-size:12.5px"></div></div>' +
-        '<button type="button" id="v49QfClose" class="btn btn-outline btn-sm">Đóng</button>' +
+    '<div style="background:#fff;width:min(1180px,96vw);height:min(92vh,880px);display:flex;flex-direction:column;border-radius:14px;padding:14px 16px;box-shadow:0 24px 60px rgba(0,0,0,.42);overflow:hidden;box-sizing:border-box">' +
+      '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:10px">' +
+        '<div style="min-width:0;flex:1"><h3 style="margin:0;color:#1e3a8a;font-size:16px">Sửa nhanh công thức &amp; Xác nhận rà soát — ' + escapeHtml(title) + '</h3>' +
+        '<div id="v49QfAuditBar" style="margin-top:6px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div></div>' +
+        '<button type="button" id="v49QfClose" class="btn btn-outline btn-sm" style="flex-shrink:0">Đóng</button>' +
       '</div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start">' +
-        '<div>' +
-          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">Đề bài (LaTeX nằm trong $...$)</label>' +
-            '<textarea id="v49QfStem" rows="4" style="width:100%;font-family:monospace;font-size:12.5px">' + escapeHtml(draft.stem_html || "") + '</textarea></div>' +
+      '<div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' +
+        '<div id="v49QfLeftPane" style="min-height:0;overflow-y:auto;padding-right:6px">' +
+          '<div class="v53-fld-wrap" data-fld-wrap="stem_html" style="margin-bottom:9px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700;margin:0">Đề bài (LaTeX nằm trong $...$)</label><span class="v53-fld-badge" data-fld-badge="stem_html"></span></div>' +
+            '<textarea id="v49QfStem" rows="5" spellcheck="false" data-field="stem_html" style="width:100%;font-family:monospace;font-size:12.5px;border:1.5px solid #cbd5e1;border-radius:8px;padding:7px">' + escapeHtml(draft.stem_html || "") + '</textarea></div>' +
           optInputs +
-          '<div style="margin-bottom:8px"><label style="font-size:12px;font-weight:700">' + (isEssay ? 'Hướng dẫn chấm / Biểu điểm' : 'Hướng dẫn giải [HDG]') + '</label>' +
-            '<textarea id="v49QfHdg" rows="4" style="width:100%;font-family:monospace;font-size:12.5px">' + escapeHtml((isEssay ? (draft.essay_rubric || draft.hdg) : draft.hdg) || "") + '</textarea></div>' +
+          '<div class="v53-fld-wrap" data-fld-wrap="hdg" style="margin-bottom:9px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px"><label style="font-size:12px;font-weight:700;margin:0">' + (isEssay ? 'Hướng dẫn chấm / Biểu điểm' : 'Hướng dẫn giải [HDG]') + '</label><span class="v53-fld-badge" data-fld-badge="hdg"></span></div>' +
+            '<textarea id="v49QfHdg" rows="9" spellcheck="false" data-field="hdg" style="width:100%;font-family:monospace;font-size:12.5px;border:1.5px solid #cbd5e1;border-radius:8px;padding:7px">' + escapeHtml((isEssay ? (draft.essay_rubric || draft.hdg) : draft.hdg) || "") + '</textarea></div>' +
         '</div>' +
-        '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
-          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px">Xem trước Safe-DOM KaTeX tức thì</div>' +
+        '<div id="v49QfRightPane" style="min-height:0;overflow-y:auto;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:12px">' +
+          '<div style="font-weight:700;font-size:12.5px;color:#0f766e;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><span>Xem trước Safe-DOM KaTeX tức thì (tự bám theo ô đang sửa)</span><span style="font-size:11px;color:#64748b">Khung đỏ = lỗi cần sửa</span></div>' +
           '<div id="v49QfLivePreview" style="font-size:14px;line-height:1.65"></div>' +
         '</div>' +
       '</div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid #e2e8f0">' +
-        '<button type="button" id="v49QfAutoClean" class="btn btn-outline btn-sm">Tự dọn khoảng trắng / \\mathbb{N}^</button>' +
+      '<div style="flex-shrink:0;display:flex;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid #e2e8f0">' +
+        '<button type="button" id="v49QfAutoClean" class="btn btn-outline btn-sm">✨ Tự dọn khoảng trắng / \\mathbb{N}^</button>' +
         '<button type="button" id="v49QfCancel" class="btn btn-outline btn-sm">Hủy</button>' +
         '<button type="button" id="v49QfSave" class="btn btn-ok btn-sm">Lưu sửa &amp; Đánh dấu Đã kiểm (Verified)</button>' +
       '</div></div>';
+
+  const normFieldKey = f => (f === "essay_rubric" ? "hdg" : String(f || "stem_html"));
 
   function syncDraftFromInputs() {
     draft.stem_html = byId("v49QfStem").value;
@@ -64,6 +86,8 @@ function openQuickFixModal({ title, q, onSave }) {
       m.querySelectorAll(".v49-qf-opt").forEach(ta => { draft.options[Number(ta.dataset.oi)] = ta.value; });
     } else if (isTf) {
       m.querySelectorAll(".v49-qf-tf").forEach(ta => { draft.tf_statements[Number(ta.dataset.ti)].html = ta.value; });
+    } else if (isShort && byId("v49QfShort")) {
+      draft.short_answer = byId("v49QfShort").value.trim();
     }
     if (isEssay) {
       const val = byId("v49QfHdg").value;
@@ -74,54 +98,168 @@ function openQuickFixModal({ title, q, onSave }) {
     }
   }
 
-  function formatPreviewHtml(rawText, formatSubs = true) {
+  function highlightActivePreviewSection(fldKey, doScroll = true) {
+    activeField = normFieldKey(fldKey);
+    const pv = byId("v49QfLivePreview");
+    if (!pv) return;
+    pv.querySelectorAll("[data-pv-field]").forEach(el => {
+      const isHit = el.dataset.pvField === activeField;
+      el.style.outline = isHit ? "2px solid #3b82f6" : "";
+      el.style.background = isHit ? "#eff6ff" : "";
+      if (isHit && doScroll) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function formatPreviewWithErrMarks(rawText, fieldIssues, formatSubs = true) {
+    const badQMarkRe = /(?:[a-zA-Z\u00C0-\u1EF9]\?[a-zA-Z\u00C0-\u1EF9]|_[{\s]*[a-zA-Z]*\?[a-zA-Z]*)/;
     const sh = shieldMath(sanitizeRichMathText(rawText || ""));
     let txt = sh.text.replace(/\r\n?/g, "\n");
     txt = txt.replace(/<br\s*\/?>\s*\n/gi, "<br/>").replace(/\n\s*<br\s*\/?>/gi, "<br/>").replace(/\n/g, "<br/>");
     if (formatSubs) {
-      txt = txt.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (m, pre, ltr, lvTag) => {
+      txt = txt.replace(/(^|<br\s*\/?>|\s+)([a-d])\)\.?\s*(\[(NB|TH|VD|VDC|PT|ToH|ĐG|ST)\])?/gi, (mm, pre, ltr, lvTag) => {
         const br = pre && pre.includes("<br") ? pre : (pre === "" ? "" : "<br/>");
         const lvBadge = lvTag ? ' <span class="badge" style="background:#e0f2fe;color:#0369a1;font-size:11px;padding:1px 6px">' + lvTag + '</span>' : "";
         return br + '<b style="color:#1e3a8a">' + ltr.toLowerCase() + ')</b>' + lvBadge + " ";
       });
       txt = txt.replace(/^(?:<br\s*\/?>\s*)+/i, "");
     }
-    return unshieldMath(txt, sh.tokens);
+    // To do dau $ le va lenh LaTeX lot ngoai $...$
+    if (fieldIssues.some(x => x.code === "ODD_DOLLAR")) {
+      txt = txt.replace(/(?<!\\)\$/g, '<mark class="es-err-mark" title="Lẻ dấu $" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:0 4px;border-radius:4px;font-weight:700">$</mark>');
+    }
+    if (fieldIssues.some(x => x.code === "LEAKED_LATEX")) {
+      txt = txt.replace(/\\(?:frac|sqrt|cdot|times|Rightarrow|Leftrightarrow|mathbb|left|right|le|ge|ne|in|sum|int|begin|end)\b/g, m0 =>
+        '<mark class="es-err-mark" title="Lệnh LaTeX nằm ngoài $...$" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:0 4px;border-radius:4px;font-family:monospace;font-weight:700">' + m0 + '</mark>'
+      );
+    }
+    // Danh dau do cac khoi cong thuc bi loi (hong phong ?, ngoac lech, KaTeX fail)
+    const errSamples = new Set(fieldIssues.map(x => String(x.sample || "").trim()).filter(Boolean));
+    const rebuilt = txt.replace(/⟪ESMATH_(\d+)⟫/g, (_, idxStr) => {
+      const tk = sh.tokens[Number(idxStr)];
+      if (!tk || !tk.tex) return "";
+      const rawExpr = tk.display ? `$$${tk.tex}$$` : `$${tk.tex}$`;
+      let badReason = "";
+      if (badQMarkRe.test(tk.tex)) badReason = "Hỏng phông '?' trong công thức";
+      else if (errSamples.has(tk.tex.slice(0, 80))) badReason = "Lỗi công thức LaTeX";
+      else if (window.katex && typeof window.katex.renderToString === "function") {
+        try { window.katex.renderToString(tk.tex, { displayMode: tk.display, throwOnError: true, strict: false }); }
+        catch (e) { badReason = String(e && e.message ? e.message : e).slice(0, 80); }
+      }
+      if (badReason) {
+        return '<mark class="es-err-mark" title="' + escapeHtml(badReason) + '" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:1px 5px;border-radius:5px;font-family:monospace;font-size:12.5px;font-weight:700">' + escapeHtml(rawExpr) + '</mark>';
+      }
+      return rawExpr;
+    });
+    return rebuilt;
   }
 
-  function refreshLivePreview() {
+  function jumpToIssue(idx) {
+    const is = lastIssues[idx];
+    if (!is) return;
+    const fk = normFieldKey(is.field);
+    const inputEl = m.querySelector('[data-field="' + fk + '"]');
+    if (inputEl) {
+      inputEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      inputEl.focus();
+      const val = String(inputEl.value || "");
+      let sPos = (typeof is.start === "number" && is.start >= 0 && is.start < val.length) ? is.start : -1;
+      let ePos = (typeof is.end === "number" && is.end > sPos && is.end <= val.length) ? is.end : -1;
+      if (sPos < 0 && is.needle) {
+        const hit = val.indexOf(is.needle);
+        if (hit >= 0) { sPos = hit; ePos = hit + is.needle.length; }
+      }
+      if (sPos < 0 && is.sample) {
+        const hit = val.indexOf(is.sample.slice(0, 24));
+        if (hit >= 0) { sPos = hit; ePos = hit + Math.min(is.sample.length, 24); }
+      }
+      if (sPos >= 0 && typeof inputEl.setSelectionRange === "function") {
+        inputEl.setSelectionRange(sPos, ePos > sPos ? ePos : Math.min(val.length, sPos + 12));
+        scrollTextareaToOffset(inputEl, sPos);
+      }
+    }
+    highlightActivePreviewSection(fk, true);
+    const pv = byId("v49QfLivePreview");
+    const sec = pv && pv.querySelector('[data-pv-field="' + fk + '"]');
+    const mark = (sec && sec.querySelector(".es-err-mark")) || (pv && pv.querySelector(".es-err-mark"));
+    if (mark) {
+      mark.scrollIntoView({ behavior: "smooth", block: "center" });
+      mark.style.boxShadow = "0 0 0 3px #f59e0b";
+      setTimeout(() => { if (mark) mark.style.boxShadow = ""; }, 1200);
+    }
+  }
+
+  function refreshLivePreview(doScrollSync = false) {
     syncDraftFromInputs();
     const rep = auditQuestionMath(draft, window.katex);
+    lastIssues = rep.issues || [];
+
+    // Cap nhat vien do & nhan loi tren tung o ben trai
+    const byField = new Map();
+    lastIssues.forEach(is => {
+      const k = normFieldKey(is.field);
+      if (!byField.has(k)) byField.set(k, []);
+      byField.get(k).push(is);
+    });
+    m.querySelectorAll("[data-field]").forEach(el => {
+      const k = el.dataset.field;
+      const cnt = (byField.get(k) || []).length;
+      el.style.borderColor = cnt ? "#ef4444" : "#cbd5e1";
+      el.style.background = cnt ? "#fffbfb" : "#fff";
+      const bd = m.querySelector('[data-fld-badge="' + k + '"]');
+      if (bd) bd.innerHTML = cnt ? ('<span class="badge badge-danger" style="font-size:10.5px">' + cnt + ' lỗi</span>') : '<span style="font-size:11px;color:#15803d">✓</span>';
+    });
+
     const ab = byId("v49QfAuditBar");
     if (rep.ok) {
       ab.innerHTML = '<span class="badge" style="background:#dcfce7;color:#166534">✅ ĐẠT 100% — ' + rep.mathCount + ' công thức hợp lệ</span>';
     } else {
-      ab.innerHTML = '<span class="badge badge-danger">⚠️ Còn ' + rep.issues.length + ' lỗi cần sửa:</span> ' +
-        rep.issues.map(x => {
-          const smp = x.sample ? ' <code style="background:#fee2e2;padding:1px 5px;border-radius:4px;color:#7f1d1d">' + escapeHtml(String(x.sample).slice(0, 60)) + '</code>' : "";
-          return '<span style="color:#b91c1c">[' + escapeHtml(x.fieldLabel) + '] ' + escapeHtml(x.reason) + smp + '</span>';
-        }).join(" • ");
+      ab.innerHTML = '<span class="badge badge-danger">⚠️ Còn ' + lastIssues.length + ' lỗi (bấm để nhảy tới đúng chỗ sửa):</span>' +
+        lastIssues.map((x, idx) => {
+          const smp = x.sample ? (' <code>' + escapeHtml(String(x.sample).slice(0, 38)) + '</code>') : "";
+          return '<button type="button" class="btn btn-outline btn-sm v53-jump-err" data-err-idx="' + idx + '" style="padding:2px 8px;font-size:11.5px;border-color:#ef4444;color:#991b1b;background:#fef2f2">🎯 [' + escapeHtml(x.fieldLabel) + '] ' + escapeHtml(x.reason.slice(0, 48)) + smp + '</button>';
+        }).join("");
+      ab.querySelectorAll(".v53-jump-err").forEach(btn => {
+        btn.onclick = () => jumpToIssue(Number(btn.dataset.errIdx));
+      });
     }
+
     const pv = byId("v49QfLivePreview");
-    let combined = '<div><b>Đề bài:</b><br/>' + formatPreviewHtml(draft.stem_html || "", true) + '</div>';
+    let combined = '<div data-pv-field="stem_html" style="padding:6px 8px;border-radius:8px;transition:background .15s"><b>Đề bài:</b><br/>' +
+      formatPreviewWithErrMarks(draft.stem_html || "", byField.get("stem_html") || [], true) + '</div>';
     if (isMc) {
-      combined += '<div style="margin-top:8px">' + (draft.options || []).map((o, i) => '<div><b>' + String.fromCharCode(65 + i) + '.</b> ' + formatPreviewHtml(o || "", false) + '</div>').join("") + '</div>';
+      combined += '<div style="margin-top:6px">' + (draft.options || []).map((o, i) =>
+        '<div data-pv-field="options.' + i + '" style="padding:5px 8px;border-radius:8px;margin-bottom:3px"><b>' + String.fromCharCode(65 + i) + '.</b> ' +
+        formatPreviewWithErrMarks(o || "", byField.get("options." + i) || [], false) + '</div>'
+      ).join("") + '</div>';
     } else if (isTf) {
-      combined += '<div style="margin-top:8px">' + (draft.tf_statements || []).map((st, i) => '<div><b>' + "abcd"[i] + ')</b> ' + formatPreviewHtml((st && st.html) || "", false) + '</div>').join("") + '</div>';
+      combined += '<div style="margin-top:6px">' + (draft.tf_statements || []).map((st, i) =>
+        '<div data-pv-field="tf.' + i + '" style="padding:5px 8px;border-radius:8px;margin-bottom:3px"><b>' + "abcd"[i] + ')</b> ' +
+        formatPreviewWithErrMarks((st && st.html) || "", byField.get("tf." + i) || [], false) + '</div>'
+      ).join("") + '</div>';
+    } else if (isShort) {
+      combined += '<div data-pv-field="short_answer" style="padding:5px 8px;border-radius:8px;margin-top:6px"><b>Đáp án điền ngắn:</b> <code>' + escapeHtml(draft.short_answer || "(trống)") + '</code></div>';
     }
     const sol = isEssay ? (draft.essay_rubric || draft.hdg) : draft.hdg;
-    if (sol) combined += '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1"><b>Lời giải / Biểu điểm:</b><br/>' + formatPreviewHtml(sol, true) + '</div>';
+    if (sol) {
+      combined += '<div data-pv-field="hdg" style="margin-top:8px;padding:8px;border-top:1px dashed #cbd5e1;border-radius:8px"><b>Lời giải / Biểu điểm:</b><br/>' +
+        formatPreviewWithErrMarks(sol, byField.get("hdg") || [], true) + '</div>';
+    }
     renderSafeRichText(pv, combined, window.katex);
+    highlightActivePreviewSection(activeField, doScrollSync);
   }
 
-  m.querySelectorAll("textarea").forEach(ta => { ta.oninput = refreshLivePreview; });
+  m.querySelectorAll("[data-field]").forEach(el => {
+    el.oninput = () => refreshLivePreview(false);
+    el.onfocus = () => highlightActivePreviewSection(el.dataset.field, true);
+    el.onclick = () => highlightActivePreviewSection(el.dataset.field, true);
+  });
   byId("v49QfClose").onclick = () => { m.style.display = "none"; };
   byId("v49QfCancel").onclick = () => { m.style.display = "none"; };
   byId("v49QfAutoClean").onclick = () => {
     byId("v49QfStem").value = sanitizeRichMathText(byId("v49QfStem").value);
     m.querySelectorAll(".v49-qf-opt, .v49-qf-tf").forEach(ta => { ta.value = sanitizeRichMathText(ta.value); });
     byId("v49QfHdg").value = sanitizeRichMathText(byId("v49QfHdg").value);
-    refreshLivePreview();
+    refreshLivePreview(false);
   };
   byId("v49QfSave").onclick = async () => {
     syncDraftFromInputs();
@@ -133,7 +271,7 @@ function openQuickFixModal({ title, q, onSave }) {
     m.style.display = "none";
     await onSave(draft, rep);
   };
-  refreshLivePreview();
+  refreshLivePreview(false);
 }
 
 function decorateImportPreview() {

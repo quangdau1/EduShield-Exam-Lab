@@ -196,77 +196,127 @@ export function lintQuestionWithPack(q, katexObj = null, rulePack = DEFAULT_RULE
   if (q.hdg) fields.push({ field: "hdg", label: "Hướng dẫn giải [HDG]", val: q.hdg });
   if (q.essay_rubric && q.essay_rubric !== q.hdg) fields.push({ field: "essay_rubric", label: "Biểu điểm Tự luận", val: q.essay_rubric });
 
-  const leakedLatexRe = /\\(?:frac|sqrt|cdot|times|Rightarrow|Leftrightarrow|mathbb|left|right|le|ge|ne|in|sum|int|begin|end)\b/;
+  const leakedLatexRe = /\\(?:frac|sqrt|cdot|times|Rightarrow|Leftrightarrow|mathbb|left|right|le|ge|ne|in|sum|int|begin|end)\b/g;
   const badQMarkRe = /(?:[a-zA-Z\u00C0-\u1EF9]\?[a-zA-Z\u00C0-\u1EF9]|_[{\s]*[a-zA-Z]*\?[a-zA-Z]*)/;
   const evapRules = Array.isArray(pack.semantic_evaporation_rules) ? pack.semantic_evaporation_rules : DEFAULT_RULE_PACK.semantic_evaporation_rules;
   const maxImgKb = (pack.limits && pack.limits.max_image_kb) || 450;
+  const maskLen = (str, re) => str.replace(re, m => " ".repeat(m.length));
+  const snippetAt = (str, idx, len = 12) => {
+    const a = Math.max(0, idx - 18);
+    const b = Math.min(str.length, idx + Math.max(len, 12) + 22);
+    return str.slice(a, b).replace(/\s+/g, " ").trim();
+  };
 
   for (const f of fields) {
     const raw = String(f.val || "");
     const sh = shieldMathWithPack(raw, pack);
     mathCount += sh.tokens.length;
 
-    // Kiem tra dung luong anh base64 nhung
+    const rawSpans = [];
+    MATH_TOKEN_RE.lastIndex = 0;
+    let mm;
+    while ((mm = MATH_TOKEN_RE.exec(raw)) !== null) {
+      rawSpans.push({ start: mm.index, end: mm.index + mm[0].length, full: mm[0] });
+    }
+    const maskedOut = maskLen(maskLen(maskLen(raw, MATH_TOKEN_RE), /<[^>]+>/g), /\\\$/g);
+
     let imgMatch;
     DATA_IMG_RE.lastIndex = 0;
     while ((imgMatch = DATA_IMG_RE.exec(raw)) !== null) {
       const approxKb = Math.round((imgMatch[5].length * 3) / 4 / 1024);
       if (approxKb > maxImgKb) {
-        issues.push({ severity: "warn", code: "IMG_TOO_LARGE", field: f.field, fieldLabel: f.label, reason: `Ảnh nhúng nặng ${approxKb} KB (vượt ngưỡng ${maxImgKb} KB).` });
+        issues.push({ severity: "warn", code: "IMG_TOO_LARGE", field: f.field, fieldLabel: f.label, reason: `Ảnh nhúng nặng ${approxKb} KB (vượt ngưỡng ${maxImgKb} KB).`, sample: `${approxKb} KB`, needle: "", start: -1, end: -1 });
       }
     }
 
-    // Thay moi cong thuc hop le thanh [MATH] truoc khi kiem tra le $, lot LaTeX va boc hoi ngu nghia
     const textWithPlaceholders = stripTagsKeepBreaks(sh.text.replace(/⟪ESMATH_\d+⟫/g, "[MATH]")).replace(/\\\$/g, "");
-    if (textWithPlaceholders.includes("$")) {
-      issues.push({ severity: "error", code: "ODD_DOLLAR", field: f.field, fieldLabel: f.label, reason: "Lẻ dấu '$' (thiếu đóng/mở công thức hoặc bị ngắt dòng)." });
+    const oddIdx = maskedOut.indexOf("$");
+    if (oddIdx >= 0 || textWithPlaceholders.includes("$")) {
+      issues.push({
+        severity: "error", code: "ODD_DOLLAR", field: f.field, fieldLabel: f.label,
+        reason: "Lẻ dấu '$' (thiếu đóng/mở công thức hoặc bị ngắt dòng).",
+        sample: oddIdx >= 0 ? snippetAt(raw, oddIdx, 1) : "$",
+        needle: "$", start: oddIdx, end: oddIdx >= 0 ? oddIdx + 1 : -1
+      });
     }
-    if (leakedLatexRe.test(textWithPlaceholders)) {
-      const m = textWithPlaceholders.match(leakedLatexRe);
-      issues.push({ severity: "error", code: "LEAKED_LATEX", field: f.field, fieldLabel: f.label, reason: `Lệnh LaTeX (${m[0]}) nằm ngoài cặp $...$.` });
+    leakedLatexRe.lastIndex = 0;
+    const lm = leakedLatexRe.exec(maskedOut);
+    if (lm) {
+      issues.push({
+        severity: "error", code: "LEAKED_LATEX", field: f.field, fieldLabel: f.label,
+        reason: `Lệnh LaTeX (${lm[0]}) nằm ngoài cặp $...$.`,
+        sample: snippetAt(raw, lm.index, lm[0].length),
+        needle: lm[0], start: lm.index, end: lm.index + lm[0].length
+      });
     }
 
-    // Tang 2: Semantic Linter (chi kich hoat khi KHONG co [MATH] o vi tri nghi van)
     for (const er of evapRules) {
       try {
         const re = new RegExp(er.pattern, er.flags || "gi");
-        if (re.test(textWithPlaceholders)) {
-          issues.push({ severity: "error", code: er.id || "SEMANTIC_EVAP", field: f.field, fieldLabel: f.label, reason: er.message });
+        const em = re.exec(textWithPlaceholders);
+        if (em) {
+          const hitTxt = em[0].trim();
+          const rawPos = hitTxt ? raw.toLowerCase().indexOf(hitTxt.toLowerCase()) : -1;
+          issues.push({
+            severity: "error", code: er.id || "SEMANTIC_EVAP", field: f.field, fieldLabel: f.label,
+            reason: er.message, sample: hitTxt.slice(0, 60), needle: hitTxt,
+            start: rawPos, end: rawPos >= 0 ? rawPos + hitTxt.length : -1
+          });
         }
       } catch {}
     }
 
-    // Tang 1: Kiem dinh tung khoi cong thuc bang KaTeX that
-    for (const tk of sh.tokens) {
-      if (!tk.tex) continue;
+    let searchCursor = 0;
+    for (let ti = 0; ti < sh.tokens.length; ti++) {
+      const tk = sh.tokens[ti];
+      if (!tk || !tk.tex) continue;
+      let sp = rawSpans[ti];
+      if (!sp) {
+        const key = tk.raw || tk.tex;
+        const pos = raw.indexOf(key, searchCursor);
+        sp = pos >= 0 ? { start: pos, end: pos + key.length, full: key } : { start: -1, end: -1, full: tk.tex };
+      }
+      if (sp.end > searchCursor) searchCursor = sp.end;
+
       if (badQMarkRe.test(tk.tex)) {
-        issues.push({ severity: "error", code: "FONT_CORRUPT_QMARK", field: f.field, fieldLabel: f.label, reason: `Nghi hỏng phông tiếng Việt thành '?' trong công thức: ${tk.tex.slice(0, 60)}` });
+        issues.push({
+          severity: "error", code: "FONT_CORRUPT_QMARK", field: f.field, fieldLabel: f.label,
+          reason: `Nghi hỏng phông tiếng Việt thành '?' trong công thức`,
+          sample: tk.tex.slice(0, 60), needle: sp.full || tk.tex, start: sp.start, end: sp.end
+        });
       }
       const structErr = checkStructuralLatex(tk.tex);
       if (structErr) {
-        issues.push({ severity: "error", code: "LATEX_STRUCT", field: f.field, fieldLabel: f.label, reason: `Lỗi cấu trúc LaTeX: ${structErr}` });
+        issues.push({
+          severity: "error", code: "LATEX_STRUCT", field: f.field, fieldLabel: f.label,
+          reason: `Lỗi cấu trúc LaTeX: ${structErr}`,
+          sample: tk.tex.slice(0, 60), needle: sp.full || tk.tex, start: sp.start, end: sp.end
+        });
         continue;
       }
       if (katexObj && typeof katexObj.renderToString === "function") {
         try {
           katexObj.renderToString(tk.tex, { displayMode: tk.display, throwOnError: true, strict: false });
         } catch (err) {
-          issues.push({ severity: "error", code: "KATEX_ERROR", field: f.field, fieldLabel: f.label, reason: "KaTeX báo lỗi: " + String(err && err.message ? err.message : err).replace(/^KaTeX parse error:\s*/i, "").slice(0, 110) });
+          issues.push({
+            severity: "error", code: "KATEX_ERROR", field: f.field, fieldLabel: f.label,
+            reason: "KaTeX báo lỗi: " + String(err && err.message ? err.message : err).replace(/^KaTeX parse error:\s*/i, "").slice(0, 110),
+            sample: tk.tex.slice(0, 60), needle: sp.full || tk.tex, start: sp.start, end: sp.end
+          });
         }
       }
     }
   }
 
-  // Tang 3: Cau truc su pham
   const plainStem = stripTagsKeepBreaks(q.stem_html || "");
   if (!plainStem && !(q.stem_html || "").includes("<img") && !(q.stem_html || "").includes("<table")) {
-    issues.push({ severity: "error", code: "EMPTY_STEM", field: "stem_html", fieldLabel: "Đề bài", reason: "Nội dung đề câu hỏi bị trống." });
+    issues.push({ severity: "error", code: "EMPTY_STEM", field: "stem_html", fieldLabel: "Đề bài", reason: "Nội dung đề câu hỏi bị trống.", sample: "", needle: "", start: 0, end: 0 });
   }
   if (q.type === "mc") {
     const opts = Array.isArray(q.options) ? q.options : [];
-    if (opts.length < 2) issues.push({ severity: "error", code: "MC_FEW_OPTS", field: "options", fieldLabel: "Phương án", reason: "Trắc nghiệm có ít hơn 2 phương án." });
+    if (opts.length < 2) issues.push({ severity: "error", code: "MC_FEW_OPTS", field: "options.0", fieldLabel: "Phương án", reason: "Trắc nghiệm có ít hơn 2 phương án.", sample: "", needle: "", start: -1, end: -1 });
     if (typeof q.correct_index !== "number" || q.correct_index < 0 || q.correct_index >= opts.length) {
-      issues.push({ severity: "error", code: "MC_NO_KEY", field: "options", fieldLabel: "Đáp án đúng", reason: "Chưa xác định đáp án đúng cho câu Trắc nghiệm." });
+      issues.push({ severity: "error", code: "MC_NO_KEY", field: "options.0", fieldLabel: "Đáp án đúng", reason: "Chưa xác định đáp án đúng cho câu Trắc nghiệm.", sample: "", needle: "", start: -1, end: -1 });
     }
     if (opts.length >= 2) {
       const lastPlain = stripTagsKeepBreaks(opts[opts.length - 1]);
@@ -275,16 +325,16 @@ export function lintQuestionWithPack(q, katexObj = null, rulePack = DEFAULT_RULE
       const minLen = (pack.limits && pack.limits.min_leak_length) || 220;
       const ratio = (pack.limits && pack.limits.max_option_len_ratio) || 3.0;
       if (lastPlain.length > minLen && lastPlain.length > otherMax * ratio && leakRe.test(lastPlain)) {
-        issues.push({ severity: "error", code: "MC_OPT_LEAK", field: "options." + (opts.length - 1), fieldLabel: "Phương án cuối", reason: "Nghi dính Hướng dẫn giải trong phương án cuối." });
+        issues.push({ severity: "error", code: "MC_OPT_LEAK", field: "options." + (opts.length - 1), fieldLabel: "Phương án cuối", reason: "Nghi dính Hướng dẫn giải trong phương án cuối.", sample: lastPlain.slice(0, 70), needle: lastPlain.slice(0, 35), start: 0, end: 60 });
       }
     }
   } else if (q.type === "short") {
     if (!String(q.short_answer || "").trim()) {
-      issues.push({ severity: "error", code: "SHORT_NO_KEY", field: "short_answer", fieldLabel: "Đáp án điền ngắn", reason: "Câu Điền ngắn chưa có khóa đáp án." });
+      issues.push({ severity: "error", code: "SHORT_NO_KEY", field: "short_answer", fieldLabel: "Đáp án điền ngắn", reason: "Câu Điền ngắn chưa có khóa đáp án.", sample: "", needle: "", start: 0, end: 0 });
     }
   } else if (q.type === "tf") {
     const sts = Array.isArray(q.tf_statements) ? q.tf_statements : [];
-    if (sts.length < 2) issues.push({ severity: "error", code: "TF_FEW_ITEMS", field: "tf", fieldLabel: "Ý Đúng/Sai", reason: "Câu Đúng/Sai có ít hơn 2 ý." });
+    if (sts.length < 2) issues.push({ severity: "error", code: "TF_FEW_ITEMS", field: "tf.0", fieldLabel: "Ý Đúng/Sai", reason: "Câu Đúng/Sai có ít hơn 2 ý.", sample: "", needle: "", start: -1, end: -1 });
   }
 
   const errorCount = issues.filter(x => x.severity === "error").length;

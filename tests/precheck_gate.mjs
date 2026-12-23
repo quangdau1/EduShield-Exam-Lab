@@ -272,6 +272,25 @@ try {
     return { brCount, dup: d };
   })()`);
   check("P2-B4: Giu nguyen xuong dong <br/> trong loi giai (>=4 dong) & phat hien trung de lech dap an", repDup.brCount >= 4 && repDup.dup.dupCount === 2 && repDup.dup.conflictCount === 1, JSON.stringify(repDup));
+
+  // P2-B5: Kiem chung Sua 2 cot v5.3 tren Tram Tien kiem (2 cot cuon doc lap, bam Tim loi boi den dung cong thuc hong phong)
+  const repEd = await cdp.evalJs(`(async () => {
+    const sampleErr = "Câu 1. [TL] [VD] Tính đơn thức $S=5x^2y$.\\n[HDG] a) [NB] Diện tích $S_{d?y}=15xy$.";
+    await window.__esPrecheckApi.parseRaw(sampleErr, "Test_JumpErr.txt");
+    window.__esPrecheckApi.openEditor(0);
+    const ta = document.getElementById("edHdg");
+    const jBtn = document.querySelector("#edAuditBar .ed-jump-err");
+    let sel = "";
+    if (jBtn) {
+      jBtn.click();
+      sel = ta.value.slice(ta.selectionStart, ta.selectionEnd);
+    }
+    const hasPanes = Boolean(document.getElementById("edLeftPane") && document.getElementById("edRightPane"));
+    const errMarks = document.querySelectorAll("#edLiveCompiled .es-err-mark").length;
+    document.getElementById("edClose").click();
+    return { hasPanes, sel, errMarks };
+  })()`);
+  check("P2-B5: Tram Tien kiem Sua 2 cot v5.3 co 2 khung doc lap, bam Tim loi boi den dung $S_{d?y}=15xy$ & to do ben phai", repEd.hasPanes && repEd.sel.includes("d?y") && repEd.errMarks >= 1, JSON.stringify(repEd));
 } finally {
   cdp.close();
   srv.close();

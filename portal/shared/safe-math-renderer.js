@@ -320,37 +320,110 @@ export function auditQuestionMath(q, katexObj = (typeof window !== "undefined" ?
   if (q.hdg) fields.push({ field: "hdg", label: "Hướng dẫn giải [HDG]", val: q.hdg });
   if (q.essay_rubric && q.essay_rubric !== q.hdg) fields.push({ field: "essay_rubric", label: "Biểu điểm Tự luận", val: q.essay_rubric });
 
-  const leakedLatexRe = /\\(?:frac|sqrt|cdot|times|Rightarrow|Leftrightarrow|mathbb|left|right|le|ge|ne|in|sum|int|begin|end)\b/;
+  const mathSpanRe = /(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$))/g;
+  const leakedLatexRe = /\\(?:frac|sqrt|cdot|times|Rightarrow|Leftrightarrow|mathbb|left|right|le|ge|ne|in|sum|int|begin|end)\b/g;
   const badQMarkRe = /(?:[a-zA-Z\u00C0-\u1EF9]\?[a-zA-Z\u00C0-\u1EF9]|_[{\s]*[a-zA-Z]*\?[a-zA-Z]*)/;
+  const maskLen = (str, re) => str.replace(re, m => " ".repeat(m.length));
+  const snippetAt = (str, idx, len = 12) => {
+    const a = Math.max(0, idx - 18);
+    const b = Math.min(str.length, idx + Math.max(len, 12) + 22);
+    return str.slice(a, b).replace(/\s+/g, " ").trim();
+  };
 
   for (const f of fields) {
     const raw = String(f.val || "");
     const sh = shieldMath(raw);
     mathCount += sh.tokens.length;
 
-    const plainAfterShield = stripTagsPlain(sh.text).replace(/\\\$/g, "");
-    if (plainAfterShield.includes("$")) {
-      issues.push({ field: f.field, fieldLabel: f.label, reason: "Lẻ dấu '$' (thiếu đóng/mở công thức hoặc công thức bị ngắt dòng)", sample: plainAfterShield.slice(0, 100) });
+    // Quet vi tri goc cua tung khoi cong thuc de co offset (start, end) chinh xac 1-1 voi textarea
+    const rawSpans = [];
+    mathSpanRe.lastIndex = 0;
+    let mm;
+    while ((mm = mathSpanRe.exec(raw)) !== null) {
+      rawSpans.push({ start: mm.index, end: mm.index + mm[0].length, full: mm[0] });
     }
-    if (leakedLatexRe.test(plainAfterShield)) {
-      const m = plainAfterShield.match(leakedLatexRe);
-      issues.push({ field: f.field, fieldLabel: f.label, reason: "Lệnh LaTeX (" + m[0] + ") nằm ngoài cặp $...$", sample: plainAfterShield.slice(0, 100) });
+    const maskedOut = maskLen(maskLen(maskLen(raw, mathSpanRe), /<[^>]+>/g), /\\\$/g);
+
+    const oddIdx = maskedOut.indexOf("$");
+    if (oddIdx >= 0) {
+      issues.push({
+        code: "ODD_DOLLAR",
+        field: f.field,
+        fieldLabel: f.label,
+        reason: "Lẻ dấu '$' (thiếu đóng/mở công thức hoặc công thức bị ngắt dòng)",
+        sample: snippetAt(raw, oddIdx, 1),
+        needle: "$",
+        start: oddIdx,
+        end: oddIdx + 1
+      });
     }
-    for (const tk of sh.tokens) {
-      if (!tk.tex) continue;
+    leakedLatexRe.lastIndex = 0;
+    const lm = leakedLatexRe.exec(maskedOut);
+    if (lm) {
+      issues.push({
+        code: "LEAKED_LATEX",
+        field: f.field,
+        fieldLabel: f.label,
+        reason: "Lệnh LaTeX (" + lm[0] + ") nằm ngoài cặp $...$",
+        sample: snippetAt(raw, lm.index, lm[0].length),
+        needle: lm[0],
+        start: lm.index,
+        end: lm.index + lm[0].length
+      });
+    }
+
+    let searchCursor = 0;
+    for (let ti = 0; ti < sh.tokens.length; ti++) {
+      const tk = sh.tokens[ti];
+      if (!tk || !tk.tex) continue;
+      let sp = rawSpans[ti];
+      if (!sp) {
+        const key = tk.raw || tk.tex;
+        const pos = raw.indexOf(key, searchCursor);
+        sp = pos >= 0 ? { start: pos, end: pos + key.length, full: key } : { start: -1, end: -1, full: tk.tex };
+      }
+      if (sp.end > searchCursor) searchCursor = sp.end;
+
       if (badQMarkRe.test(tk.tex)) {
-        issues.push({ field: f.field, fieldLabel: f.label, reason: "Nghi hỏng phông chữ tiếng Việt thành '?' trong công thức", sample: tk.tex.slice(0, 80) });
+        issues.push({
+          code: "FONT_CORRUPT_QMARK",
+          field: f.field,
+          fieldLabel: f.label,
+          reason: "Nghi hỏng phông chữ tiếng Việt thành '?' trong công thức",
+          sample: tk.tex.slice(0, 80),
+          needle: sp.full || tk.tex,
+          start: sp.start,
+          end: sp.end
+        });
       }
       const structErr = checkStructuralLatex(tk.tex);
       if (structErr) {
-        issues.push({ field: f.field, fieldLabel: f.label, reason: "Lỗi cấu trúc LaTeX: " + structErr, sample: tk.tex.slice(0, 80) });
+        issues.push({
+          code: "LATEX_STRUCT",
+          field: f.field,
+          fieldLabel: f.label,
+          reason: "Lỗi cấu trúc LaTeX: " + structErr,
+          sample: tk.tex.slice(0, 80),
+          needle: sp.full || tk.tex,
+          start: sp.start,
+          end: sp.end
+        });
         continue;
       }
       if (katexObj && typeof katexObj.renderToString === "function") {
         try {
           katexObj.renderToString(tk.tex, { displayMode: tk.display, throwOnError: true, strict: false });
         } catch (err) {
-          issues.push({ field: f.field, fieldLabel: f.label, reason: "KaTeX báo lỗi: " + String(err && err.message ? err.message : err).replace(/^KaTeX parse error:\s*/i, "").slice(0, 110), sample: tk.tex.slice(0, 80) });
+          issues.push({
+            code: "KATEX_ERROR",
+            field: f.field,
+            fieldLabel: f.label,
+            reason: "KaTeX báo lỗi: " + String(err && err.message ? err.message : err).replace(/^KaTeX parse error:\s*/i, "").slice(0, 110),
+            sample: tk.tex.slice(0, 80),
+            needle: sp.full || tk.tex,
+            start: sp.start,
+            end: sp.end
+          });
         }
       }
     }
@@ -360,7 +433,16 @@ export function auditQuestionMath(q, katexObj = (typeof window !== "undefined" ?
     const lastPlain = stripTagsPlain(q.options[q.options.length - 1]);
     const otherMax = Math.max(...q.options.slice(0, -1).map(o => stripTagsPlain(o).length));
     if (lastPlain.length > 220 && lastPlain.length > otherMax * 3 && /(?:hướng\s+dẫn|lời\s+giải|giải\s+thích|đáp\s+án\s+đúng|ta\s+có\s*:|xét\s+)/i.test(lastPlain)) {
-      issues.push({ field: "options." + (q.options.length - 1), fieldLabel: "Phương án cuối", reason: "Nghi dính Hướng dẫn giải trong phương án cuối", sample: lastPlain.slice(0, 90) });
+      issues.push({
+        code: "MC_OPT_LEAK",
+        field: "options." + (q.options.length - 1),
+        fieldLabel: "Phương án cuối",
+        reason: "Nghi dính Hướng dẫn giải trong phương án cuối",
+        sample: lastPlain.slice(0, 90),
+        needle: lastPlain.slice(0, 40),
+        start: 0,
+        end: Math.min(80, String(q.options[q.options.length - 1] || "").length)
+      });
     }
   }
 
