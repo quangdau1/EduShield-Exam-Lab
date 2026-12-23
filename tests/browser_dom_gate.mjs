@@ -335,6 +335,49 @@ try {
   const localExceptions = cdp.exceptions.filter(e => !e.url || e.url.includes("127.0.0.1"));
   check("DOM-B1: Trang that /portal/nganhang.html nap 0 loi JS cuc bo", localExceptions.length === 0, JSON.stringify(localExceptions));
   check("DOM-B2: Trang that nganhang.html co <es-math> + window.hydrateSafeMath & render > 0px", reportB.path === "/portal/nganhang.html" && reportB.esMathDefined && reportB.hasHydrateGlobal && reportB.probeSlots === 2 && reportB.probeZeroWidth === 0 && reportB.probeErrors === 0 && reportB.probeAnchors === 0, JSON.stringify(reportB));
+
+  // ===== CHECK B3: Kiem chung v49-review-queue (loc dung cau loi + nut sua nhanh) & v50-precheck-bridge (Zero-Trust) =====
+  const reportB3 = await cdp.evalJs(`(async () => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000) {
+      if (window.__esPrecheckBridge && window.__esV49Review && window.__esNormalizerHost) break;
+      await new Promise(r => setTimeout(r, 80));
+    }
+    const { buildEspkg } = await import("/portal/shared/schema-v2.js");
+    const pkg = await buildEspkg({
+      fileName: "Gate_Test.docx",
+      katexObj: window.katex,
+      questions: [
+        { type: "mc", stem_html: "Câu sạch $2 < a < 3$", options: ["$1$", "$2$"], correct_index: 0, hdg: "$x=1$" },
+        { type: "essay", stem_html: "Câu lỗi phông $X_{q?z} + 1$", essay_rubric: "Lời giải $x=2$" }
+      ]
+    });
+    const tampered = JSON.parse(JSON.stringify(pkg));
+    tampered.items[0].source.correct_index = 1;
+    const badRes = await window.__esPrecheckBridge.ingestEspkgObject(tampered, "Test_Tamper");
+    const okRes = await window.__esPrecheckBridge.ingestEspkgObject(pkg, "Test_Valid");
+    await new Promise(r => setTimeout(r, 150));
+    window.__esV49Review.decorateImportPreview();
+    const toggleBtn = document.getElementById("v49ToggleReviewOnly");
+    const jumpBtns = document.querySelectorAll("#v49ImportReviewBar [data-v49-jump]").length;
+    const fixBtnsBefore = document.querySelectorAll("#bankImportPreview [data-v49-fix]").length;
+    if (toggleBtn) toggleBtn.click();
+    await new Promise(r => setTimeout(r, 80));
+    const cards = Array.from(document.getElementById("bankImportPreview").children).filter(el => el.id !== "v49ImportReviewBar");
+    const visibleAfterFilter = cards.filter(c => c.style.display !== "none").length;
+    return {
+      hasPrecheckBtn: Boolean(document.getElementById("btnOpenPrecheckStudio")),
+      hasImportPkgBtn: Boolean(document.getElementById("btnImportEspkgFile")),
+      rejectedTampered: badRes && badRes.ok === false,
+      acceptedValid: okRes && okRes.ok === true && okRes.count === 2,
+      jumpBtns,
+      fixBtnsBefore,
+      totalCards: cards.length,
+      visibleAfterFilter
+    };
+  })()`);
+  check("DOM-B3: Nut Mo Tram Tien kiem + Zero-Trust chan goi gia mao & chap nhan goi hop le", reportB3.hasPrecheckBtn && reportB3.hasImportPkgBtn && reportB3.rejectedTampered && reportB3.acceptedValid, JSON.stringify(reportB3));
+  check("DOM-B4: Loc 'Chi hien X cau can ra soat' thu gon dung 1/2 cau loi & hien du nut Sua nhanh", reportB3.totalCards === 2 && reportB3.visibleAfterFilter === 1 && reportB3.jumpBtns === 1 && reportB3.fixBtnsBefore === 1, JSON.stringify(reportB3));
 } finally {
   cdp.close();
   srv.close();

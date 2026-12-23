@@ -141,42 +141,58 @@ function decorateImportPreview() {
     (flaggedIdx.length ? "background:#fffbeb;border:1.5px solid #f59e0b;color:#92400e" : "background:#f0fdf4;border:1.5px solid #22c55e;color:#166534");
 
   if (!flaggedIdx.length) {
+    filterOnlyReview = false;
     bar.innerHTML = '<div><b>✅ Real KaTeX Audit ĐẠT 100%:</b> Đã kiểm định ' + totalMath + ' công thức trên ' + pending.questions.length + ' câu — không phát hiện lỗi cú pháp hay hỏng phông.</div>';
   } else {
+    const jumpChips = flaggedIdx.map(it =>
+      '<button type="button" class="btn btn-outline btn-sm" data-v49-jump="' + it.idx + '" style="padding:2px 8px;font-size:11.5px;border-color:#d97706;color:#92400e;background:#fff">Câu ' + (it.idx + 1) + '</button>'
+    ).join("");
     bar.innerHTML =
-      '<div><b>⚠️ Hàng chờ rà soát (needs_review):</b> Phát hiện <b>' + flaggedIdx.length + '/' + pending.questions.length + ' câu</b> có lỗi công thức / hỏng phông từ file gốc (đã kiểm ' + totalMath + ' công thức).</div>' +
+      '<div><b>⚠️ Hàng chờ rà soát (needs_review):</b> Phát hiện <b>' + flaggedIdx.length + '/' + pending.questions.length + ' câu</b> có lỗi công thức / hỏng phông từ file gốc (đã kiểm ' + totalMath + ' công thức).' +
+      '<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:5px;align-items:center"><span style="font-size:11.5px">Mở sửa nhanh:</span>' + jumpChips + '</div></div>' +
       '<div style="display:flex;gap:6px"><button type="button" id="v49ToggleReviewOnly" class="btn btn-primary btn-sm" style="background:#d97706;border-color:#d97706">' +
         (filterOnlyReview ? 'Hiện tất cả câu' : ('Chỉ hiện ' + flaggedIdx.length + ' câu cần rà soát')) +
       '</button></div>';
   }
   wrap.prepend(bar);
 
-  const cards = wrap.querySelectorAll(".q-card");
+  const openFixForIdx = (idx) => {
+    const q = pending.questions[idx];
+    if (!q) return;
+    openQuickFixModal({
+      title: "Câu " + (idx + 1),
+      q,
+      onSave: async (updated, newRep) => {
+        pending.questions[idx] = { ...updated, needs_review: !newRep.ok, review_issues: newRep.issues || [] };
+        wrap.dataset.v49Bound = "0";
+        if (typeof host.applyPending === "function") host.applyPending(pending.questions);
+        setTimeout(decorateImportPreview, 80);
+      }
+    });
+  };
+
+  bar.querySelectorAll("[data-v49-jump]").forEach(btn => {
+    btn.onclick = () => openFixForIdx(Number(btn.dataset.v49Jump));
+  });
+
+  // Doc truc tiep cac the cau hoi con cua bankImportPreview (khong le thuoc ten class .q-card)
+  const cards = Array.from(wrap.children).filter(el => el.id !== "v49ImportReviewBar");
   cards.forEach((card, idx) => {
     const q = pending.questions[idx];
     if (!q) return;
     if (filterOnlyReview && !q.needs_review) card.style.display = "none";
     else card.style.display = "";
 
-    if (q.needs_review && !card.querySelector(".v49-issue-strip")) {
+    const oldStrip = card.querySelector(".v49-issue-strip");
+    if (oldStrip) oldStrip.remove();
+    if (q.needs_review) {
       const strip = document.createElement("div");
       strip.className = "v49-issue-strip";
       strip.style.cssText = "margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fca5a5;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#991b1b";
       const txt = (q.review_issues || []).slice(0, 3).map(x => '<b>[' + escapeHtml(x.fieldLabel) + ']</b> ' + escapeHtml(x.reason)).join(" • ");
       strip.innerHTML = '<div>⚠️ ' + txt + '</div><button type="button" class="btn btn-primary btn-sm" data-v49-fix="' + idx + '">🔧 Sửa nhanh công thức</button>';
       card.appendChild(strip);
-      strip.querySelector("[data-v49-fix]").onclick = () => {
-        openQuickFixModal({
-          title: "Câu " + (idx + 1),
-          q,
-          onSave: async updated => {
-            pending.questions[idx] = updated;
-            wrap.dataset.v49Bound = "0";
-            if (typeof host.applyPending === "function") host.applyPending(pending);
-            setTimeout(decorateImportPreview, 60);
-          }
-        });
-      };
+      strip.querySelector("[data-v49-fix]").onclick = () => openFixForIdx(idx);
     }
   });
 

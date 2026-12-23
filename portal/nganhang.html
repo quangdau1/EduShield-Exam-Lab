@@ -1131,26 +1131,62 @@
     };
     window.__esNormalizerHost = {
       getPending: () => pendingBankImport,
-      applyPending: (qs) => {
-        if (!pendingBankImport) return;
+      showMsg: (m, k) => showMsg(m, k),
+      applyPending: (qs, optFileName) => {
+        const list = Array.isArray(qs) ? qs : (qs && Array.isArray(qs.questions) ? qs.questions : null);
+        if (!list) return;
+        const fileName = optFileName || (pendingBankImport && pendingBankImport.fileName) || "Đề đã chuẩn hóa";
         const summary = {
-          total: qs.length,
-          mc: qs.filter(q => q.type === "mc").length,
-          tf: qs.filter(q => q.type === "tf").length,
-          short: qs.filter(q => q.type === "short").length,
-          errorCount: qs.filter(q => (q.errors || []).length > 0).length,
-          autoLevelCount: qs.filter(q => q.level_source && q.level_source !== "explicit").length,
-          reverseCount: qs.filter(q => Boolean(q.reverse_check)).length
+          total: list.length,
+          mc: list.filter(q => q.type === "mc").length,
+          tf: list.filter(q => q.type === "tf").length,
+          short: list.filter(q => q.type === "short").length,
+          essay: list.filter(q => q.type === "essay").length,
+          errorCount: list.filter(q => (q.errors || []).length > 0).length,
+          autoLevelCount: list.filter(q => q.level_source && q.level_source !== "explicit").length,
+          reverseCount: list.filter(q => Boolean(q.reverse_check)).length
         };
-        pendingBankImport = { ...pendingBankImport, questions: qs, summary };
+        pendingBankImport = { ...(pendingBankImport || {}), fileName, questions: list, summary };
         $("bankImportSummary").innerHTML =
-          `✨ <b>${escapeHtml(pendingBankImport.fileName || "Đề đã chuẩn hóa")}</b>: ${summary.total} câu (${summary.mc} MC • ${summary.tf} Đ/S • ${summary.short} Điền ngắn) • ` +
-          (summary.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${summary.errorCount} câu còn lỗi</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc (Đã chuẩn hóa)</span>`);
-        $("bankImportPreview").innerHTML = qs.map((q, i) => renderQuestionCard(q, i)).join("");
+          `✨ <b>${escapeHtml(fileName)}</b>: ${summary.total} câu (${summary.mc} MC • ${summary.tf} Đ/S • ${summary.short} Điền ngắn • ${summary.essay} Tự luận) • ` +
+          (summary.errorCount > 0 ? `<span style="color:#b91c1c">❌ ${summary.errorCount} câu còn lỗi</span>` : `<span style="color:#15803d">✅ 0 lỗi cấu trúc</span>`);
+        $("bankImportPreview").innerHTML = list.map((q, i) => renderQuestionCard(q, i)).join("");
         renderMathIn($("bankImportPreview"));
         $("btnSaveBankImport").disabled = (summary.total - summary.errorCount) <= 0;
         window.dispatchEvent(new CustomEvent("es:bank-import", { detail: pendingBankImport }));
-        showMsg("Đã áp dụng bản đề đã chuẩn hóa! Bạn có thể bấm [Lưu vào Ngân hàng].", "ok");
+        showMsg("Đã cập nhật bản xem trước! Bạn có thể bấm [Lưu vào Ngân hàng].", "ok");
+      },
+      loadEspkgPending: (qs, pkg, sourceLabel) => {
+        const list = Array.isArray(qs) ? qs : [];
+        const fileName = (pkg && pkg.file_name) || "Goi_TienKiem.espkg.json";
+        const summary = {
+          total: list.length,
+          mc: list.filter(q => q.type === "mc").length,
+          tf: list.filter(q => q.type === "tf").length,
+          short: list.filter(q => q.type === "short").length,
+          essay: list.filter(q => q.type === "essay").length,
+          errorCount: 0,
+          autoLevelCount: list.filter(q => q.level_source && q.level_source !== "explicit").length,
+          reverseCount: list.filter(q => Boolean(q.reverse_check)).length
+        };
+        pendingBankImport = {
+          fileName,
+          questions: list,
+          summary,
+          espkg_sha256: pkg && pkg.integrity_sha256 ? pkg.integrity_sha256 : "",
+          espkg_verified: Boolean(pkg && pkg.audit_summary && pkg.audit_summary.audit_passed)
+        };
+        const shaShort = pkg && pkg.integrity_sha256 ? pkg.integrity_sha256.slice(0, 10) : "";
+        const badge = pendingBankImport.espkg_verified
+          ? `<span style="color:#15803d">✅ Chứng chỉ Zero-Trust ĐẠT 100% (SHA-256: ${shaShort}…)</span>`
+          : `<span style="color:#b45309">⚠️ Gói có chữ ký hợp lệ nhưng còn câu cần rà soát</span>`;
+        $("bankImportSummary").innerHTML =
+          `🛡️ <b>${escapeHtml(fileName)}</b> (${escapeHtml(sourceLabel || "Trạm Tiền kiểm")}): ${summary.total} câu (${summary.mc} MC • ${summary.tf} Đ/S • ${summary.short} Điền ngắn • ${summary.essay} Tự luận) • ` + badge;
+        $("bankImportPreview").innerHTML = list.map((q, i) => renderQuestionCard(q, i)).join("");
+        renderMathIn($("bankImportPreview"));
+        $("btnSaveBankImport").disabled = list.length === 0;
+        window.dispatchEvent(new CustomEvent("es:bank-import", { detail: pendingBankImport }));
+        showMsg("Đã nạp gói chuẩn .espkg.json (" + list.length + " câu, xác thực SHA-256 thành công). Hãy bấm [Lưu vào Ngân hàng]!", "ok");
       },
       getAssembled: () => assembledExam || window.__esAssembledExam,
       applyAssembled: (qs) => {
@@ -1170,6 +1206,7 @@
   <script type="module" src="./shared/v45-nh-audit.js"></script>
   <script type="module" src="./shared/v46-bank-tree.js"></script>
   <script type="module" src="./shared/v49-review-queue.js"></script>
+  <script type="module" src="./shared/v50-precheck-bridge.js"></script>
   <script type="module" src="./shared/v46-matrix-builder.js"></script>
 </body>
 </html>
