@@ -3,6 +3,7 @@ import { escapeHtml, writeAuditLog } from "./rbac.js";
 import { QUESTION_TYPES, getQHierarchy } from "./question-registry.js";
 import { offloadQuestionAssets, hydrateAssetsInElement } from "./asset-storage.js";
 import { makeLineageId, computeQuestionFingerprints, analyzeDuplicates, scanExistingDuplicates } from "./qbank-dedup.js";
+import { protectMathForHtml, hydrateSafeMath } from "./safe-math-renderer.js";
 import {
   DEFAULT_QBANK_CONFIG, isSysAdmin, isAdminOrBoard, hasBankPerm,
   canApproveQuestion, canCreateTreeNode, canModifyTreeNode, loadQbankConfig, openDelegationModal
@@ -751,61 +752,211 @@ function refreshToolbarControls(idx) {
   if (byId("v48BtnDeleg")) byId("v48BtnDeleg").style.display = isAdminOrBoard(getProf()) ? "" : "none";
 }
 
-// ===== HOP KIEM TRA TRUNG 3 TANG TRUOC KHI LUU / DAY =====
-function openDedupReviewModal(title, analyzed, onConfirm) {
+// ===== HOP KIEM TRA TRUNG 3 TANG TRUOC KHI LUU / DAY (v5.2: So khop 2 cot KaTeX & Khong ghi de hang loat) =====
+function fmtDedupRich(rawHtml, maxChars = 0) {
+  let txt = String(rawHtml || "");
+  if (maxChars > 0 && txt.length > maxChars && !txt.includes("<img") && !txt.includes("<table")) {
+    let cut = txt.slice(0, maxChars);
+    const dollars = (cut.match(/(?<!\\)\$/g) || []).length;
+    if (dollars % 2 === 1) {
+      const nextDollar = txt.indexOf("$", maxChars);
+      if (nextDollar > 0 && nextDollar - maxChars < 160) cut = txt.slice(0, nextDollar + 1);
+      else cut = cut.slice(0, cut.lastIndexOf("$"));
+    }
+    txt = cut + "…";
+  }
+  const protectedHtml = protectMathForHtml(txt);
+  return protectedHtml.replace(/\r\n?/g, "\n").replace(/<br\s*\/?>\s*\n/gi, "<br/>").replace(/\n/g, "<br/>");
+}
+
+function renderDedupAnswerBlock(q, peerQ = null) {
+  if (!q) return "";
+  const type = q.type || "mc";
+  let out = "";
+  if (type === "mc") {
+    const letters = ["A", "B", "C", "D", "E", "F"];
+    const opts = Array.isArray(q.options) ? q.options : [];
+    out = '<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">' + opts.map((o, i) => {
+      const isAns = i === Number(q.correct_index);
+      return '<div style="padding:5px 8px;border-radius:7px;font-size:12.5px;border:1px solid ' + (isAns ? '#16a34a' : '#e2e8f0') + ';background:' + (isAns ? '#dcfce7' : '#fff') + '">' +
+        '<b>' + (letters[i] || (i + 1)) + '.</b> ' + fmtDedupRich(o) +
+        (isAns ? ' <span class="badge" style="background:#15803d;color:#fff;font-size:10.5px;margin-left:5px">✔ ĐÁP ÁN</span>' : '') +
+      '</div>';
+    }).join("") + '</div>';
+  } else if (type === "tf") {
+    const sts = Array.isArray(q.tf_statements) ? q.tf_statements : [];
+    const ans = Array.isArray(q.tf_answers) ? q.tf_answers : [];
+    const peerAns = (peerQ && Array.isArray(peerQ.tf_answers)) ? peerQ.tf_answers : null;
+    out = '<div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">' + sts.map((st, i) => {
+      const isT = Boolean(ans[i]);
+      const diff = peerAns && (Boolean(peerAns[i]) !== isT);
+      return '<div style="padding:5px 8px;border-radius:7px;font-size:12.5px;border:1.5px solid ' + (diff ? '#ef4444' : '#e2e8f0') + ';background:' + (diff ? '#fef2f2' : '#fff') + '">' +
+        '<b>' + escapeHtml((st && st.key) || "abcd"[i] || "") + ')</b> ' + fmtDedupRich((st && st.html) || "") +
+        ' <span class="badge" style="background:' + (isT ? '#15803d' : '#b91c1c') + ';color:#fff;font-size:10.5px;margin-left:5px">' + (isT ? 'ĐÚNG' : 'SAI') + '</span>' +
+        (diff ? ' <span style="color:#b91c1c;font-weight:700;font-size:11px">(Lệch!)</span>' : '') +
+      '</div>';
+    }).join("") + '</div>';
+  } else if (type === "short") {
+    const keyTxt = q.short_answer || (Array.isArray(q.short_answers) ? q.short_answers.join(" | ") : "(trống)");
+    out = '<div style="margin-top:6px;padding:6px 9px;border-radius:7px;background:#dcfce7;border:1px solid #16a34a;font-size:12.5px"><b>Đáp án điền ngắn:</b> <code>' + escapeHtml(keyTxt) + '</code></div>';
+  } else {
+    const rub = q.essay_rubric || q.hdg || "";
+    out = rub ? '<div style="margin-top:6px;padding:6px 9px;border-radius:7px;background:#f5f3ff;border:1px solid #c4b5fd;font-size:12px"><b>Biểu điểm / Lời giải:</b><div style="margin-top:3px">' + fmtDedupRich(rub, 380) + '</div></div>' : "";
+  }
+  if (type !== "essay" && q.hdg) {
+    out += '<details style="margin-top:6px;font-size:12px"><summary style="cursor:pointer;color:#1d4ed8;font-weight:600">Xem [HDG] đối chiếu</summary><div style="margin-top:4px;padding:6px 8px;background:#f8fafc;border-radius:6px;border:1px dashed #cbd5e1">' + fmtDedupRich(q.hdg, 420) + '</div></details>';
+  }
+  return out;
+}
+
+function openDedupReviewModal(title, analyzed, onConfirm, opts = {}) {
   let m = byId("v48DedupModal");
   if (!m) {
     m = document.createElement("div");
     m.id = "v48DedupModal";
-    m.style.cssText = "display:none;position:fixed;inset:0;background:rgba(15,23,42,.65);z-index:9999;align-items:center;justify-content:center;padding:14px";
+    m.style.cssText = "display:none;position:fixed;inset:0;background:rgba(15,23,42,.68);z-index:9999;align-items:center;justify-content:center;padding:12px";
     document.body.appendChild(m);
   }
-  const cUnique = analyzed.filter(x => x.status === "unique").length;
-  const cVar = analyzed.filter(x => x.status === "variant").length;
-  const cDup = analyzed.filter(x => x.status === "exact_dup" || x.status === "lineage_dup" || x.status === "near_dup").length;
-  const cConf = analyzed.filter(x => x.status === "ans_conflict").length;
+  const allowReplace = opts.allowReplace !== false;
+  const uniques = analyzed.filter(x => x.status === "unique");
+  const variants = analyzed.filter(x => x.status === "variant");
+  const exactDups = analyzed.filter(x => x.status === "exact_dup" || x.status === "lineage_dup" || x.status === "near_dup");
+  const conflicts = analyzed.filter(x => x.status === "ans_conflict");
 
-  const flagged = analyzed.filter(x => x.status !== "unique");
-  const rowsHtml = flagged.map(x => {
-    const defChk = x.status === "variant";
-    const bg = x.status === "ans_conflict" ? "#fef2f2" : (x.status === "variant" ? "#fefce8" : "#f8fafc");
-    const bd = x.status === "ans_conflict" ? "#ef4444" : (x.status === "variant" ? "#eab308" : "#cbd5e1");
-    const strip = s => String(s || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 140);
-    const oldHtml = x.match ? ('<div style="font-size:12px;color:#475569;margin-top:4px;padding:4px 6px;background:#fff;border-radius:6px"><b>Đã có trong kho:</b> ' + escapeHtml(strip(x.match.q.stem_html)) + '</div>') : "";
-    return '<div style="border:1px solid ' + bd + ';background:' + bg + ';border-radius:8px;padding:8px 10px;margin-bottom:7px">' +
-      '<label style="display:flex;align-items:flex-start;gap:8px;width:auto;margin:0;cursor:pointer">' +
-        '<input type="checkbox" style="width:16px;height:16px;margin-top:2px" data-dd-idx="' + x.idx + '"' + (defChk ? " checked" : "") + ' />' +
-        '<div style="flex:1"><div style="font-weight:700;font-size:12.5px">Câu ' + (x.idx + 1) + ' — ' + escapeHtml(x.note) + '</div>' +
-        '<div style="font-size:12px;color:#1e293b;margin-top:2px">' + escapeHtml(strip(x.q.stem_html)) + '</div>' + oldHtml + '</div>' +
-      '</label></div>';
-  }).join("");
+  // 1. Nhom LECH DAP AN: So sanh 2 cot song song (Cu <-> Moi), mac dinh GIU BAN CU (an toan tuyet doi)
+  const conflictHtml = conflicts.length
+    ? '<div style="margin-bottom:14px">' +
+        '<div style="font-weight:700;font-size:13.5px;color:#b91c1c;margin-bottom:8px">⚠️ ' + conflicts.length + ' câu TRÙNG ĐỀ NHƯNG LỆCH ĐÁP ÁN — Đối chiếu 2 cột rồi chọn bản đúng (mặc định giữ bản trong kho):</div>' +
+        conflicts.map(x => {
+          const oldQ = x.match && x.match.q;
+          const canRepThis = allowReplace && Boolean(x.match && x.match.id);
+          const oldSt = oldQ ? (oldQ.status || "draft") : "";
+          const oldAuthor = oldQ ? (oldQ.author_name || oldQ.author_email || "") : "";
+          return '<div class="v52-conf-card" data-conf-idx="' + x.idx + '" style="border:1.5px solid #ef4444;border-radius:11px;padding:11px 12px;margin-bottom:10px;background:#fff">' +
+            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #fee2e2">' +
+              '<b style="color:#991b1b;font-size:13px">Câu ' + (x.idx + 1) + ' — ' + escapeHtml(x.note) + '</b>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px">' +
+                '<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;cursor:pointer;margin:0;font-weight:600;color:#1e3a8a">' +
+                  '<input type="radio" name="v52_conf_' + x.idx + '" value="keep_old" checked style="width:auto;margin:0" /> 🛡️ Giữ bản trong kho' +
+                '</label>' +
+                (canRepThis
+                  ? '<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;background:#f0fdf4;border:1px solid #86efac;cursor:pointer;margin:0;font-weight:600;color:#166534">' +
+                      '<input type="radio" name="v52_conf_' + x.idx + '" value="use_new" style="width:auto;margin:0" /> ✅ Lấy bản mới (cập nhật câu cũ)' +
+                    '</label>'
+                  : '<span style="font-size:11.5px;color:#64748b">(Không đủ quyền ghi đè câu cũ ở kho đích)</span>') +
+              '</div>' +
+            '</div>' +
+            '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+              '<div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:9px;padding:9px 10px">' +
+                '<div style="font-size:11.5px;font-weight:700;color:#1e3a8a;margin-bottom:5px">🏛️ ĐANG CÓ TRONG KHO (' + escapeHtml(oldSt) + (oldAuthor ? ' • ' + escapeHtml(oldAuthor) : '') + ')</div>' +
+                '<div style="font-size:13px;line-height:1.55">' + fmtDedupRich(oldQ ? oldQ.stem_html : "") + '</div>' +
+                renderDedupAnswerBlock(oldQ, x.q) +
+              '</div>' +
+              '<div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:9px;padding:9px 10px">' +
+                '<div style="font-size:11.5px;font-weight:700;color:#92400e;margin-bottom:5px">📄 BẢN MỚI ĐANG NẠP</div>' +
+                '<div style="font-size:13px;line-height:1.55">' + fmtDedupRich(x.q.stem_html) + '</div>' +
+                renderDedupAnswerBlock(x.q, oldQ) +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        }).join("") +
+      '</div>'
+    : "";
+
+  // 2. Nhom BIEN THE DOI SO: Tu dong tich nap (co the bo tich neu muon)
+  const variantHtml = variants.length
+    ? '<details open style="border:1px solid #eab308;background:#fefce8;border-radius:10px;padding:9px 12px;margin-bottom:12px">' +
+        '<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#854d0e">🟡 ' + variants.length + ' câu BIẾN THỂ ĐỔI SỐ (mặc định tự nạp thêm làm câu biến thể)</summary>' +
+        '<div style="margin-top:8px">' + variants.map(x =>
+          '<label style="display:flex;align-items:flex-start;gap:8px;padding:7px 9px;background:#fff;border:1px solid #fde047;border-radius:8px;margin-bottom:6px;cursor:pointer">' +
+            '<input type="checkbox" class="v52-var-chk" data-var-idx="' + x.idx + '" checked style="width:16px;height:16px;margin-top:2px" />' +
+            '<div style="flex:1;font-size:12.5px"><b>Câu ' + (x.idx + 1) + '</b> — ' + escapeHtml(x.note) +
+              '<div style="margin-top:3px">' + fmtDedupRich(x.q.stem_html, 220) + '</div></div>' +
+          '</label>'
+        ).join("") + '</div>' +
+      '</details>'
+    : "";
+
+  // 3. Nhom TRUNG HOAN TOAN: Tu dong BO QUA & thu gon thanh 1 dong <details> dong san (0 thao tac cuon!)
+  const dupHtml = exactDups.length
+    ? '<details id="v52ExactDupDetails" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:9px 12px;margin-bottom:10px">' +
+        '<summary style="cursor:pointer;font-weight:700;font-size:13px;color:#334155">⏭️ Tự động bỏ qua ' + exactDups.length + ' câu TRÙNG HOÀN TOÀN (giữ nguyên bản trong kho — bấm để xem danh sách)</summary>' +
+        '<div style="margin-top:8px;max-height:220px;overflow:auto">' + exactDups.map(x =>
+          '<div style="padding:5px 8px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569"><b>Câu ' + (x.idx + 1) + ':</b> ' + fmtDedupRich(x.q.stem_html, 150) + ' <span style="color:#64748b">(' + escapeHtml(x.note) + ')</span></div>'
+        ).join("") + '</div>' +
+      '</details>'
+    : "";
 
   m.style.display = "flex";
   m.innerHTML =
-    '<div style="background:#fff;width:min(820px,100%);max-height:90vh;overflow:auto;border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
-      '<h3 style="margin:0 0 6px;color:#1e3a8a">' + escapeHtml(title) + '</h3>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;font-size:12.5px">' +
-        '<span class="badge" style="background:#dcfce7;color:#166534">' + cUnique + ' câu mới</span>' +
-        '<span class="badge" style="background:#fef9c3;color:#854d0e">' + cVar + ' câu biến thể (đổi số)</span>' +
-        '<span class="badge" style="background:#e2e8f0;color:#334155">' + cDup + ' câu trùng (tự bỏ tích)</span>' +
-        (cConf ? '<span class="badge badge-danger">' + cConf + ' câu LỆCH ĐÁP ÁN</span>' : '') +
+    '<div style="background:#fff;width:min(1040px,100%);max-height:93vh;display:flex;flex-direction:column;border-radius:14px;padding:16px 18px;box-shadow:0 24px 60px rgba(0,0,0,.4)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:10px">' +
+        '<div><h3 style="margin:0 0 6px;color:#1e3a8a">' + escapeHtml(title) + '</h3>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;font-size:12.5px">' +
+          '<span class="badge" style="background:#dcfce7;color:#166534">+' + uniques.length + ' câu mới (tự nạp)</span>' +
+          '<span class="badge" style="background:#fef9c3;color:#854d0e">' + variants.length + ' biến thể đổi số</span>' +
+          '<span class="badge" style="background:#e2e8f0;color:#334155">⏭️ ' + exactDups.length + ' trùng hoàn toàn (tự bỏ qua)</span>' +
+          (conflicts.length ? '<span class="badge badge-danger">⚠️ ' + conflicts.length + ' LỆCH ĐÁP ÁN (so khớp 2 cột)</span>' : '') +
+        '</div></div>' +
+        '<button type="button" id="v48DdCloseTop" class="btn btn-outline btn-sm">Đóng</button>' +
       '</div>' +
-      '<div style="max-height:52vh;overflow:auto;margin-bottom:12px">' + rowsHtml + '</div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:8px">' +
-        '<button type="button" id="v48DdCancel" class="btn btn-outline btn-sm">Hủy</button>' +
-        '<button type="button" id="v48DdOk" class="btn btn-ok btn-sm">Lưu các câu đã chọn</button>' +
+      '<div style="flex:1;overflow:auto;padding-right:4px">' + conflictHtml + variantHtml + dupHtml + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding-top:10px;margin-top:8px;border-top:1px solid #e2e8f0">' +
+        '<div id="v52DdActionSummary" style="font-size:12.5px;color:#334155;font-weight:600"></div>' +
+        '<div style="display:flex;gap:8px">' +
+          '<button type="button" id="v48DdCancel" class="btn btn-outline btn-sm">Hủy</button>' +
+          '<button type="button" id="v48DdOk" class="btn btn-ok btn-sm"></button>' +
+        '</div>' +
       '</div></div>';
-  byId("v48DdCancel").onclick = () => { m.style.display = "none"; };
+
+  hydrateAssetsInElement(m);
+  hydrateSafeMath(m, window.katex);
+
+  const computeSelection = () => {
+    const chosenVarIds = new Set();
+    m.querySelectorAll(".v52-var-chk:checked").forEach(c => chosenVarIds.add(Number(c.dataset.varIdx)));
+    const replaceIds = new Set();
+    conflicts.forEach(x => {
+      const checked = m.querySelector('input[name="v52_conf_' + x.idx + '"]:checked');
+      if (checked && checked.value === "use_new") replaceIds.add(x.idx);
+    });
+    const toInsert = analyzed.filter(x => x.status === "unique" || chosenVarIds.has(x.idx));
+    const toReplace = conflicts.filter(x => replaceIds.has(x.idx));
+    return { toInsert, toReplace };
+  };
+
+  const refreshFooter = () => {
+    const { toInsert, toReplace } = computeSelection();
+    const sumEl = byId("v52DdActionSummary");
+    const okBtn = byId("v48DdOk");
+    const totalSkip = analyzed.length - toInsert.length - toReplace.length;
+    if (toInsert.length === 0 && toReplace.length === 0) {
+      sumEl.textContent = "Giữ nguyên 100% câu đang có trong kho (bỏ qua " + totalSkip + " câu trùng / giữ bản cũ).";
+      okBtn.textContent = "Đóng (Không thay đổi kho)";
+    } else {
+      const parts = [];
+      if (toInsert.length) parts.push("Nạp mới " + toInsert.length + " câu");
+      if (toReplace.length) parts.push("Cập nhật " + toReplace.length + " câu lệch đáp án");
+      if (totalSkip) parts.push("Bỏ qua " + totalSkip + " trùng");
+      sumEl.textContent = parts.join(" • ");
+      okBtn.textContent = "✅ Xác nhận (" + (toInsert.length ? ("+" + toInsert.length + " mới") : "") + (toInsert.length && toReplace.length ? ", " : "") + (toReplace.length ? ("cập nhật " + toReplace.length) : "") + ")";
+    }
+  };
+
+  m.querySelectorAll('input[type="radio"], .v52-var-chk').forEach(inp => { inp.onchange = refreshFooter; });
+  refreshFooter();
+
+  const closeModal = () => { m.style.display = "none"; };
+  byId("v48DdCancel").onclick = closeModal;
+  byId("v48DdCloseTop").onclick = closeModal;
   byId("v48DdOk").onclick = async () => {
-    const keepFlagged = new Set();
-    m.querySelectorAll("[data-dd-idx]").forEach(c => { if (c.checked) keepFlagged.add(Number(c.dataset.ddIdx)); });
+    const sel = computeSelection();
     m.style.display = "none";
-    const chosen = analyzed.filter(x => x.status === "unique" || keepFlagged.has(x.idx));
-    await onConfirm(chosen);
+    await onConfirm(sel);
   };
 }
 
-// ===== LUU DE IMPORT VAO DUNG KHO + NHANH + LOC TRUNG + TACH ANH =====
+// ===== LUU DE IMPORT VAO DUNG KHO + NHANH + LOC TRUNG + CAP NHAT LECH DAP AN + TACH ANH =====
 async function savePendingImport({ validQs, grade, subj, track, trackName, fileName }) {
   const h = ctx();
   const idx = buildTreeIndex(getTierEntries());
@@ -820,18 +971,23 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
   const analyzed = await analyzeDuplicates(validQs, getTierEntries());
   const hasFlag = analyzed.some(x => x.status !== "unique");
 
-  const doCommit = async chosen => {
-    if (!chosen.length) return h.showMsg("Không có câu mới nào được chọn để lưu.", "info");
-    const uid = getUid(), prof = getProf(), aName = getAuthorName();
+  const uid = getUid(), prof = getProf(), aName = getAuthorName();
+  const apprCheck = canApproveQuestion(prof, uid, { author_uid: uid }, st.tier, grade, subj, st.cfg);
+  const canReplaceInTier = st.tier === "personal" || apprCheck.ok || isSysAdmin(prof) || isAdminOrBoard(prof);
+
+  const doCommit = async selection => {
+    const toInsert = Array.isArray(selection) ? selection : ((selection && selection.toInsert) || []);
+    const toReplace = (!Array.isArray(selection) && selection && Array.isArray(selection.toReplace)) ? selection.toReplace : [];
+    if (!toInsert.length && !toReplace.length) {
+      return h.showMsg("Giữ nguyên toàn bộ câu đang có trong kho (không có câu mới hay bản cập nhật nào được chọn).", "info");
+    }
     const basePath = getBasePathForTier(st.tier, grade, subj, track);
-    const apprCheck = canApproveQuestion(prof, uid, { author_uid: uid }, st.tier, grade, subj, st.cfg);
     const initStatus = st.tier === "personal" ? "approved" : (apprCheck.ok ? "approved" : "draft");
     const batchId = Date.now();
     const btn = byId("btnSaveBankImport");
     if (btn) btn.disabled = true;
     try {
-      // Dam bao nhanh dich da luu trong taxonomy
-      if (!taxNodes.some(x => x.id === st.selNodeId)) {
+      if (toInsert.length && !taxNodes.some(x => x.id === st.selNodeId)) {
         let cur = node; const chain = [];
         while (cur) { chain.unshift(cur); cur = cur.parent_id ? idx.byIdMap.get(cur.parent_id) : null; }
         for (const c of chain) {
@@ -842,7 +998,8 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
         await set(ref(db, basePath + "/" + META_KEY), { is_meta: true, version: 2, updated_at: Date.now(), nodes: taxNodes });
       }
 
-      for (const rec of chosen) {
+      // 1. Nap cac cau moi / bien the
+      for (const rec of toInsert) {
         const cleanQ = await offloadQuestionAssets(rec.q, uid);
         delete cleanQ.errors; delete cleanQ.warnings;
         const item = {
@@ -882,8 +1039,45 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
         }
         await push(ref(db, basePath), item);
       }
-      await writeAuditLog(h.getCurrentUser(), "IMPORT_QBANK_" + st.tier.toUpperCase(), grade + "/" + subj + "/" + track + " [" + folderPath.join(" > ") + "]: +" + chosen.length);
-      h.showMsg("Đã lưu " + chosen.length + " câu vào [" + folderPath.join(" › ") + "] (" + initStatus + ")!", "ok");
+
+      // 2. Cap nhat tai cho cac cau LECH DAP AN ma GV da doi chieu va chon lay ban moi (KHONG tao ban sao)
+      for (const rec of toReplace) {
+        if (!rec.match || !rec.match.id) continue;
+        const oldQ = rec.match.q || {};
+        const cleanQ = await offloadQuestionAssets(rec.q, uid);
+        const patch = {
+          stem_html: cleanQ.stem_html || "",
+          options: Array.isArray(cleanQ.options) ? cleanQ.options : [],
+          correct_index: typeof cleanQ.correct_index === "number" ? cleanQ.correct_index : -1,
+          pinned_indices: Array.isArray(cleanQ.pinned_indices) ? cleanQ.pinned_indices : [],
+          tf_statements: Array.isArray(cleanQ.tf_statements) ? cleanQ.tf_statements : [],
+          tf_answers: Array.isArray(cleanQ.tf_answers) ? cleanQ.tf_answers : [],
+          short_answer: String(cleanQ.short_answer || ""),
+          essay_rubric: cleanQ.essay_rubric || "",
+          hdg: cleanQ.hdg || "",
+          asset_ids: Array.isArray(cleanQ.asset_ids) ? cleanQ.asset_ids : [],
+          stem_hash: rec.fp.stem_hash,
+          content_hash: rec.fp.content_hash,
+          ans_hash: rec.fp.ans_hash,
+          img_hash: rec.fp.img_hash,
+          needs_review: Boolean(rec.q && rec.q.needs_review),
+          review_issues: Array.isArray(rec.q && rec.q.review_issues) ? rec.q.review_issues : [],
+          revision: (Number(oldQ.revision) || 1) + 1,
+          updated_at: Date.now(),
+          updated_by_uid: uid,
+          updated_by_name: aName,
+          conflict_resolved_from: String(fileName || "")
+        };
+        if (cleanQ.reverse_check) patch.reverse_check = cleanQ.reverse_check;
+        await update(ref(db, basePath + "/" + rec.match.id), patch);
+      }
+
+      const logSummary = grade + "/" + subj + "/" + track + " [" + folderPath.join(" > ") + "]: +" + toInsert.length + (toReplace.length ? (", cap nhat lech dap an: " + toReplace.length) : "");
+      await writeAuditLog(h.getCurrentUser(), "IMPORT_QBANK_" + st.tier.toUpperCase(), logSummary);
+      const msgParts = [];
+      if (toInsert.length) msgParts.push("Đã lưu mới " + toInsert.length + " câu");
+      if (toReplace.length) msgParts.push("Đã cập nhật tại chỗ " + toReplace.length + " câu lệch đáp án");
+      h.showMsg(msgParts.join(" • ") + " vào [" + folderPath.join(" › ") + "]!", "ok");
       if (h.clearPendingImport) h.clearPendingImport();
       else { if (byId("bDocxFile")) byId("bDocxFile").value = ""; if (byId("bankImportPreview")) byId("bankImportPreview").innerHTML = ""; }
       await h.reloadBank();
@@ -894,8 +1088,8 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
     }
   };
 
-  if (hasFlag) openDedupReviewModal("Kiểm tra trùng trước khi Lưu vào [" + folderPath.join(" › ") + "]", analyzed, doCommit);
-  else await doCommit(analyzed);
+  if (hasFlag) openDedupReviewModal("Kiểm tra trùng trước khi Lưu vào [" + folderPath.join(" › ") + "]", analyzed, doCommit, { allowReplace: canReplaceInTier });
+  else await doCommit({ toInsert: analyzed, toReplace: [] });
 }
 
 // ===== DAY BAN SAO LEN NHOM / DE XUAT LEN TOAN TRUONG =====
@@ -917,12 +1111,16 @@ async function pushSelectedToTier(targetTier) {
   const analyzed = await analyzeDuplicates(incomingQs, destEntries);
   const hasFlag = analyzed.some(x => x.status !== "unique");
 
-  const doPush = async chosen => {
-    if (!chosen.length) return h.showMsg("Không có câu nào được chọn để đẩy.", "info");
-    const uid = getUid(), aName = getAuthorName(), prof = getProf();
+  const uid = getUid(), aName = getAuthorName(), prof = getProf();
+  const canReplaceTarget = isSysAdmin(prof) || isAdminOrBoard(prof) || canApproveQuestion(prof, uid, { author_uid: uid }, targetTier, grade, subject, st.cfg).ok;
+
+  const doPush = async selection => {
+    const toInsert = Array.isArray(selection) ? selection : ((selection && selection.toInsert) || []);
+    const toReplace = (!Array.isArray(selection) && selection && Array.isArray(selection.toReplace)) ? selection.toReplace : [];
+    if (!toInsert.length && !toReplace.length) return h.showMsg("Giữ nguyên kho đích (không có câu mới hay bản cập nhật nào được chọn).", "info");
     const tgtLbl = targetTier === "school" ? "Kho Toàn trường" : "Kho Nhóm / Khối";
-    let cnt = 0;
-    for (const rec of chosen) {
+    let cnt = 0, updCnt = 0;
+    for (const rec of toInsert) {
       const q = JSON.parse(JSON.stringify(rec.q));
       const appr = canApproveQuestion(prof, uid, q, targetTier, grade, subject, st.cfg);
       const newSt = (targetTier === "group" && appr.ok) ? "approved" : "pending";
@@ -949,16 +1147,40 @@ async function pushSelectedToTier(targetTier) {
       await push(ref(db, targetBase), copy);
       cnt++;
     }
-    await writeAuditLog(h.getCurrentUser(), "PUSH_QBANK_" + targetTier.toUpperCase(), grade + "/" + subject + "/" + track + ": +" + cnt);
-    h.showMsg("Đã đẩy " + cnt + " câu lên " + tgtLbl + " (trạng thái chờ thẩm định / duyệt theo phân quyền)!", "ok");
+    for (const rec of toReplace) {
+      if (!rec.match || !rec.match.id) continue;
+      const oldQ = rec.match.q || {};
+      const q = JSON.parse(JSON.stringify(rec.q));
+      await update(ref(db, targetBase + "/" + rec.match.id), {
+        stem_html: q.stem_html || "",
+        options: Array.isArray(q.options) ? q.options : [],
+        correct_index: typeof q.correct_index === "number" ? q.correct_index : -1,
+        tf_statements: Array.isArray(q.tf_statements) ? q.tf_statements : [],
+        tf_answers: Array.isArray(q.tf_answers) ? q.tf_answers : [],
+        short_answer: String(q.short_answer || ""),
+        essay_rubric: q.essay_rubric || "",
+        hdg: q.hdg || "",
+        stem_hash: rec.fp.stem_hash,
+        content_hash: rec.fp.content_hash,
+        ans_hash: rec.fp.ans_hash,
+        img_hash: rec.fp.img_hash,
+        revision: (Number(oldQ.revision) || 1) + 1,
+        updated_at: Date.now(),
+        updated_by_uid: uid,
+        updated_by_name: aName
+      });
+      updCnt++;
+    }
+    await writeAuditLog(h.getCurrentUser(), "PUSH_QBANK_" + targetTier.toUpperCase(), grade + "/" + subject + "/" + track + ": +" + cnt + (updCnt ? (", cap nhat: " + updCnt) : ""));
+    h.showMsg("Đã đẩy +" + cnt + " câu" + (updCnt ? (" & cập nhật " + updCnt + " câu lệch đáp án") : "") + " lên " + tgtLbl + "!", "ok");
     if (st.tier !== "personal") await h.reloadBank();
   };
 
-  if (hasFlag) openDedupReviewModal("Kiểm tra trùng trước khi đẩy lên " + (targetTier === "school" ? "Kho Toàn trường" : "Kho Nhóm"), analyzed, doPush);
-  else if (confirm("Đẩy bản sao " + analyzed.length + " câu hỏi lên " + (targetTier === "school" ? "Kho Toàn trường" : "Kho Nhóm / Khối") + "?")) await doPush(analyzed);
+  if (hasFlag) openDedupReviewModal("Kiểm tra trùng trước khi đẩy lên " + (targetTier === "school" ? "Kho Toàn trường" : "Kho Nhóm"), analyzed, doPush, { allowReplace: canReplaceTarget });
+  else if (confirm("Đẩy bản sao " + analyzed.length + " câu hỏi lên " + (targetTier === "school" ? "Kho Toàn trường" : "Kho Nhóm / Khối") + "?")) await doPush({ toInsert: analyzed, toReplace: [] });
 }
 
-// ===== QUET TRUNG TOAN KHO (SO SANH SONG SONG & LUU TRU BAN THUA) =====
+// ===== QUET TRUNG TOAN KHO (SO SANH SONG SONG KATEX & LUU TRU BAN THUA) =====
 async function openScanDuplicatesModal() {
   const { grade, subject, track } = getGS();
   const clusters = await scanExistingDuplicates(getTierEntries());
@@ -970,30 +1192,32 @@ async function openScanDuplicatesModal() {
     document.body.appendChild(m);
   }
   const canArch = st.tier === "personal" || hasBankPerm(getProf(), "resolve_dup", grade, subject) || hasBankPerm(getProf(), "archive_q", grade, subject);
-  const strip = s => String(s || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 150);
 
   const bodyHtml = !clusters.length
     ? '<div style="padding:18px;text-align:center;color:#166534;font-weight:700">Kho đang chọn rất sạch — không phát hiện cụm câu trùng lặp nào!</div>'
     : clusters.map((cl, ci) => {
         const itemsHtml = cl.items.map((it, ii) => {
           const isBest = ii === 0;
-          return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:7px 9px;border:1px solid ' + (isBest ? '#22c55e' : '#e2e8f0') + ';background:' + (isBest ? '#f0fdf4' : '#fff') + ';border-radius:8px;margin-top:5px;font-size:12.5px">' +
-            '<div><b>' + (isBest ? '[Khuyên giữ] ' : '[Bản trùng] ') + '</b>' + escapeHtml(strip(it.q.stem_html)) +
-            '<div style="font-size:11.5px;color:#64748b;margin-top:2px">Tác giả: ' + escapeHtml(it.q.author_name || it.q.author_email || "?") + ' • Trạng thái: ' + escapeHtml(it.q.status || "draft") + ' • ' + (it.q.hdg ? 'Có [HDG]' : 'Chưa có [HDG]') + '</div></div>' +
-            (canArch && !isBest ? '<button type="button" class="btn btn-danger btn-sm" data-arch-dup="' + escapeHtml(it.id) + '">Lưu trữ bản này</button>' : '') +
+          return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 10px;border:1px solid ' + (isBest ? '#22c55e' : '#e2e8f0') + ';background:' + (isBest ? '#f0fdf4' : '#fff') + ';border-radius:8px;margin-top:6px;font-size:12.5px">' +
+            '<div style="flex:1"><b>' + (isBest ? '[Khuyên giữ] ' : '[Bản trùng] ') + '</b>' + fmtDedupRich(it.q.stem_html, 260) +
+            (cl.hasConflict ? renderDedupAnswerBlock(it.q, cl.items[0].q) : '') +
+            '<div style="font-size:11.5px;color:#64748b;margin-top:4px">Tác giả: ' + escapeHtml(it.q.author_name || it.q.author_email || "?") + ' • Trạng thái: ' + escapeHtml(it.q.status || "draft") + ' • ' + (it.q.hdg ? 'Có [HDG]' : 'Chưa có [HDG]') + '</div></div>' +
+            (canArch ? '<button type="button" class="btn btn-danger btn-sm" data-arch-dup="' + escapeHtml(it.id) + '">' + (isBest ? 'Lưu trữ bản này' : 'Bỏ bản trùng') + '</button>' : '') +
             '</div>';
         }).join("");
         return '<div style="border:1.5px solid ' + (cl.hasConflict ? '#ef4444' : '#cbd5e1') + ';border-radius:10px;padding:10px;margin-bottom:10px;background:#f8fafc">' +
-          '<div style="font-weight:700;font-size:13px;color:' + (cl.hasConflict ? '#b91c1c' : '#1e3a8a') + '">Cụm #' + (ci + 1) + ' (' + cl.items.length + ' bản)' + (cl.hasConflict ? ' — CẢNH BÁO LỆCH ĐÁP ÁN!' : '') + '</div>' + itemsHtml + '</div>';
+          '<div style="font-weight:700;font-size:13px;color:' + (cl.hasConflict ? '#b91c1c' : '#1e3a8a') + '">Cụm #' + (ci + 1) + ' (' + cl.items.length + ' bản)' + (cl.hasConflict ? ' — CẢNH BÁO LỆCH ĐÁP ÁN! (Đối chiếu đáp án rồi bấm Lưu trữ bản sai)' : '') + '</div>' + itemsHtml + '</div>';
       }).join("");
 
   m.style.display = "flex";
   m.innerHTML =
-    '<div style="background:#fff;width:min(860px,100%);max-height:90vh;overflow:auto;border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
+    '<div style="background:#fff;width:min(960px,100%);max-height:92vh;overflow:auto;border-radius:14px;padding:18px;box-shadow:0 24px 60px rgba(0,0,0,.35)">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
         '<h3 style="margin:0;color:#1e3a8a">Quét trùng toàn kho (' + clusters.length + ' cụm)</h3>' +
         '<button type="button" id="v48ScanClose" class="btn btn-outline btn-sm">Đóng</button>' +
       '</div>' + bodyHtml + '</div>';
+  hydrateAssetsInElement(m);
+  hydrateSafeMath(m, window.katex);
   byId("v48ScanClose").onclick = () => { m.style.display = "none"; };
   m.querySelectorAll("[data-arch-dup]").forEach(btn => {
     btn.onclick = async () => {
@@ -1465,6 +1689,7 @@ window.__esBankV48 = {
   getActiveTier: () => st.tier,
   getBasePath: (grade, subj, track) => getBasePathForTier(st.tier, grade, subj, track),
   savePendingImport,
+  openDedupReviewModal,
   enhanceBankListCards,
   hydrateAssetsInElement
 };
