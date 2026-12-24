@@ -280,6 +280,7 @@ async function rebuildAndRender(persist = true) {
     byId("summaryCard").style.display = "none";
     byId("questionList").innerHTML = "";
     byId("btnExportPkg").disabled = true;
+    if (byId("btnExportDoc")) byId("btnExportDoc").disabled = true;
     byId("btnSendEmbed").disabled = true;
     return;
   }
@@ -304,6 +305,7 @@ function renderSummaryAndList() {
   const s = pkg.audit_summary;
   byId("summaryCard").style.display = "block";
   byId("btnExportPkg").disabled = false;
+  if (byId("btnExportDoc")) byId("btnExportDoc").disabled = false;
   byId("btnSendEmbed").disabled = false;
 
   const badgeStatus = s.audit_passed
@@ -840,27 +842,53 @@ function openExportDocModal() {
   modal.style.display = "flex";
   const defTitle = String(state.fileName || "De_Kiem_Tra").replace(/\.(docx|txt|md|json|espkg\.json)$/i, "");
   modal.innerHTML =
-    '<div class="modal-box" style="width:min(540px,100%)">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:10px">' +
-        '<h3 style="margin:0;color:#1e3a8a">🖨️ Xuất bản in PDF A4 / Word (.doc)</h3>' +
-        '<button type="button" id="exClose" class="btn btn-out btn-sm">Đóng</button>' +
+    '<div class="modal-box" style="width:min(1100px,calc(100vw - 24px));max-width:100%;height:min(92vh,880px);max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box">' +
+      '<div style="flex-shrink:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:10px">' +
+        '<h3 style="margin:0;color:#1e3a8a">👁️ Xem trước bản in A4 • Xuất Word / PDF</h3>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">' +
+          '<button type="button" id="exModeStu" class="btn btn-out btn-sm">📄 Bản Học sinh</button>' +
+          '<button type="button" id="exModeTea" class="btn btn-pri btn-sm">📋 Bản Giáo viên</button>' +
+          '<button type="button" id="exBtnWord" class="btn btn-out btn-sm">📥 Tải Word (.doc)</button>' +
+          '<button type="button" id="exBtnPrint" class="btn btn-ok btn-sm">🖨️ In ngay / Lưu PDF</button>' +
+          '<button type="button" id="exClose" class="btn btn-out btn-sm" style="white-space:nowrap">Đóng</button>' +
+        '</div>' +
       '</div>' +
-      '<div style="margin-bottom:10px"><label style="font-size:12.5px;font-weight:700">Tiêu đề đề kiểm tra</label><input type="text" id="exTitle" value="' + esc(defTitle) + '" /></div>' +
-      '<div style="display:flex;flex-direction:column;gap:7px;margin-bottom:14px;font-size:13px">' +
-        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="exIncAns" checked style="width:auto" /> Kèm đáp án đúng (bỏ tích để xuất Đề học sinh)</label>' +
-        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="exIncHdg" checked style="width:auto" /> Kèm Hướng dẫn giải [HDG] / Biểu điểm</label>' +
+      '<div style="flex-shrink:0;display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:10px;font-size:13px">' +
+        '<div style="flex:1;min-width:220px"><input type="text" id="exTitle" value="' + esc(defTitle) + '" placeholder="Tiêu đề đề kiểm tra..." style="padding:6px 10px" /></div>' +
+        '<label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="exIncAns" checked style="width:auto" /> Kèm đáp án đúng</label>' +
+        '<label style="display:flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="exIncHdg" checked style="width:auto" /> Kèm Hướng dẫn giải [HDG]</label>' +
       '</div>' +
-      '<div style="display:flex;justify-content:flex-end;gap:8px">' +
-        '<button type="button" id="exBtnWord" class="btn btn-pri btn-sm">📄 Tải tệp Word (.doc)</button>' +
-        '<button type="button" id="exBtnPrint" class="btn btn-ok btn-sm">🖨️ Mở bản in PDF A4</button>' +
-      '</div>' +
+      '<iframe id="exPreviewFrame" title="Xem trước bản in A4" style="flex:1;width:100%;min-height:0;border:1px solid #cbd5e1;border-radius:8px;background:#f1f5f9"></iframe>' +
     '</div>';
-  byId("exClose").onclick = () => { modal.style.display = "none"; };
+
   const readOpts = () => ({
     title: (byId("exTitle").value || defTitle).trim(),
     includeAnswers: byId("exIncAns").checked,
     includeHdg: byId("exIncHdg").checked
   });
+
+  const renderPreview = () => {
+    const o = readOpts();
+    const frame = byId("exPreviewFrame");
+    if (frame) frame.srcdoc = buildPrintableExamHtml(state.compiledPkg, o);
+    byId("exModeStu").className = "btn btn-sm " + (!o.includeAnswers && !o.includeHdg ? "btn-pri" : "btn-out");
+    byId("exModeTea").className = "btn btn-sm " + (o.includeAnswers ? "btn-pri" : "btn-out");
+  };
+
+  byId("exClose").onclick = () => { modal.style.display = "none"; };
+  byId("exTitle").oninput = renderPreview;
+  byId("exIncAns").onchange = renderPreview;
+  byId("exIncHdg").onchange = renderPreview;
+  byId("exModeStu").onclick = () => {
+    byId("exIncAns").checked = false;
+    byId("exIncHdg").checked = false;
+    renderPreview();
+  };
+  byId("exModeTea").onclick = () => {
+    byId("exIncAns").checked = true;
+    byId("exIncHdg").checked = true;
+    renderPreview();
+  };
   byId("exBtnWord").onclick = () => {
     const o = readOpts();
     const html = "\uFEFF" + buildWordDocHtml(state.compiledPkg, o);
@@ -870,17 +898,15 @@ function openExportDocModal() {
     a.download = o.title.replace(/[^a-zA-Z0-9\u00C0-\u1EF9_\-]+/g, "_") + (o.includeAnswers ? "_GiaoVien.doc" : "_HocSinh.doc");
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-    modal.style.display = "none";
   };
   byId("exBtnPrint").onclick = () => {
-    const o = readOpts();
-    const w = window.open("", "_blank");
-    if (!w) return alert("Trình duyệt đang chặn cửa sổ bật lên (pop-up). Hãy cho phép mở tab mới để in PDF.");
-    w.document.open();
-    w.document.write(buildPrintableExamHtml(state.compiledPkg, o));
-    w.document.close();
-    modal.style.display = "none";
+    const frame = byId("exPreviewFrame");
+    if (frame && frame.contentWindow) {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    }
   };
+  renderPreview();
 }
 
 // ===== KHOI TAO =====

@@ -1,4 +1,4 @@
-const CACHE_NAME = "es-precheck-v3.0.1";
+const CACHE_NAME = "es-precheck-v3.0.2";
 const CORE_URLS = [
   "./",
   "./index.html",

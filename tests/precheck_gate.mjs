@@ -320,6 +320,23 @@ try {
     };
   })()`);
   check("P2-B6: Dinh dang a). [NB] ... (Cau 13/14) KHONG bao gia EVAP_SUBITEM_DOT (0 loi) & nut Dong gon trong khung", repNoFalse.failed === 0 && repNoFalse.passed === 1 && repNoFalse.closeInView, JSON.stringify(repNoFalse));
+  // P2-B7: Nut Xem truoc / In PDF / Word mo khoa, o chon Mon gon, iframe Xem truoc A4 hoat dong & phan thuc can doi (\dfrac)
+  const repV602 = await cdp.evalJs(`(() => {
+    const sel = document.getElementById("subjectProfileSel");
+    const selW = sel ? Math.round(sel.getBoundingClientRect().width) : 999;
+    const btn = document.getElementById("btnExportDoc");
+    const btnEnabled = Boolean(btn && !btn.disabled);
+    if (btn) btn.click();
+    const modal = document.getElementById("exportModal");
+    const frame = document.getElementById("exPreviewFrame");
+    const hasIframe = Boolean(modal && modal.style.display === "flex" && frame && frame.srcdoc && frame.srcdoc.includes("Bản in A4"));
+    const closeEx = document.getElementById("exClose");
+    if (closeEx) closeEx.click();
+    const pkg = window.__esPrecheckApi.getPackage();
+    const hdgHtml = pkg && pkg.items && pkg.items[0] && pkg.items[0].compiled ? pkg.items[0].compiled.hdg : "";
+    return { selW, btnEnabled, hasIframe, hasDfracStyle: hdgHtml.includes("displaystyle") || hdgHtml.includes("mfrac") };
+  })()`);
+  check("P2-B7: O chon Mon gon (<220px), mo khoa nut Xem truoc/In PDF/Word, hien iframe A4 & phan thuc can doi", repV602.selW < 220 && repV602.btnEnabled && repV602.hasIframe && repV602.hasDfracStyle, JSON.stringify(repV602));
 } finally {
   cdp.close();
   srv.close();

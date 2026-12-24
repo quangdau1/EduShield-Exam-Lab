@@ -66,6 +66,8 @@
     .es-word-table th, .es-word-table td { border:1px solid #94a3b8; padding:5px 10px; text-align:left; vertical-align:top; }
     .es-word-table th { background:#eff6ff; color:#1e3a8a; font-weight:700; }
     .ed-jump-err { max-width:100%; white-space:normal !important; text-align:left; line-height:1.35; }
+    .es-math-compiled { display:inline-block; vertical-align:middle; }
+    .q-stem, .opt-row, .hdg-box, #edLiveCompiled { line-height:1.85 !important; }
   </style>
 </head>
 <body>
@@ -76,9 +78,9 @@
       <span id="offlineBadge" class="pill pill-info">Offline-Ready • 0 Firebase</span>
     </h1>
     <div style="display:flex;flex-wrap:wrap;gap:7px;align-items:center">
-      <select id="subjectProfileSel" title="Hồ sơ kiểm định theo môn" style="padding:5px 8px;border-radius:7px;font-size:12.5px;font-weight:700;background:#fff;color:#0f172a;border:1px solid #cbd5e1"><option value="TOAN">📐 Môn: Toán</option><option value="KHTN">🧪 Môn: KHTN</option><option value="TIN">💻 Môn: Tin học</option><option value="ANH">🇬🇧 Môn: Tiếng Anh</option></select>
+      <select id="subjectProfileSel" title="Hồ sơ kiểm định theo môn" style="width:auto;max-width:175px;padding:5px 9px;border-radius:7px;font-size:12.5px;font-weight:700;background:#fff;color:#0f172a;border:1px solid #cbd5e1"><option value="TOAN">📐 Môn: Toán</option><option value="KHTN">🧪 Môn: KHTN</option><option value="TIN">💻 Môn: Tin học</option><option value="ANH">🇬🇧 Môn: Tiếng Anh</option></select>
       <button type="button" id="btnRulePack" class="btn btn-out btn-sm">⚙️ Rule Pack JSON</button>
-      <button type="button" id="btnExportDoc" class="btn btn-out btn-sm" disabled>🖨️ In PDF / Xuất Word</button>
+      <button type="button" id="btnExportDoc" class="btn btn-out btn-sm" disabled>👁️ Xem trước • In PDF / Word</button>
       <button type="button" id="btnClearDraft" class="btn btn-out btn-sm">🗑️ Xóa nháp</button>
       <button type="button" id="btnSendEmbed" class="btn btn-ok btn-sm" style="display:none">🚀 Chuyển thẳng vào Ngân hàng</button>
       <button type="button" id="btnExportPkg" class="btn btn-ok btn-sm" disabled>💾 Xuất gói .espkg.json</button>

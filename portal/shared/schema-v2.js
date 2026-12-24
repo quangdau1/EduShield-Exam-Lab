@@ -133,7 +133,8 @@ export function compileRichHtml(rawHtml, katexObj = null, rulePack = DEFAULT_RUL
     if (!tk || !tk.tex) return "";
     if (katexObj && typeof katexObj.renderToString === "function") {
       try {
-        const rendered = katexObj.renderToString(tk.tex, { displayMode: tk.display, throwOnError: true, strict: false });
+        const renderTex = tk.display ? tk.tex : tk.tex.replace(/\\frac(?![a-zA-Z])/g, "\\dfrac");
+        const rendered = katexObj.renderToString(renderTex, { displayMode: tk.display, throwOnError: true, strict: false });
         return `<span class="es-math-compiled" data-d="${tk.display ? "1" : "0"}">${rendered}</span>`;
       } catch (err) {
         const msg = String(err && err.message ? err.message : err).replace(/^KaTeX parse error:\s*/i, "").slice(0, 120);
