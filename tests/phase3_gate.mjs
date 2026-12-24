@@ -23,7 +23,7 @@ const khtnPack = getEffectiveRulePack(rp, "KHTN");
 const anhPack = getEffectiveRulePack(rp, "ANH");
 check(
   "P3-1: Rule Pack v3.0.0 du 4 mon (TOAN/KHTN/TIN/ANH) & gop dung quy tac KHTN/ANH",
-  rp.rule_pack_version === "3.0.0" &&
+  /^3\.0\.\d+$/.test(rp.rule_pack_version) &&
   ["TOAN", "KHTN", "TIN", "ANH"].every(k => rp.subject_profiles && rp.subject_profiles[k]) &&
   khtnPack.math_font_repairs.length > rp.math_font_repairs.length &&
   anhPack.option_leak_regex.includes("explanation"),

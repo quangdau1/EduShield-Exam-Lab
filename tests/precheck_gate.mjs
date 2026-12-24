@@ -291,6 +291,35 @@ try {
     return { hasPanes, sel, errMarks };
   })()`);
   check("P2-B5: Tram Tien kiem Sua 2 cot v5.3 co 2 khung doc lap, bam Tim loi boi den dung $S_{x?z}=15xy$ & to do ben phai", repEd.hasPanes && repEd.sel.includes("x?z") && repEd.errMarks >= 1, JSON.stringify(repEd));
+
+  // P2-B6: Chong bao gia EVAP_SUBITEM_DOT tren dinh dang a). [NB] ... (Cau 13/14) & nut Dong gon khung
+  const q13Sample = [
+    "Câu 13. Cho hai đa thức $M$ và $N$. Xét tính đúng sai:",
+    "[[U]]a) $M = (x - 5)(4x - 1)$.[[/U]]",
+    "[[U]]b) $N = (x - 3)(x - 4)$.[[/U]]",
+    "c) Phương trình $M = 0$ có hai nghiệm là $x = 5$ và $x = -0,25$.",
+    "[[U]]d) Hai phương trình $M = 0$ và $N = 0$ không có nghiệm chung.[[/U]]",
+    "[HDG]",
+    String.raw`a). [NB] Phát biểu là ĐÚNG vì $M = 4x(x - 5) - (x - 5) = (x - 5)(4x - 1)$. (0,25 điểm)`,
+    String.raw`b). [NB] Phát biểu là ĐÚNG vì $N = x^2 - 3x - 4x + 12 = (x - 3)(x - 4)$. (0,25 điểm)`,
+    String.raw`c). [TH] Phát biểu là SAI vì $M = 0 \Leftrightarrow x = 5$ hoặc $x = \frac{1}{4} = 0,25$. (0,25 điểm)`,
+    String.raw`d). [VD] Phát biểu là ĐÚNG vì tập nghiệm không chung. (0,25 điểm)`
+  ].join("\n");
+  const repNoFalse = await cdp.evalJs(`(async () => {
+    await window.__esPrecheckApi.parseRaw(${JSON.stringify(q13Sample)}, "Test_Cau13_NoFalseEvap.txt");
+    const pkg = window.__esPrecheckApi.getPackage();
+    window.__esPrecheckApi.openEditor(0);
+    const closeBtn = document.getElementById("edClose");
+    const closeInView = closeBtn ? (closeBtn.getBoundingClientRect().right <= window.innerWidth - 2) : false;
+    if (closeBtn) closeBtn.click();
+    return {
+      failed: pkg.audit_summary.failed_count,
+      passed: pkg.audit_summary.passed_count,
+      issues: pkg.items[0] ? pkg.items[0].audit.issues : [],
+      closeInView
+    };
+  })()`);
+  check("P2-B6: Dinh dang a). [NB] ... (Cau 13/14) KHONG bao gia EVAP_SUBITEM_DOT (0 loi) & nut Dong gon trong khung", repNoFalse.failed === 0 && repNoFalse.passed === 1 && repNoFalse.closeInView, JSON.stringify(repNoFalse));
 } finally {
   cdp.close();
   srv.close();

@@ -132,6 +132,7 @@ export function buildPrintableExamHtml(pkg, opts = {}) {
     .ans-blank { margin-top: 4px; font-style: italic; color: #374151; }
     .hdg-box { margin-top: 6px; padding: 6px 10px; background: #f8fafc; border-left: 3px solid #2563eb; font-size: 11.5pt; }
     img { max-width: 100%; height: auto; }
+    .es-word-table { border-collapse: collapse; margin: 6px 0; } .es-word-table th, .es-word-table td { border: 1px solid #334155; padding: 4px 8px; } .es-word-table th { background: #f1f5f9; }
     .katex { font-size: 1.02em !important; }
     @media print {
       body { background: #fff; padding: 0; }
@@ -176,6 +177,7 @@ export function buildWordDocHtml(pkg, opts = {}) {
     .q-opts { margin-left: 18pt; margin-top: 3pt; }
     .opt { margin-bottom: 2pt; }
     .hdg-box { margin-top: 5pt; padding: 5pt 8pt; background: #f3f4f6; border-left: 3pt solid #1d4ed8; font-size: 11.5pt; }
+    .es-word-table { border-collapse: collapse; margin: 6pt 0; } .es-word-table th, .es-word-table td { border: 1pt solid #000; padding: 3pt 6pt; }
     .ans-line { margin-top: 4pt; font-weight: bold; }
   </style>
 </head>

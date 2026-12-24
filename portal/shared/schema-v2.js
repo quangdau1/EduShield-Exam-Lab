@@ -27,7 +27,7 @@ export const DEFAULT_RULE_PACK = {
     { pattern: "\\bph\\?(?=[\\s},.)\\]_^]|$)", flags: "gi", replace: "\\text{phụ}" }
   ],
   semantic_evaporation_rules: [
-    { id: "EVAP_SUBITEM_DOT", pattern: "(?:^|\\n|\\s)[a-d]\\)\\s*(?:\\[[A-ZĐ]{1,4}\\]\\s*)?\\.(?:\\s|$)", flags: "gi", message: "Nghi bốc hơi công thức: ý con chỉ còn dấu chấm ngay sau nhãn a)/b)/c)/d)." },
+    { id: "EVAP_SUBITEM_DOT", pattern: "(?:^|\\n|\\s)[a-d]\\)(?:\\.\\s+|\\s+)(?:\\[[A-ZĐ]{1,4}\\]\\s*)?\\.(?:\\s|$)", flags: "gi", message: "Nghi bốc hơi công thức: ý con chỉ còn dấu chấm ngay sau nhãn a)/b)/c)/d)." },
     { id: "EVAP_COLON_DOT", pattern: "(?:phương\\s+trình|biểu\\s+thức|thay\\s+vào|ta\\s+có|suy\\s+ra|kết\\s+quả|tính)\\s*:\\s*\\.(?:\\s|$)", flags: "gi", message: "Nghi bốc hơi công thức: sau dấu hai chấm không có biểu thức." },
     { id: "EVAP_DANGLING_NOUN_DOT", pattern: "\\b(?:tổng|hiệu|tích|thương|đơn\\s+thức|đa\\s+thức|giá\\s+trị\\s+của\\s+đơn\\s+thức)\\s+\\.", flags: "gi", message: "Nghi bốc hơi công thức: khoảng trắng bất thường trước dấu chấm." },
     { id: "EVAP_SO_SANH_VA", pattern: "\\bso\\s+sánh\\s+và\\s*:\\s*và\\s*\\.", flags: "gi", message: "Nghi bốc hơi công thức: cụm 'So sánh ... và ...' bị mất biểu thức." }
@@ -180,6 +180,7 @@ function stripTagsKeepBreaks(s) {
  * Kiem dinh 2 tang: Tang 1 (Cu phap KaTeX that + Phong) & Tang 2 (Ngu nghia boc hoi cong thuc + Su pham)
  */
 export function lintQuestionWithPack(q, katexObj = null, rulePack = DEFAULT_RULE_PACK) {
+  if (q && q.ignore_semantic_warnings) rulePack = { ...(rulePack || DEFAULT_RULE_PACK), semantic_evaporation_rules: [] };
   const issues = [];
   let mathCount = 0;
   if (!q || typeof q !== "object") return { ok: true, needs_review: false, issues, mathCount: 0 };
@@ -447,7 +448,8 @@ export async function buildEspkg({
       short_answer: String(rawQ.short_answer || ""),
       essay_rubric: rubCas,
       hdg: hdgCas,
-      reverse_check: rawQ.reverse_check || null
+      reverse_check: rawQ.reverse_check || null,
+      ignore_semantic_warnings: Boolean(rawQ.ignore_semantic_warnings)
     };
 
     const content_sha256 = await sha256Hex(canonicalJson(sourceObj));

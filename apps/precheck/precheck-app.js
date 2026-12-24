@@ -434,11 +434,11 @@ function openTwoColEditor(idx) {
 
   modal.style.display = "flex";
   modal.innerHTML =
-    '<div class="modal-box" style="width:min(1180px,96vw);height:min(92vh,880px);max-height:94vh;display:flex;flex-direction:column;overflow:hidden">' +
+    '<div class="modal-box" style="width:min(1140px,calc(100vw - 24px));max-width:100%;height:min(92vh,880px);max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box">' +
       '<div style="flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid #e2e8f0;padding-bottom:9px;margin-bottom:10px">' +
         '<div style="min-width:0;flex:1"><h3 style="margin:0;color:#1e3a8a">Sửa 2 cột &amp; Kiểm định KaTeX tức thì — Câu ' + (idx + 1) + '</h3>' +
         '<div id="edAuditBar" style="margin-top:6px;font-size:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div></div>' +
-        '<button type="button" id="edClose" class="btn btn-out btn-sm" style="flex-shrink:0">Đóng</button>' +
+        '<button type="button" id="edClose" class="btn btn-out btn-sm" style="flex-shrink:0;white-space:nowrap">Đóng</button>' +
       '</div>' +
       '<div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px">' +
         '<div id="edLeftPane" style="min-height:0;overflow-y:auto;padding-right:6px">' +
@@ -454,6 +454,7 @@ function openTwoColEditor(idx) {
         '</div>' +
       '</div>' +
       '<div style="flex-shrink:0;display:flex;justify-content:flex-end;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid #e2e8f0">' +
+        '<button type="button" id="edAcceptSem" class="btn btn-out btn-sm" style="display:none;border-color:#16a34a;color:#166534;background:#f0fdf4">✓ Xác nhận câu này đúng</button>' +
         '<button type="button" id="edAutoClean" class="btn btn-out btn-sm">✨ Tự dọn theo Rule Pack</button>' +
         '<button type="button" id="edCancel" class="btn btn-out btn-sm">Hủy</button>' +
         '<button type="button" id="edSave" class="btn btn-ok btn-sm">Lưu &amp; Biên dịch lại</button>' +
@@ -515,9 +516,10 @@ function openTwoColEditor(idx) {
       html = html.replace(/class="es-math-err"/g, 'class="es-math-err es-err-mark"');
       for (const is of fieldIssues) {
         if (is.code === "FONT_CORRUPT_QMARK" && is.sample) {
-          html += ' <mark class="es-err-mark" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:1px 5px;border-radius:4px;font-family:monospace;font-size:12px;font-weight:700">⚠️ Hỏng phông: ' + esc(is.sample) + '</mark>';
+          html = '<div class="es-err-mark" style="margin-bottom:5px;padding:3px 7px;background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;border-radius:5px;font-size:12px;font-weight:700">⚠️ Hỏng phông: <code>' + esc(is.sample) + '</code></div>' + html;
         } else if (is.code === "ODD_DOLLAR" || is.code === "LEAKED_LATEX" || (is.code && is.code.startsWith("EVAP_"))) {
-          html += ' <mark class="es-err-mark" style="background:#fee2e2;border:1.5px solid #ef4444;color:#991b1b;padding:1px 5px;border-radius:4px;font-size:12px;font-weight:700">⚠️ ' + esc(is.reason) + '</mark>';
+          const sampleBadge = is.sample ? (' <code>' + esc(is.sample) + '</code>') : '';
+          html = '<div class="es-err-mark" style="margin-bottom:5px;padding:3px 7px;background:#fef2f2;border:1.5px solid #ef4444;color:#991b1b;border-radius:5px;font-size:12px;font-weight:700">⚠️ ' + esc(is.reason) + sampleBadge + '</div>' + html;
         }
       }
     }
@@ -579,6 +581,11 @@ function openTwoColEditor(idx) {
       });
     }
 
+    const accBtn = byId("edAcceptSem");
+    if (accBtn) {
+      const onlyEvap = !aud.ok && lastIssues.length > 0 && lastIssues.every(x => x.code && x.code.startsWith("EVAP_"));
+      accBtn.style.display = onlyEvap ? "inline-flex" : "none";
+    }
     const assets = (state.compiledPkg && state.compiledPkg.assets) || {};
     let html = '<div data-pv-field="stem_html" style="padding:6px 8px;border-radius:8px"><b>Đề bài:</b><br/>' +
       hydrateAssetsInHtml(compileWithErrHighlight(q.stem_html, byField.get("stem_html"), { formatSubItems: true }), assets) + '</div>';
@@ -611,6 +618,24 @@ function openTwoColEditor(idx) {
       el.onfocus = () => highlightActivePreview(el.dataset.field, true);
       el.onclick = () => highlightActivePreview(el.dataset.field, true);
     }
+  });
+  if (byId("edAcceptSem")) {
+    byId("edAcceptSem").onclick = () => {
+      q.ignore_semantic_warnings = true;
+      refreshLive(false);
+    };
+  }
+  modal.querySelectorAll("textarea[data-field]").forEach(ta => {
+    ta.onscroll = () => {
+      const maxTa = ta.scrollHeight - ta.clientHeight;
+      if (maxTa <= 20) return;
+      const pane = byId("edRightPane");
+      const sec = byId("edLiveCompiled") && byId("edLiveCompiled").querySelector('[data-pv-field="' + normFieldKey(ta.dataset.field) + '"]');
+      if (!pane || !sec) return;
+      const ratio = ta.scrollTop / maxTa;
+      const maxSecScroll = Math.max(0, sec.offsetHeight - pane.clientHeight + 70);
+      pane.scrollTop = Math.max(0, sec.offsetTop - 36 + Math.round(ratio * maxSecScroll));
+    };
   });
   byId("edClose").onclick = () => { modal.style.display = "none"; };
   byId("edCancel").onclick = () => { modal.style.display = "none"; };
