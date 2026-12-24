@@ -1,21 +1,22 @@
-import {
-  DEFAULT_RULE_PACK,
+import { DEFAULT_RULE_PACK,
   DEFAULT_KATEX_VERSION,
   buildEspkg,
   verifyEspkg,
   lintQuestionWithPack,
   compileRichHtml,
   normalizeSourceText,
-  hydrateAssetsInHtml
-} from "./core/schema-v2.js";
+  hydrateAssetsInHtml, getEffectiveRulePack } from "./core/schema-v2.js";
 import { parseDocxFile, parseRawText } from "./vendor/docx-parser.js";
 import { computeQuestionFingerprints } from "./vendor/qbank-dedup.js";
+import { buildPrintableExamHtml, buildWordDocHtml } from "./core/espkg-exporter.js";
 
 const byId = id => document.getElementById(id);
 const esc = s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 // ===== TRANG THAI UNG DUNG =====
 const state = {
+  baseRulePack: DEFAULT_RULE_PACK,
+  subjectCode: "TOAN",
   rulePack: DEFAULT_RULE_PACK,
   fileName: "",
   questions: [],
@@ -116,14 +117,16 @@ async function loadRulePack() {
   try {
     const custom = localStorage.getItem("es_precheck_custom_rulepack");
     if (custom) {
-      state.rulePack = JSON.parse(custom);
+      state.baseRulePack = JSON.parse(custom);
+      state.rulePack = getEffectiveRulePack(state.baseRulePack, state.subjectCode);
       byId("rulePackBadge").textContent = "Rule Pack v" + (state.rulePack.rule_pack_version || "custom") + " (Tùy chỉnh)";
       return;
     }
     const resp = await fetch("./core/rule-packs.json", { cache: "no-cache" });
     if (resp.ok) {
-      state.rulePack = await resp.json();
-      byId("rulePackBadge").textContent = "Rule Pack v" + (state.rulePack.rule_pack_version || "2.0.0");
+      state.baseRulePack = await resp.json();
+      state.rulePack = getEffectiveRulePack(state.baseRulePack, state.subjectCode);
+      byId("rulePackBadge").textContent = "Rule Pack v" + (state.rulePack.rule_pack_version || "3.0.0") + " • " + state.subjectCode;
     }
   } catch {}
 }
@@ -654,7 +657,8 @@ function openRulePackModal() {
   byId("rpApply").onclick = async () => {
     try {
       const parsed = JSON.parse(byId("rpJsonArea").value);
-      state.rulePack = parsed;
+      state.baseRulePack = parsed;
+      state.rulePack = getEffectiveRulePack(state.baseRulePack, state.subjectCode);
       localStorage.setItem("es_precheck_custom_rulepack", JSON.stringify(parsed));
       byId("rulePackBadge").textContent = "Rule Pack v" + (parsed.rule_pack_version || "custom") + " (Tùy chỉnh)";
       modal.style.display = "none";
@@ -805,6 +809,55 @@ function setupEmbedBridge() {
   };
 }
 
+function openExportDocModal() {
+  if (!state.compiledPkg || !state.questions.length) return;
+  const modal = byId("exportModal");
+  modal.style.display = "flex";
+  const defTitle = String(state.fileName || "De_Kiem_Tra").replace(/\.(docx|txt|md|json|espkg\.json)$/i, "");
+  modal.innerHTML =
+    '<div class="modal-box" style="width:min(540px,100%)">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:10px">' +
+        '<h3 style="margin:0;color:#1e3a8a">🖨️ Xuất bản in PDF A4 / Word (.doc)</h3>' +
+        '<button type="button" id="exClose" class="btn btn-out btn-sm">Đóng</button>' +
+      '</div>' +
+      '<div style="margin-bottom:10px"><label style="font-size:12.5px;font-weight:700">Tiêu đề đề kiểm tra</label><input type="text" id="exTitle" value="' + esc(defTitle) + '" /></div>' +
+      '<div style="display:flex;flex-direction:column;gap:7px;margin-bottom:14px;font-size:13px">' +
+        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="exIncAns" checked style="width:auto" /> Kèm đáp án đúng (bỏ tích để xuất Đề học sinh)</label>' +
+        '<label style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="exIncHdg" checked style="width:auto" /> Kèm Hướng dẫn giải [HDG] / Biểu điểm</label>' +
+      '</div>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+        '<button type="button" id="exBtnWord" class="btn btn-pri btn-sm">📄 Tải tệp Word (.doc)</button>' +
+        '<button type="button" id="exBtnPrint" class="btn btn-ok btn-sm">🖨️ Mở bản in PDF A4</button>' +
+      '</div>' +
+    '</div>';
+  byId("exClose").onclick = () => { modal.style.display = "none"; };
+  const readOpts = () => ({
+    title: (byId("exTitle").value || defTitle).trim(),
+    includeAnswers: byId("exIncAns").checked,
+    includeHdg: byId("exIncHdg").checked
+  });
+  byId("exBtnWord").onclick = () => {
+    const o = readOpts();
+    const html = "\uFEFF" + buildWordDocHtml(state.compiledPkg, o);
+    const blob = new Blob([html], { type: "application/msword;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = o.title.replace(/[^a-zA-Z0-9\u00C0-\u1EF9_\-]+/g, "_") + (o.includeAnswers ? "_GiaoVien.doc" : "_HocSinh.doc");
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    modal.style.display = "none";
+  };
+  byId("exBtnPrint").onclick = () => {
+    const o = readOpts();
+    const w = window.open("", "_blank");
+    if (!w) return alert("Trình duyệt đang chặn cửa sổ bật lên (pop-up). Hãy cho phép mở tab mới để in PDF.");
+    w.document.open();
+    w.document.write(buildPrintableExamHtml(state.compiledPkg, o));
+    w.document.close();
+    modal.style.display = "none";
+  };
+}
+
 // ===== KHOI TAO =====
 async function init() {
   await loadRulePack();
@@ -834,6 +887,15 @@ async function init() {
   };
   byId("btnExportPkg").onclick = downloadEspkg;
   byId("btnRulePack").onclick = openRulePackModal;
+  if (byId("btnExportDoc")) byId("btnExportDoc").onclick = openExportDocModal;
+  if (byId("subjectProfileSel")) {
+    byId("subjectProfileSel").onchange = async () => {
+      state.subjectCode = byId("subjectProfileSel").value || "TOAN";
+      state.rulePack = getEffectiveRulePack(state.baseRulePack, state.subjectCode);
+      byId("rulePackBadge").textContent = "Rule Pack v" + state.rulePack.rule_pack_version + " • " + state.subjectCode;
+      if (state.questions.length) await rebuildAndRender(true);
+    };
+  }
   if (byId("btnDupModal")) byId("btnDupModal").onclick = openDupModal;
   byId("btnClearDraft").onclick = async () => {
     if (state.questions.length && !confirm("Xóa toàn bộ bài đang làm dở trong nháp IndexedDB?")) return;
@@ -859,6 +921,21 @@ async function init() {
   window.__esPrecheckApi = {
     parseRaw: handleRawTextParse,
     openEditor: idx => openTwoColEditor(idx),
+    parseDocxFileObj: handleFile,
+    setSubject: async code => {
+      state.subjectCode = String(code || "TOAN").toUpperCase();
+      if (byId("subjectProfileSel")) byId("subjectProfileSel").value = state.subjectCode;
+      state.rulePack = getEffectiveRulePack(state.baseRulePack, state.subjectCode);
+      if (state.questions.length) await rebuildAndRender(false);
+    },
+    getFingerprints: async () => {
+      const out = [];
+      for (const q of state.questions) {
+        const fp = await computeQuestionFingerprints(q);
+        out.push({ stem_hash: fp.stem_hash, ans_hash: fp.ans_hash, preview: String(q.stem_html || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) });
+      }
+      return out;
+    },
     getPackage: () => state.compiledPkg,
     verifyPackage: verifyEspkg,
     getDuplicates: () => ({ dupCount: state.dupReport.dupCount, conflictCount: state.dupReport.conflictCount, clusterCount: state.dupReport.clusters.length }),

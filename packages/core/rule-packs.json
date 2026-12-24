@@ -1,7 +1,7 @@
 {
-  "rule_pack_version": "2.0.0",
-  "updated_at": "2026-12-23",
-  "description": "EduShield Precheck Rule Pack — Sua phong MathType, Kiem dinh ngu nghia boc hoi cong thuc & Chan dinh loi giai",
+  "rule_pack_version": "3.0.0",
+  "updated_at": "2026-12-24",
+  "description": "EduShield Precheck Rule Pack v3.0 — Da mon (Toan, KHTN, Tin hoc, Tieng Anh), sua phong MathType, kiem dinh boc hoi cong thuc & chan dinh loi giai",
   "math_font_repairs": [
     { "pattern": "\\bm\\?i\\b", "flags": "gi", "replace": "\\text{mới}", "note": "mới" },
     { "pattern": "\\bt\\?ng\\b", "flags": "gi", "replace": "\\text{tổng}", "note": "tổng" },
@@ -53,5 +53,46 @@
     "max_image_kb": 450,
     "min_leak_length": 220,
     "max_option_len_ratio": 3.0
+  },
+  "subject_profiles": {
+    "TOAN": {
+      "label": "Toán học",
+      "extra_math_font_repairs": [
+        { "pattern": "\\b[đd]\\?y\\b", "flags": "gi", "replace": "\\text{đáy}", "note": "đáy" },
+        { "pattern": "\\bc\\?nh\\b", "flags": "gi", "replace": "\\text{cạnh}", "note": "cạnh" }
+      ],
+      "extra_evaporation_rules": []
+    },
+    "KHTN": {
+      "label": "Khoa học Tự nhiên (Lý • Hóa • Sinh)",
+      "extra_math_font_repairs": [
+        { "pattern": "\\bnhi\\?t\\b", "flags": "gi", "replace": "\\text{nhiệt}", "note": "nhiệt" },
+        { "pattern": "\\bph\\?n\\b", "flags": "gi", "replace": "\\text{phản}", "note": "phản" },
+        { "pattern": "\\bnguy\\?n\\b", "flags": "gi", "replace": "\\text{nguyên}", "note": "nguyên" },
+        { "pattern": "\\bn\\?ng\\b", "flags": "gi", "replace": "\\text{năng}", "note": "năng" },
+        { "pattern": "\\bl\\?\\?ng\\b", "flags": "gi", "replace": "\\text{lượng}", "note": "lượng" },
+        { "pattern": "\\bkh\\?i\\b", "flags": "gi", "replace": "\\text{khối}", "note": "khối" }
+      ],
+      "extra_evaporation_rules": [
+        {
+          "id": "EVAP_KHTN_UNIT",
+          "pattern": "(?:công\\s+thức\\s+hóa\\s+học|phương\\s+trình\\s+hóa\\s+học|khối\\s+lượng\\s+riêng)\\s*:\\s*\\.(?:\\s|$)",
+          "flags": "gi",
+          "message": "Nghi bốc hơi công thức KHTN sau dấu hai chấm."
+        }
+      ]
+    },
+    "TIN": {
+      "label": "Tin học",
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": [],
+      "option_leak_regex": "(?:hướng\\s+dẫn|lời\\s+giải|giải\\s+thích|đáp\\s+án\\s+đúng|kết\\s+quả\\s+chạy\\s+chương\\s+trình)"
+    },
+    "ANH": {
+      "label": "Tiếng Anh",
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": [],
+      "option_leak_regex": "(?:hướng\\s+dẫn|giải\\s+thích|đáp\\s+án\\s+đúng|explanation\\s*:|answer\\s+key\\s*:|note\\s*:)"
+    }
   }
 }

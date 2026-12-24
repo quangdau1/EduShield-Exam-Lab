@@ -1,4 +1,4 @@
-const CACHE_NAME = "es-precheck-v2.2.1";
+const CACHE_NAME = "es-precheck-v3.0.0";
 const CORE_URLS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const CORE_URLS = [
   "./manifest.webmanifest",
   "./core/rule-packs.json",
   "./core/schema-v2.js",
+  "./core/espkg-exporter.js",
   "./vendor/docx-parser.js",
   "./vendor/exam-normalizer.js",
   "./vendor/img-compress.js",

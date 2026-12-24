@@ -275,7 +275,7 @@ try {
 
   // P2-B5: Kiem chung Sua 2 cot v5.3 tren Tram Tien kiem (2 cot cuon doc lap, bam Tim loi boi den dung cong thuc hong phong)
   const repEd = await cdp.evalJs(`(async () => {
-    const sampleErr = "Câu 1. [TL] [VD] Tính đơn thức $S=5x^2y$.\\n[HDG] a) [NB] Diện tích $S_{d?y}=15xy$.";
+    const sampleErr = "Câu 1. [TL] [VD] Tính đơn thức $S=5x^2y$.\\n[HDG] a) [NB] Diện tích $S_{x?z}=15xy$.";
     await window.__esPrecheckApi.parseRaw(sampleErr, "Test_JumpErr.txt");
     window.__esPrecheckApi.openEditor(0);
     const ta = document.getElementById("edHdg");
@@ -290,7 +290,7 @@ try {
     document.getElementById("edClose").click();
     return { hasPanes, sel, errMarks };
   })()`);
-  check("P2-B5: Tram Tien kiem Sua 2 cot v5.3 co 2 khung doc lap, bam Tim loi boi den dung $S_{d?y}=15xy$ & to do ben phai", repEd.hasPanes && repEd.sel.includes("d?y") && repEd.errMarks >= 1, JSON.stringify(repEd));
+  check("P2-B5: Tram Tien kiem Sua 2 cot v5.3 co 2 khung doc lap, bam Tim loi boi den dung $S_{x?z}=15xy$ & to do ben phai", repEd.hasPanes && repEd.sel.includes("x?z") && repEd.errMarks >= 1, JSON.stringify(repEd));
 } finally {
   cdp.close();
   srv.close();

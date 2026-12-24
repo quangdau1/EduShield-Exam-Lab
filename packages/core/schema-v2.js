@@ -540,3 +540,26 @@ export async function verifyEspkg(pkg) {
     warnings
   };
 }
+
+export function getEffectiveRulePack(basePack, subjectCode = "TOAN") {
+  const pack = basePack || DEFAULT_RULE_PACK;
+  const code = String(subjectCode || "TOAN").toUpperCase();
+  const prof = pack.subject_profiles && pack.subject_profiles[code];
+  if (!prof) return pack;
+  return {
+    ...pack,
+    active_subject: code,
+    active_subject_label: prof.label || code,
+    math_font_repairs: [
+      ...(Array.isArray(pack.math_font_repairs) ? pack.math_font_repairs : []),
+      ...(Array.isArray(prof.extra_math_font_repairs) ? prof.extra_math_font_repairs : [])
+    ],
+    semantic_evaporation_rules: [
+      ...(Array.isArray(pack.semantic_evaporation_rules) ? pack.semantic_evaporation_rules : []),
+      ...(Array.isArray(prof.extra_evaporation_rules) ? prof.extra_evaporation_rules : [])
+    ],
+    option_leak_regex: prof.option_leak_regex || pack.option_leak_regex
+  };
+}
+
+export const verifyEspkgV2 = verifyEspkg;
