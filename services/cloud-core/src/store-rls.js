@@ -354,20 +354,22 @@ export class MemoryRlsStore {
 }
 
 /**
- * PostgresRlsStore: Adapter san sang gan pg.Pool khi noi PostgreSQL that (Cloud SQL / Supabase / Neon / VN Cloud).
- * Luon thiet lap set_config('app.current_school_id', ctx.school_id, true) trong moi transaction.
+ * PostgresRlsStore: Thuc thi truc tiep tren PostgreSQL 16 (Cloud SQL / Supabase / Neon / VN Cloud).
+ * MOI phuong thuc deu chay qua withTenantTx -> set_config('app.current_school_id', ctx.school_id, true)
+ * de PostgreSQL FORCE ROW LEVEL SECURITY cuong che cach ly da truong o tang CSDL.
  */
 export class PostgresRlsStore {
   constructor(pgPool) {
     this.pool = pgPool;
   }
+
   async withTenantTx(ctx, fn) {
     if (!ctx || !ctx.school_id) throw Object.assign(new Error("Missing RLS tenant context"), { status: 401 });
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       await client.query("SELECT set_config('app.current_school_id', $1, true)", [String(ctx.school_id)]);
-      const res = await fn(client);
+      const res = await fn(client, String(ctx.school_id));
       await client.query("COMMIT");
       return res;
     } catch (e) {
@@ -376,5 +378,294 @@ export class PostgresRlsStore {
     } finally {
       client.release();
     }
+  }
+
+  async appendAudit(ctx, action, targetId, detail = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const prevRes = await c.query("SELECT entry_hash FROM audit_logs ORDER BY seq_id DESC LIMIT 1");
+      const prev_hash = prevRes.rows && prevRes.rows[0] ? prevRes.rows[0].entry_hash : "0".repeat(64);
+      const created_at = new Date().toISOString();
+      const entry_hash = sha256Hex(canonicalJson({ school_id: sid, actor_uid: ctx.uid, action, target_id: targetId || null, detail, prev_hash, created_at }));
+      const ins = await c.query(
+        "INSERT INTO audit_logs (school_id, actor_uid, action, target_id, detail_json, prev_hash, entry_hash) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *",
+        [sid, ctx.uid, action, targetId || null, JSON.stringify(detail), prev_hash, entry_hash]
+      );
+      return ins.rows && ins.rows[0];
+    });
+  }
+
+  async listAuditLogs(ctx, targetId = null) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = targetId
+        ? await c.query("SELECT * FROM audit_logs WHERE target_id = $1 ORDER BY seq_id ASC", [targetId])
+        : await c.query("SELECT * FROM audit_logs ORDER BY seq_id ASC");
+      return r.rows || [];
+    });
+  }
+
+  async savePolicy(ctx, rec) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const id = rec.id || crypto.randomUUID();
+      const r = await c.query(
+        "INSERT INTO policy_bundles (id, school_id, scope_id, policy_type, policy_version, payload_json, status, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
+        [id, sid, rec.scope_id || "school", rec.policy_type, rec.policy_version || "2026.1", JSON.stringify(rec.payload || {}), rec.status || "active", ctx.uid]
+      );
+      const row = (r.rows && r.rows[0]) || { id, ...rec };
+      return { ...row, payload: row.payload_json || rec.payload || {} };
+    });
+  }
+
+  async getLatestPolicies(ctx, scopeId = "school") {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query(
+        "SELECT * FROM policy_bundles WHERE status = 'active' AND (scope_id = 'school' OR scope_id = $1) ORDER BY created_at ASC",
+        [scopeId]
+      );
+      const out = {};
+      for (const row of r.rows || []) out[row.policy_type] = { ...row, payload: row.payload_json };
+      return out;
+    });
+  }
+
+  async insertSplitQuestion(ctx, { meta, content, keys }) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const id = meta.id || crypto.randomUUID();
+      const rev = Number(meta.verified_rev || 1);
+      await c.query(
+        `INSERT INTO qbank_meta (id, school_id, scope_id, pool_visibility, grade, subject_code, sub_subject, folder_path, q_type, taxonomy_tags, stimulus_id, variant_group_id, variant_locked, exclusion_group_id, estimated_sec, precheck_sha256, verified_rev, status, approval_mode, author_uid, reviewer_uid)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        [id, sid, meta.scope_id || "school", meta.pool_visibility || "exam_restricted", Number(meta.grade || 8), String(meta.subject_code || "TOAN").toUpperCase(), meta.sub_subject || null, meta.folder_path || ["Chung"], meta.q_type || "mc", JSON.stringify(meta.taxonomy_tags || { bloom: "NB" }), meta.stimulus_id || null, meta.variant_group_id || null, Boolean(meta.variant_locked), meta.exclusion_group_id || null, Number(meta.estimated_sec || 90), String(meta.precheck_sha256 || ""), rev, meta.status || "approved", meta.approval_mode || "two_eyes", meta.author_uid || ctx.uid, meta.reviewer_uid || null]
+      );
+      await c.query(
+        "INSERT INTO qbank_content (question_id, rev, school_id, stem_html, options_json, asset_hashes, essay_input_modes, autofix_log) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [id, rev, sid, String(content.stem_html || ""), JSON.stringify(content.options_json || null), content.asset_hashes || [], content.essay_input_modes || [], JSON.stringify(content.autofix_log || [])]
+      );
+      await c.query(
+        "INSERT INTO qbank_keys (question_id, rev, school_id, answer_payload, structured_rubric, hdg_html) VALUES ($1,$2,$3,$4,$5,$6)",
+        [id, rev, sid, JSON.stringify(keys.answer_payload || {}), keys.structured_rubric ? JSON.stringify(keys.structured_rubric) : null, String(keys.hdg_html || "")]
+      );
+      return { id, school_id: sid, ...meta, verified_rev: rev };
+    });
+  }
+
+  async listQbankMeta(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c) => {
+      const where = [];
+      const args = [];
+      const add = (expr, val) => { args.push(val); where.push(expr.replace("?", "$" + args.length)); };
+      if (filters.grade) add("grade = ?", Number(filters.grade));
+      if (filters.subject_code) add("subject_code = ?", String(filters.subject_code).toUpperCase());
+      if (filters.pool_visibility) add("pool_visibility = ?", filters.pool_visibility);
+      if (filters.status) add("status = ?", filters.status);
+      if (filters.only_auto_gradable) where.push("q_type IN ('mc','tf','short')");
+      const sql = "SELECT * FROM qbank_meta" + (where.length ? (" WHERE " + where.join(" AND ")) : "") + " ORDER BY created_at ASC";
+      const r = await c.query(sql, args);
+      return r.rows || [];
+    });
+  }
+
+  async getInternalQuestionBundle(ctx, questionId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const mRes = await c.query("SELECT * FROM qbank_meta WHERE id = $1", [questionId]);
+      const meta = mRes.rows && mRes.rows[0];
+      if (!meta) return null;
+      const cRes = await c.query("SELECT * FROM qbank_content WHERE question_id = $1 AND rev = $2", [questionId, meta.verified_rev]);
+      const kRes = await c.query("SELECT * FROM qbank_keys WHERE question_id = $1 AND rev = $2", [questionId, meta.verified_rev]);
+      return { meta, content: cRes.rows && cRes.rows[0], keys: kRes.rows && kRes.rows[0] };
+    });
+  }
+
+  async updateQuestionAnalytics(ctx, questionId, empiricalP, empiricalD) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("UPDATE qbank_meta SET empirical_p = $2, empirical_d = $3 WHERE id = $1 RETURNING *", [questionId, empiricalP, empiricalD]);
+      return (r.rows && r.rows[0]) || null;
+    });
+  }
+
+  async updateVariantLock(ctx, questionIds, variantGroupId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("UPDATE qbank_meta SET variant_group_id = $2, variant_locked = TRUE WHERE id = ANY($1::uuid[]) RETURNING id", [questionIds, variantGroupId || null]);
+      return (r.rows || []).map(x => x.id);
+    });
+  }
+
+  async saveVault(ctx, vault) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query(
+        `INSERT INTO exam_vaults (vault_id, school_id, academic_year_id, scope_id, visibility_mode, seal_manifest, policy_snapshot, shift_packs_json, reserve_pack_json, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (vault_id) DO UPDATE SET seal_manifest = EXCLUDED.seal_manifest, shift_packs_json = EXCLUDED.shift_packs_json, reserve_pack_json = EXCLUDED.reserve_pack_json`,
+        [vault.vault_id, sid, vault.academic_year_id, vault.scope_id, vault.visibility_mode, JSON.stringify(vault.seal_manifest), JSON.stringify(vault.policy_snapshot), JSON.stringify(vault.shift_packs), vault.reserve_pack ? JSON.stringify(vault.reserve_pack) : null, vault.created_by || ctx.uid]
+      );
+      return { ...vault, school_id: sid };
+    });
+  }
+
+  async getVault(ctx, vaultId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM exam_vaults WHERE vault_id = $1", [vaultId]);
+      const row = r.rows && r.rows[0];
+      if (!row) return null;
+      return { ...row, shift_packs: row.shift_packs_json, reserve_pack: row.reserve_pack_json, break_glass_approvals: row.break_glass_approvals || [] };
+    });
+  }
+
+  async saveCampaign(ctx, camp) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query(
+        `INSERT INTO homeroom_campaigns (campaign_id, school_id, academic_year_id, class_id, homeroom_uid, title, slots_json)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (campaign_id) DO UPDATE SET slots_json = EXCLUDED.slots_json`,
+        [camp.campaign_id, sid, camp.academic_year_id, camp.class_id, camp.homeroom_uid, camp.title, JSON.stringify(camp.slots || [])]
+      );
+      return { ...camp, school_id: sid };
+    });
+  }
+
+  async getCampaign(ctx, campaignId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM homeroom_campaigns WHERE campaign_id = $1", [campaignId]);
+      const row = r.rows && r.rows[0];
+      return row ? { ...row, slots: row.slots_json || [] } : null;
+    });
+  }
+
+  async saveSession(ctx, sess) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query(
+        `INSERT INTO exam_sessions (session_id, school_id, vault_id, shift_no, exam_code, student_sbd, class_id, active_lease_id, watermark_code, extra_time_sec, draft_answers_json, transfer_pin_hash, transfer_pin_exp, status, submitted_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         ON CONFLICT (session_id) DO UPDATE SET active_lease_id = EXCLUDED.active_lease_id, extra_time_sec = EXCLUDED.extra_time_sec, draft_answers_json = EXCLUDED.draft_answers_json, transfer_pin_hash = EXCLUDED.transfer_pin_hash, transfer_pin_exp = EXCLUDED.transfer_pin_exp, status = EXCLUDED.status, submitted_at = EXCLUDED.submitted_at`,
+        [sess.session_id, sid, sess.vault_id, sess.shift_no, sess.exam_code, sess.student_sbd, sess.class_id, sess.active_lease_id, sess.watermark_code, Number(sess.extra_time_sec || 0), JSON.stringify(sess.draft_answers || {}), sess.transfer_pin_hash || null, sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp) : null, sess.status, sess.submitted_at || null]
+      );
+      return { ...sess, school_id: sid };
+    });
+  }
+
+  async getSession(ctx, sessionId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM exam_sessions WHERE session_id = $1", [sessionId]);
+      const row = r.rows && r.rows[0];
+      return row ? { ...row, draft_answers: row.draft_answers_json || {} } : null;
+    });
+  }
+
+  async saveSubmission(ctx, sub) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query(
+        `INSERT INTO submissions (submission_id, school_id, session_id, vault_id, student_sbd, class_id, phach_id, objective_score, essay_score, total_score, grading_state, breakdown_json)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         ON CONFLICT (submission_id) DO UPDATE SET essay_score = EXCLUDED.essay_score, total_score = EXCLUDED.total_score, grading_state = EXCLUDED.grading_state`,
+        [sub.submission_id, sid, sub.session_id, sub.vault_id, sub.student_sbd, sub.class_id, sub.phach_id, sub.objective_score, sub.essay_score, sub.total_score, sub.grading_state, JSON.stringify(sub.breakdown || [])]
+      );
+      return { ...sub, school_id: sid };
+    });
+  }
+
+  async getSubmissionByPhach(ctx, phachId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM submissions WHERE phach_id = $1 LIMIT 1", [phachId]);
+      const row = r.rows && r.rows[0];
+      return row ? { ...row, breakdown: row.breakdown_json || [] } : null;
+    });
+  }
+
+  async listSubmissions(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c) => {
+      const where = []; const args = [];
+      if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
+      if (filters.class_id) { args.push(filters.class_id); where.push("class_id = $" + args.length); }
+      const r = await c.query("SELECT * FROM submissions" + (where.length ? (" WHERE " + where.join(" AND ")) : ""), args);
+      return (r.rows || []).map(row => ({ ...row, breakdown: row.breakdown_json || [] }));
+    });
+  }
+
+  async saveEssayAnswer(ctx, rec) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const ca = rec.composite_answer || {};
+      await c.query(
+        `INSERT INTO essay_answers (school_id, vault_id, submission_id, phach_id, question_id, typed_content_json, direct_photos_json, scanned_pages_json, grace_synced)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (school_id, phach_id, question_id) DO UPDATE SET typed_content_json = EXCLUDED.typed_content_json, direct_photos_json = EXCLUDED.direct_photos_json, scanned_pages_json = EXCLUDED.scanned_pages_json, grace_synced = EXCLUDED.grace_synced, updated_at = now()`,
+        [sid, rec.vault_id, rec.submission_id || null, rec.phach_id, rec.question_id, ca.typed_content ? JSON.stringify(ca.typed_content) : null, JSON.stringify(ca.direct_photos || []), JSON.stringify(ca.scanned_pages || []), Boolean(rec.grace_synced)]
+      );
+      return { ...rec, school_id: sid };
+    });
+  }
+
+  async getEssayAnswer(ctx, phachId, questionId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM essay_answers WHERE phach_id = $1 AND question_id = $2", [phachId, questionId]);
+      const row = r.rows && r.rows[0];
+      if (!row) return null;
+      return { ...row, composite_answer: { typed_content: row.typed_content_json, direct_photos: row.direct_photos_json || [], scanned_pages: row.scanned_pages_json || [] } };
+    });
+  }
+
+  async listEssayAnswersByVault(ctx, vaultId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM essay_answers WHERE vault_id = $1", [vaultId]);
+      return (r.rows || []).map(row => ({ ...row, composite_answer: { typed_content: row.typed_content_json, direct_photos: row.direct_photos_json || [], scanned_pages: row.scanned_pages_json || [] } }));
+    });
+  }
+
+  async saveScanBatch(ctx, batch) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query(
+        "INSERT INTO scan_batches (batch_id, school_id, vault_id, shift_no, total_pages, stitched_phachs, auto_rotated_pages, exceptions_json, uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [batch.batch_id, sid, batch.vault_id, batch.shift_no, batch.total_pages, batch.stitched_phachs, batch.auto_rotated_pages, JSON.stringify(batch.exceptions || {}), batch.uploaded_by || ctx.uid]
+      );
+      return { ...batch, school_id: sid };
+    });
+  }
+
+  async saveGradingAnchors(ctx, vaultId, questionId, anchors) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query("DELETE FROM grading_anchors WHERE vault_id = $1 AND question_id = $2", [vaultId, questionId]);
+      for (const a of anchors) {
+        await c.query(
+          "INSERT INTO grading_anchors (school_id, vault_id, question_id, sample_answer_text, teacher_score, max_score, teacher_note, calibrated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+          [sid, vaultId, questionId, a.sample_answer_text, a.teacher_score, a.max_score, a.teacher_note || null, ctx.uid]
+        );
+      }
+      return anchors;
+    });
+  }
+
+  async getGradingAnchors(ctx, vaultId, questionId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM grading_anchors WHERE vault_id = $1 AND question_id = $2 ORDER BY created_at ASC", [vaultId, questionId]);
+      return r.rows || [];
+    });
+  }
+
+  async saveGradingJob(ctx, job) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query(
+        `INSERT INTO essay_grading_jobs (school_id, vault_id, phach_id, question_id, tier_used, route_state, priority_rank, prompt_injection, confidence, ai_score, final_score, evaluation_json, reviewed_by, reviewed_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         ON CONFLICT (school_id, phach_id, question_id) DO UPDATE SET route_state = EXCLUDED.route_state, priority_rank = EXCLUDED.priority_rank, confidence = EXCLUDED.confidence, ai_score = EXCLUDED.ai_score, final_score = EXCLUDED.final_score, evaluation_json = EXCLUDED.evaluation_json, reviewed_by = EXCLUDED.reviewed_by, reviewed_at = EXCLUDED.reviewed_at, updated_at = now()`,
+        [sid, job.vault_id, job.phach_id, job.question_id, job.tier_used, job.route_state, job.priority_rank, Boolean(job.prompt_injection), Number(job.confidence || 0), job.ai_score, job.final_score, JSON.stringify(job.evaluation || {}), job.reviewed_by || null, job.reviewed_at || null]
+      );
+      return { ...job, school_id: sid };
+    });
+  }
+
+  async getGradingJob(ctx, phachId, questionId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM essay_grading_jobs WHERE phach_id = $1 AND question_id = $2", [phachId, questionId]);
+      const row = r.rows && r.rows[0];
+      return row ? { ...row, evaluation: row.evaluation_json || {} } : null;
+    });
+  }
+
+  async listGradingJobs(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c) => {
+      const where = []; const args = [];
+      if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
+      if (filters.phach_id) { args.push(filters.phach_id); where.push("phach_id = $" + args.length); }
+      const r = await c.query("SELECT * FROM essay_grading_jobs" + (where.length ? (" WHERE " + where.join(" AND ")) : ""), args);
+      return (r.rows || []).map(row => ({ ...row, evaluation: row.evaluation_json || {} }));
+    });
   }
 }

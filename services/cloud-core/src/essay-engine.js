@@ -458,3 +458,117 @@ export function evaluateEssayJob({
     }
   };
 }
+export async function evaluateEssayJobAsync({
+  phachId,
+  questionId,
+  compositeAnswer,
+  keyRow,
+  anchors = [],
+  gradingMode = "AI_DRAFT_HUMAN_APPROVE",
+  aiProvider = defaultRubricAiProvider,
+  images = []
+}) {
+  const answerText = extractAnswerPlainText(compositeAnswer);
+  const visualQuality = measureVisualQuality(compositeAnswer);
+  const ap = (keyRow && keyRow.answer_payload) || {};
+  const rubric = (keyRow && keyRow.structured_rubric) || parseStructuredRubricFromHdg((keyRow && keyRow.hdg_html) || "", 1.0);
+
+  // 0. Chong Prompt Injection o tang tinh truoc khi goi AI
+  const inj = detectPromptInjection(answerText);
+  if (inj.flagged) {
+    return {
+      phach_id: phachId,
+      question_id: questionId,
+      tier_used: "T2_RUBRIC_AI",
+      route_state: "FLAGGED_CHEATING_REVIEW",
+      priority_rank: 1,
+      prompt_injection: true,
+      confidence: 0,
+      ai_score: null,
+      final_score: null,
+      evaluation: { warning: "PHÁT HIỆN DẤU HIỆU CÀI LỆNH THAO TÚNG AI (PROMPT INJECTION)", matched_patterns: inj.matched, criteria_scores: [] }
+    };
+  }
+
+  // 1. Tang 1 xac dinh (Code / CAS)
+  if ((Array.isArray(ap.test_cases) && ap.test_cases.length) || ap.cas_expected_expr) {
+    return evaluateEssayJob({ phachId, questionId, compositeAnswer, keyRow, anchors, gradingMode, aiProvider: defaultRubricAiProvider });
+  }
+
+  // 2. Tang 2 async (Gemini API hoac local provider)
+  const baseEval = await aiProvider({ answerText, rubric, visualQuality, anchors, images });
+  if (baseEval && baseEval.prompt_injection_detected) {
+    return {
+      phach_id: phachId,
+      question_id: questionId,
+      tier_used: "T2_RUBRIC_AI",
+      route_state: "FLAGGED_CHEATING_REVIEW",
+      priority_rank: 1,
+      prompt_injection: true,
+      confidence: 0,
+      ai_score: null,
+      final_score: null,
+      evaluation: { warning: "AI PHÁT HIỆN PROMPT INJECTION TRONG BÀI LÀM / HÌNH ẢNH", criteria_scores: [] }
+    };
+  }
+
+  if (baseEval && baseEval.fallback_manual) {
+    return {
+      phach_id: phachId,
+      question_id: questionId,
+      tier_used: "T3_MANUAL",
+      route_state: "PRIORITY_MANUAL_GRADING",
+      priority_rank: 2,
+      prompt_injection: false,
+      confidence: 0,
+      ai_score: null,
+      final_score: null,
+      evaluation: { fallback_manual: true, fallback_reason: baseEval.fallback_reason || "AI_UNAVAILABLE", criteria_scores: [] }
+    };
+  }
+
+  // Neu provider chua nhung san anchors vao prompt -> ap dung Anchor Calibration so hoc
+  const cal = baseEval.anchors_embedded > 0
+    ? { applied: true, anchor_count: baseEval.anchors_embedded, mode: "FEW_SHOT_IN_PROMPT" }
+    : computeAnchorCalibration({ anchors, rubric, aiProvider: defaultRubricAiProvider });
+
+  const adjustedRaw = (!baseEval.anchors_embedded && cal.applied)
+    ? (baseEval.raw_score + Number(cal.mean_delta || 0))
+    : baseEval.raw_score;
+  const calibratedScore = Number(Math.max(0, Math.min(rubric.max_pts, roundToQuarter(adjustedRaw))).toFixed(2));
+
+  let routeState = "STANDARD_HUMAN_REVIEW";
+  let priorityRank = 2;
+  let finalScore = null;
+  if (gradingMode === "AUTO_FINALIZE" && baseEval.confidence >= 0.75) {
+    routeState = "AUTO_FINALIZED";
+    priorityRank = 4;
+    finalScore = calibratedScore;
+  } else if (baseEval.confidence < 0.85 || visualQuality.minBlur < 0.70 || visualQuality.maxCrossout > 0.30) {
+    routeState = "PRIORITY_MANUAL_GRADING";
+    priorityRank = 2;
+  } else if (baseEval.confidence >= 0.90) {
+    routeState = "ONE_TAP_APPROVE_READY";
+    priorityRank = 3;
+  }
+
+  return {
+    phach_id: phachId,
+    question_id: questionId,
+    tier_used: "T2_RUBRIC_AI",
+    route_state: routeState,
+    priority_rank: priorityRank,
+    prompt_injection: false,
+    confidence: baseEval.confidence,
+    ai_score: calibratedScore,
+    final_score: finalScore,
+    evaluation: {
+      uncalibrated_score: baseEval.raw_score,
+      calibrated_score: calibratedScore,
+      calibration: cal,
+      visual_quality: visualQuality,
+      criteria_scores: baseEval.criteria_scores || [],
+      overall_comment: baseEval.overall_comment || ""
+    }
+  };
+}

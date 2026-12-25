@@ -1,7 +1,7 @@
 // EduShield v7.2 — Classical Test Theory Item Analytics (Difficulty p & Discrimination D — 27% Rule)
 
-export function recomputeVaultItemAnalytics({ store, ctx, vaultId }) {
-  const subs = store.listSubmissions(ctx, { vault_id: vaultId }).filter(s => s.grading_state === "FINALIZED" || s.objective_score != null);
+export async function recomputeVaultItemAnalytics({ store, ctx, vaultId }) {
+  const subs = (await store.listSubmissions(ctx, { vault_id: vaultId })).filter(s => s.grading_state === "FINALIZED" || s.objective_score != null);
   const n = subs.length;
   if (!n) return { vault_id: vaultId, student_count: 0, items: [] };
 
@@ -35,7 +35,7 @@ export function recomputeVaultItemAnalytics({ store, ctx, vaultId }) {
     const pLo = st.loCnt ? st.loSum / st.loCnt : p;
     const d = Number((pUp - pLo).toFixed(3));
 
-    const meta = store.updateQuestionAnalytics(ctx, st.question_id, p, d);
+    const meta = await store.updateQuestionAnalytics(ctx, st.question_id, p, d);
     const bloom = String((meta && meta.taxonomy_tags && meta.taxonomy_tags.bloom) || "").toUpperCase();
 
     const flags = [];
@@ -53,6 +53,6 @@ export function recomputeVaultItemAnalytics({ store, ctx, vaultId }) {
     });
   }
 
-  store.appendAudit(ctx, "ITEM_ANALYTICS_RECOMPUTED", vaultId, { student_count: n, item_count: report.length });
+  await store.appendAudit(ctx, "ITEM_ANALYTICS_RECOMPUTED", vaultId, { student_count: n, item_count: report.length });
   return { vault_id: vaultId, student_count: n, items: report };
 }
