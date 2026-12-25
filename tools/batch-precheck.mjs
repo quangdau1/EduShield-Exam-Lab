@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // EduShield Phase 3 — Batch Precheck CLI (Quet hang loat thu muc .docx/.txt/.md tren Chrome that)
-// Cach dung: node tools/batch-precheck.mjs --in <thu_muc_de> --out <thu_muc_xuat> [--subject TOAN|KHTN|TIN|ANH]
+// Cach dung: node tools/batch-precheck.mjs --in <thu_muc_de> --out <thu_muc_xuat> [--subject TOAN|KHTN|TIN|ANH|VAN|LSDL|GDCD|CN|AM_NHAC|MI_THUAT|GDTC|HDTN|GDDP]
 
 import http from "node:http";
 import fs from "node:fs";
@@ -130,7 +130,7 @@ function collectFiles(dir) {
 
 const args = parseArgs(process.argv);
 if (!args.inDir || !fs.existsSync(args.inDir)) {
-  console.error("Cach dung: node tools/batch-precheck.mjs --in <thu_muc_de> --out <thu_muc_xuat> [--subject TOAN|KHTN|TIN|ANH]");
+  console.error("Cach dung: node tools/batch-precheck.mjs --in <thu_muc_de> --out <thu_muc_xuat> [--subject TOAN|KHTN|TIN|ANH|VAN|LSDL|GDCD|CN|AM_NHAC|MI_THUAT|GDTC|HDTN|GDDP]");
   process.exit(1);
 }
 const inDir = path.resolve(args.inDir);

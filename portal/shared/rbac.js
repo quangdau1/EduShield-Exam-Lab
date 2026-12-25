@@ -1,3 +1,4 @@
+import { toSchoolSubjectsConfig } from "./curriculum-gdpt2018.js";
 import { db, ref, get, set, push } from "./firebase-core.js";
 
 export const ROLES = {
@@ -84,16 +85,7 @@ export const DEFAULT_CURRICULUM = {
     "9A": { grade: "9", name: "9A" },
     "9B": { grade: "9", name: "9B" }
   },
-  subjects: {
-    TOAN:   { name: "Toán",                type: "single",     tracks: { core: "Toán học" } },
-    TIN:    { name: "Tin học",             type: "single",     tracks: { core: "Tin học" } },
-    VAN:    { name: "Ngữ văn",             type: "single",     tracks: { core: "Ngữ văn" } },
-    ANH:    { name: "Tiếng Anh",           type: "single",     tracks: { core: "Tiếng Anh" } },
-    GDCD:   { name: "Giáo dục công dân",   type: "single",     tracks: { core: "GDCD" } },
-    CN:     { name: "Công nghệ",           type: "single",     tracks: { core: "Công nghệ" } },
-    KHTN:   { name: "Khoa học tự nhiên",   type: "integrated", tracks: { vat_li: "Vật lí", hoa_hoc: "Hóa học", sinh_hoc: "Sinh học" } },
-    LSDL:   { name: "Lịch sử và Địa lí",   type: "integrated", tracks: { lich_su: "Lịch sử", dia_li: "Địa lí" } }
-  }
+  subjects: toSchoolSubjectsConfig()
 };
 
 export function escapeHtml(str) {

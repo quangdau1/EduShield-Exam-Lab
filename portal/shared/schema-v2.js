@@ -57,47 +57,91 @@ export function canonicalJson(val) {
   return "{" + keys.map(k => JSON.stringify(k) + ":" + canonicalJson(val[k])).join(",") + "}";
 }
 
-export function cleanMathWithPack(rawTex, rulePack = DEFAULT_RULE_PACK) {
+export function preShieldNonMath(input, rulePack = DEFAULT_RULE_PACK) {
+  const pack = rulePack || DEFAULT_RULE_PACK;
+  const rawShields = [];
+  let text = String(input || "");
+  const stash = (m) => {
+    const idx = rawShields.length;
+    rawShields.push(m);
+    return `⟪ESRAW_${idx}⟫`;
+  };
+  // 1. Bao ve khoi ma nguon <pre>...</pre> va <code>...</code> (giu thut dau dong & dau $ trong code)
+  text = text.replace(/<(pre|code)\b[^>]*>[\s\S]*?<\/\1>/gi, stash);
+  // 2. Bao ve dia chi o tuyet doi Excel ($A$1, $B$2:$D$10) va cong thuc bang tinh (Tin hoc)
+  if (pack.guard_excel_refs !== false) {
+    text = text.replace(/\$[A-Z]{1,3}\$\d+(?::\$?[A-Z]{1,3}\$?\d+)?/g, stash);
+    if (pack.rule_family === "informatics") {
+      text = text.replace(/=[A-Z0-9_]+\([^)\n]{1,120}\)/gi, m => m.includes("$") ? stash(m) : m);
+      text = text.replace(/\b[A-Z]{1,3}\$\d+\b|\$[A-Z]{1,3}\d+\b/g, stash);
+    }
+  }
+  // 3. Bao ve ky hieu tien te ($20, $50.5) o Ngoai ngu / Xa hoi / Tin / Nang khieu
+  if (pack.guard_currency_dollar) {
+    text = text.replace(/(^|[^\\$])(\$\d+(?:[.,]\d+)*(?:\s*(?:USD|VND|EUR|million|billion|thousand|k|m|b)\b)?)(?!\$)/gi, (full, pre, amt) => pre + stash(amt));
+  }
+  return { text, rawShields };
+}
+
+export function restoreNonMath(text, rawShields) {
+  if (!rawShields || !rawShields.length) return String(text || "");
+  return String(text || "").replace(/⟪ESRAW_(\d+)⟫/g, (_, idxStr) => rawShields[Number(idxStr)] ?? "");
+}
+
+export function cleanMathWithPack(rawTex, rulePack = DEFAULT_RULE_PACK, fixLog = null) {
   let t = String(rawTex || "");
   t = t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   t = t.replace(/^(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+/, "");
   t = t.replace(/(?:\s|\\(?:quad|qquad|enspace|thinspace|medspace|thickspace|;|,|:|!)|~)+$/, "");
   t = t.replace(/(\\(?:mathbb|mathbf)\{[NZRQC]\}|\b[NZRQC])\^(?=\s*(?:[,;.)\]\s]|$))/g, "$1^{*}");
   t = t.replace(/[\^_]\s*$/, "");
-  const repairs = (rulePack && Array.isArray(rulePack.math_font_repairs)) ? rulePack.math_font_repairs : DEFAULT_RULE_PACK.math_font_repairs;
+  const enableRepairs = !(rulePack && rulePack.enable_math_font_repairs === false);
+  const repairs = enableRepairs
+    ? ((rulePack && Array.isArray(rulePack.math_font_repairs)) ? rulePack.math_font_repairs : DEFAULT_RULE_PACK.math_font_repairs)
+    : [];
   for (const r of repairs) {
     try {
-      t = t.replace(new RegExp(r.pattern, r.flags || "gi"), r.replace);
+      const re = new RegExp(r.pattern, r.flags || "gi");
+      const next = t.replace(re, r.replace);
+      if (next !== t) {
+        if (Array.isArray(fixLog)) fixLog.push({ before: t, after: next, note: r.note || r.replace });
+        t = next;
+      }
     } catch {}
   }
   return t.trim();
 }
 
 export function shieldMathWithPack(input, rulePack = DEFAULT_RULE_PACK) {
+  const pre = preShieldNonMath(input, rulePack);
   const tokens = [];
-  const text = String(input || "").replace(MATH_TOKEN_RE, (full, d1, d2, i1, i2) => {
+  const autofixes = [];
+  const text = pre.text.replace(MATH_TOKEN_RE, (full, d1, d2, i1, i2) => {
     const display = d1 !== undefined || d2 !== undefined;
     const raw = d1 ?? d2 ?? i1 ?? i2 ?? "";
-    const tex = cleanMathWithPack(raw, rulePack);
+    const tex = cleanMathWithPack(raw, rulePack, autofixes);
     const idx = tokens.length;
     tokens.push({ display, tex, raw });
     return `⟪ESMATH_${idx}⟫`;
   });
-  return { text, tokens };
+  return { text, tokens, rawShields: pre.rawShields, autofixes };
 }
 
-export function unshieldMath(text, tokens) {
-  if (!tokens || !tokens.length) return String(text || "");
-  return String(text || "").replace(/⟪ESMATH_(\d+)⟫/g, (_, idxStr) => {
-    const tk = tokens[Number(idxStr)];
-    if (!tk || !tk.tex) return "";
-    return tk.display ? `$$${tk.tex}$$` : `$${tk.tex}$`;
-  });
+export function unshieldMath(text, tokens, rawShields = null) {
+  let out = String(text || "");
+  if (tokens && tokens.length) {
+    out = out.replace(/⟪ESMATH_(\d+)⟫/g, (_, idxStr) => {
+      const tk = tokens[Number(idxStr)];
+      if (!tk || !tk.tex) return "";
+      return tk.display ? `$$${tk.tex}$$` : `$${tk.tex}$`;
+    });
+  }
+  return restoreNonMath(out, rawShields);
 }
 
 export function normalizeSourceText(rawHtml, rulePack = DEFAULT_RULE_PACK) {
   const sh = shieldMathWithPack(rawHtml, rulePack);
-  let out = unshieldMath(sh.text, sh.tokens);
+  let out = unshieldMath(sh.text, sh.tokens, sh.rawShields);
   out = out.replace(/\(\s+\$/g, "($").replace(/\$\s+\)/g, "$)").replace(/\$\s+([.,;:?!])/g, "$$$1");
   return out;
 }
@@ -145,7 +189,7 @@ export function compileRichHtml(rawHtml, katexObj = null, rulePack = DEFAULT_RUL
     return `<es-math d="${tk.display ? "1" : "0"}" b64="${toUtf8B64(tk.tex)}"></es-math>`;
   });
 
-  return { html, mathCount: sh.tokens.length, compileErrors };
+  return { html: restoreNonMath(html, sh.rawShields), mathCount: sh.tokens.length, compileErrors, autofixes: sh.autofixes || [] };
 }
 
 function checkStructuralLatex(tex) {
@@ -187,6 +231,19 @@ export function lintQuestionWithPack(q, katexObj = null, rulePack = DEFAULT_RULE
   if (!q || typeof q !== "object") return { ok: true, needs_review: false, issues, mathCount: 0 };
 
   const pack = rulePack || DEFAULT_RULE_PACK;
+  /*V62_LINT_PRESHIELD*/
+  if (q && typeof q === "object") {
+    const _shTxt = v => preShieldNonMath(String(v || ""), pack).text;
+    q = {
+      ...q,
+      stem_html: _shTxt(q.stem_html),
+      options: Array.isArray(q.options) ? q.options.map(_shTxt) : q.options,
+      tf_statements: Array.isArray(q.tf_statements) ? q.tf_statements.map(st => st && typeof st === "object" ? { ...st, html: _shTxt(st.html) } : st) : q.tf_statements,
+      short_answer: q.short_answer != null ? _shTxt(q.short_answer) : q.short_answer,
+      essay_rubric: q.essay_rubric != null ? _shTxt(q.essay_rubric) : q.essay_rubric,
+      hdg: q.hdg != null ? _shTxt(q.hdg) : q.hdg
+    };
+  }
   const fields = [];
   if (q.stem_html) fields.push({ field: "stem_html", label: "Đề bài", val: q.stem_html });
   if (Array.isArray(q.options)) {
@@ -548,20 +605,37 @@ export function getEffectiveRulePack(basePack, subjectCode = "TOAN") {
   const pack = basePack || DEFAULT_RULE_PACK;
   const code = String(subjectCode || "TOAN").toUpperCase();
   const prof = pack.subject_profiles && pack.subject_profiles[code];
-  if (!prof) return pack;
+  const famId = (prof && prof.family) || (code === "TIN" ? "informatics" : (code === "ANH" ? "foreign_lang" : (["VAN","LSDL","GDCD","TIENG_VIET","DAO_DUC","TNXH"].includes(code) ? "social_humanities" : (["AM_NHAC","MI_THUAT","GDTC","HDTN","GDDP"].includes(code) ? "arts_practice" : "stem"))));
+  const famDefaults = {
+    stem: { enable_math_font_repairs: true, enable_math_evaporation: true, guard_excel_refs: true, guard_currency_dollar: false, preserve_code_indent: false, preserve_poetry_breaks: false },
+    informatics: { enable_math_font_repairs: false, enable_math_evaporation: false, guard_excel_refs: true, guard_currency_dollar: true, preserve_code_indent: true, preserve_poetry_breaks: false },
+    foreign_lang: { enable_math_font_repairs: false, enable_math_evaporation: false, guard_excel_refs: true, guard_currency_dollar: true, preserve_code_indent: false, preserve_poetry_breaks: false },
+    social_humanities: { enable_math_font_repairs: false, enable_math_evaporation: false, guard_excel_refs: true, guard_currency_dollar: true, preserve_code_indent: false, preserve_poetry_breaks: true },
+    arts_practice: { enable_math_font_repairs: false, enable_math_evaporation: false, guard_excel_refs: true, guard_currency_dollar: true, preserve_code_indent: false, preserve_poetry_breaks: true }
+  };
+  const fam = { ...(famDefaults[famId] || famDefaults.stem), ...((pack.rule_families && pack.rule_families[famId]) || {}) };
+  const allowRepairs = fam.enable_math_font_repairs !== false;
+  const allowEvap = fam.enable_math_evaporation !== false;
   return {
     ...pack,
     active_subject: code,
-    active_subject_label: prof.label || code,
-    math_font_repairs: [
+    active_subject_label: (prof && prof.label) || code,
+    rule_family: famId,
+    enable_math_font_repairs: allowRepairs,
+    enable_math_evaporation: allowEvap,
+    guard_excel_refs: fam.guard_excel_refs !== false,
+    guard_currency_dollar: Boolean(fam.guard_currency_dollar),
+    preserve_code_indent: Boolean(fam.preserve_code_indent),
+    preserve_poetry_breaks: Boolean(fam.preserve_poetry_breaks),
+    math_font_repairs: allowRepairs ? [
       ...(Array.isArray(pack.math_font_repairs) ? pack.math_font_repairs : []),
-      ...(Array.isArray(prof.extra_math_font_repairs) ? prof.extra_math_font_repairs : [])
-    ],
-    semantic_evaporation_rules: [
+      ...(prof && Array.isArray(prof.extra_math_font_repairs) ? prof.extra_math_font_repairs : [])
+    ] : [],
+    semantic_evaporation_rules: allowEvap ? [
       ...(Array.isArray(pack.semantic_evaporation_rules) ? pack.semantic_evaporation_rules : []),
-      ...(Array.isArray(prof.extra_evaporation_rules) ? prof.extra_evaporation_rules : [])
-    ],
-    option_leak_regex: prof.option_leak_regex || pack.option_leak_regex
+      ...(prof && Array.isArray(prof.extra_evaporation_rules) ? prof.extra_evaporation_rules : [])
+    ] : [],
+    option_leak_regex: (prof && prof.option_leak_regex) || pack.option_leak_regex
   };
 }
 

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>EduShield Exam Web v3.0 — Phòng Thi Trực Tuyến</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+    <link rel="stylesheet" href="./portal/shared/question-view.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
     <style>
@@ -246,8 +247,34 @@
     }
 
     function safeMathHtml(raw) {
-        const parts = String(raw || "").split(/(<img\s+[^>]*src="data:image\/[^"]+"[^>]*>|<\/?(?:table(?:\s+class="es-word-table")?|thead|tbody|tr|th(?:\s+colspan="\d+")?|td(?:\s+colspan="\d+")?|b|strong|i|em|u|sup|sub|br\s*\/?>)>)/gi);
-        return parts.map(p => (/^<(?:img\s|\/?(?:table|thead|tbody|tr|th|td|b|strong|i|em|u|sup|sub|br)\b)/i.test(p) && !/\bon\w+\s*=|javascript:/i.test(p)) ? p : escapeHtml(p)).join("");
+        let s = String(raw || "");
+        // 1. Bao ve khoi <pre>/<code> va dia chi Excel ($A$1) khoi bien doi KaTeX
+        const rawKeep = [];
+        const stash = (m) => { const idx = rawKeep.length; rawKeep.push(m); return "⟪V62KEEP_" + idx + "⟫"; };
+        s = s.replace(/<(pre|code)\b[^>]*>[\s\S]*?<\/\1>/gi, m => /\bon\w+\s*=|javascript:/i.test(m) ? escapeHtml(m) : stash(m));
+        s = s.replace(/\$[A-Z]{1,3}\$\d+(?::\$?[A-Z]{1,3}\$?\d+)?/g, m => stash('<span class="es-excel-ref">' + escapeHtml(m) + '</span>'));
+
+        // 2. Nhan dien the HTML an toan (ho tro <es-math>, rowspan/colspan, anh https & data:, bang bieu)
+        const tagRe = /(<img\s+[^>]*src="(?:data:image\/|https?:\/\/)[^"]+"[^>]*>|<es-math\s+[^>]*><\/es-math>|<\/?(?:table(?:\s+class="es-word-table")?|thead|tbody|tr|(?:th|td)(?:\s+(?:colspan|rowspan)="\d+")*|b|strong|i|em|u|sup|sub|br\s*\/?)>)/gi;
+        const parts = s.split(tagRe);
+        let out = parts.map(p => {
+            if (/^<(?:img\s|es-math\s|\/?(?:table|thead|tbody|tr|th|td|b|strong|i|em|u|sup|sub|br)\b)/i.test(p) && !/\bon\w+\s*=|javascript:/i.test(p)) {
+                return p;
+            }
+            // Nang cap \frac -> \dfrac cho cong thuc inline ($...$ va \(...\)) de phan so can doi voi chu Viet
+            let esc = escapeHtml(p);
+            esc = esc.replace(/(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)/g, (_, inner) => "$" + inner.replace(/\\frac(?![a-zA-Z])/g, "\\dfrac") + "$");
+            esc = esc.replace(/\\\((.+?)\\\)/g, (_, inner) => "\\(" + inner.replace(/\\frac(?![a-zA-Z])/g, "\\dfrac") + "\\)");
+            return esc;
+        }).join("");
+
+        // 3. Boc bang trong khung cuon ngang an toan cho man hinh dien thoai/tablet
+        out = out.replace(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi, (m, attrs, inner) => {
+            const cls = /es-word-table/i.test(attrs) ? attrs : (' class="es-word-table"' + attrs);
+            return '<div class="es-table-scroll"><table' + cls + '>' + inner + '</table></div>';
+        });
+        out = out.replace(/⟪V62KEEP_(\d+)⟫/g, (_, idx) => rawKeep[Number(idx)] || "");
+        return out;
     }
 
     function hashSeed(str) {
@@ -281,7 +308,32 @@
         return /(cả\s*(a|b|c|hai|ba|2|3)|tất\s*cả|đều\s*(đúng|sai))/i.test(String(text || ""));
     }
 
+    function decodeEsMathB64(b64) {
+        try {
+            const bin = atob(String(b64 || ""));
+            const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+            return new TextDecoder().decode(bytes);
+        } catch { return ""; }
+    }
+
     function renderKatexIn(el) {
+        if (!el) return;
+        // 1. Hydrate the <es-math> tu goi .espkg.json (nang cap \frac -> \dfrac)
+        if (window.katex && typeof window.katex.renderToString === "function") {
+            el.querySelectorAll("es-math[b64]").forEach(node => {
+                const tex = decodeEsMathB64(node.getAttribute("b64"));
+                const disp = node.getAttribute("d") === "1";
+                const renderTex = disp ? tex : tex.replace(/\\frac(?![a-zA-Z])/g, "\\dfrac");
+                try {
+                    const sp = document.createElement("span");
+                    sp.className = "es-math-compiled";
+                    sp.dataset.d = disp ? "1" : "0";
+                    sp.innerHTML = window.katex.renderToString(renderTex, { displayMode: disp, throwOnError: false, strict: false });
+                    node.replaceWith(sp);
+                } catch {}
+            });
+        }
+        // 2. Render cong thuc $...$ con lai (bo qua pre/code/es-excel-ref)
         if (window.renderMathInElement) {
             renderMathInElement(el, {
                 delimiters: [
@@ -290,10 +342,13 @@
                     { left: "\\(", right: "\\)", display: false },
                     { left: "\\[", right: "\\]", display: true }
                 ],
+                ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code", "option", "es-math"],
+                ignoredClasses: ["es-excel-ref", "es-code-block"],
                 throwOnError: false
             });
         }
     }
+    window.__esExamRenderApi = { safeMathHtml, renderKatexIn };
 
     async function sha256Hex(str) {
         const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(str)));

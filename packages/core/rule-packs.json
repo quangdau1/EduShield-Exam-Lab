@@ -1,7 +1,7 @@
 {
-  "rule_pack_version": "3.0.1",
-  "updated_at": "2026-12-24",
-  "description": "EduShield Precheck Rule Pack v3.0 — Da mon (Toan, KHTN, Tin hoc, Tieng Anh), sua phong MathType, kiem dinh boc hoi cong thuc & chan dinh loi giai",
+  "rule_pack_version": "3.1.0",
+  "updated_at": "2026-12-26",
+  "description": "EduShield Precheck Rule Pack v3.1 — Du mon GDPT 2018+ theo 5 Ho luat kiem dinh, Smart Guard Excel/Tien te/Ma nguon/Tho, sua phong MathType & nhat ky tu sua",
   "math_font_repairs": [
     {
       "pattern": "\\bm\\?i\\b",
@@ -146,7 +146,7 @@
   },
   "subject_profiles": {
     "TOAN": {
-      "label": "Toán học",
+      "label": "Toán",
       "extra_math_font_repairs": [
         {
           "pattern": "\\b[đd]\\?y\\b",
@@ -161,10 +161,16 @@
           "note": "cạnh"
         }
       ],
-      "extra_evaporation_rules": []
+      "extra_evaporation_rules": [],
+      "icon": "📐",
+      "family": "stem",
+      "levels": [
+        "TH",
+        "THCS"
+      ]
     },
     "KHTN": {
-      "label": "Khoa học Tự nhiên (Lý • Hóa • Sinh)",
+      "label": "Khoa học tự nhiên (Lý • Hóa • Sinh)",
       "extra_math_font_repairs": [
         {
           "pattern": "\\bnhi\\?t\\b",
@@ -210,19 +216,220 @@
           "flags": "gi",
           "message": "Nghi bốc hơi công thức KHTN sau dấu hai chấm."
         }
+      ],
+      "icon": "🧪",
+      "family": "stem",
+      "levels": [
+        "THCS"
       ]
     },
     "TIN": {
       "label": "Tin học",
       "extra_math_font_repairs": [],
       "extra_evaporation_rules": [],
-      "option_leak_regex": "(?:hướng\\s+dẫn|lời\\s+giải|giải\\s+thích|đáp\\s+án\\s+đúng|kết\\s+quả\\s+chạy\\s+chương\\s+trình)"
+      "option_leak_regex": "(?:hướng\\s+dẫn|lời\\s+giải|giải\\s+thích|đáp\\s+án\\s+đúng|kết\\s+quả\\s+chạy\\s+chương\\s+trình)",
+      "icon": "💻",
+      "family": "informatics",
+      "levels": [
+        "TH",
+        "THCS"
+      ]
     },
     "ANH": {
       "label": "Tiếng Anh",
       "extra_math_font_repairs": [],
       "extra_evaporation_rules": [],
-      "option_leak_regex": "(?:hướng\\s+dẫn|giải\\s+thích|đáp\\s+án\\s+đúng|explanation\\s*:|answer\\s+key\\s*:|note\\s*:)"
+      "option_leak_regex": "(?:hướng\\s+dẫn|giải\\s+thích|đáp\\s+án\\s+đúng|explanation\\s*:|answer\\s+key\\s*:|note\\s*:)",
+      "icon": "🇬🇧",
+      "family": "foreign_lang",
+      "levels": [
+        "TH",
+        "THCS"
+      ]
+    },
+    "CN": {
+      "label": "Công nghệ",
+      "icon": "⚙️",
+      "family": "stem",
+      "levels": [
+        "TH",
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "KH": {
+      "label": "Khoa học (Tiểu học)",
+      "icon": "🔬",
+      "family": "stem",
+      "levels": [
+        "TH"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "VAN": {
+      "label": "Ngữ văn",
+      "icon": "📖",
+      "family": "social_humanities",
+      "levels": [
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": [],
+      "option_leak_regex": "(?:hướng\\s+dẫn|gợi\\s+ý\\s+làm\\s+bài|biểu\\s+điểm|đáp\\s+án\\s+đúng)"
+    },
+    "TIENG_VIET": {
+      "label": "Tiếng Việt (Tiểu học)",
+      "icon": "📝",
+      "family": "social_humanities",
+      "levels": [
+        "TH"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "LSDL": {
+      "label": "Lịch sử và Địa lí",
+      "icon": "🗺️",
+      "family": "social_humanities",
+      "levels": [
+        "TH",
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "GDCD": {
+      "label": "Giáo dục công dân",
+      "icon": "⚖️",
+      "family": "social_humanities",
+      "levels": [
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "DAO_DUC": {
+      "label": "Đạo đức (Tiểu học)",
+      "icon": "🌱",
+      "family": "social_humanities",
+      "levels": [
+        "TH"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "TNXH": {
+      "label": "Tự nhiên và Xã hội",
+      "icon": "🌿",
+      "family": "social_humanities",
+      "levels": [
+        "TH"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "AM_NHAC": {
+      "label": "Âm nhạc",
+      "icon": "🎵",
+      "family": "arts_practice",
+      "levels": [
+        "TH",
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "MI_THUAT": {
+      "label": "Mĩ thuật",
+      "icon": "🎨",
+      "family": "arts_practice",
+      "levels": [
+        "TH",
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "GDTC": {
+      "label": "Giáo dục thể chất",
+      "icon": "🏃",
+      "family": "arts_practice",
+      "levels": [
+        "TH",
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "HDTN": {
+      "label": "HĐTN, hướng nghiệp",
+      "icon": "🧭",
+      "family": "arts_practice",
+      "levels": [
+        "TH",
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    },
+    "GDDP": {
+      "label": "Giáo dục địa phương",
+      "icon": "🏛️",
+      "family": "arts_practice",
+      "levels": [
+        "THCS"
+      ],
+      "extra_math_font_repairs": [],
+      "extra_evaporation_rules": []
+    }
+  },
+  "rule_families": {
+    "stem": {
+      "label": "1. Khoa học Tự nhiên & Kỹ thuật",
+      "enable_math_font_repairs": true,
+      "enable_math_evaporation": true,
+      "guard_excel_refs": true,
+      "guard_currency_dollar": false,
+      "preserve_code_indent": false,
+      "preserve_poetry_breaks": false
+    },
+    "informatics": {
+      "label": "2. Tin học",
+      "enable_math_font_repairs": false,
+      "enable_math_evaporation": false,
+      "guard_excel_refs": true,
+      "guard_currency_dollar": true,
+      "preserve_code_indent": true,
+      "preserve_poetry_breaks": false
+    },
+    "foreign_lang": {
+      "label": "3. Ngoại ngữ",
+      "enable_math_font_repairs": false,
+      "enable_math_evaporation": false,
+      "guard_excel_refs": true,
+      "guard_currency_dollar": true,
+      "preserve_code_indent": false,
+      "preserve_poetry_breaks": false
+    },
+    "social_humanities": {
+      "label": "4. Xã hội & Nhân văn",
+      "enable_math_font_repairs": false,
+      "enable_math_evaporation": false,
+      "guard_excel_refs": true,
+      "guard_currency_dollar": true,
+      "preserve_code_indent": false,
+      "preserve_poetry_breaks": true
+    },
+    "arts_practice": {
+      "label": "5. Năng khiếu & Thực hành",
+      "enable_math_font_repairs": false,
+      "enable_math_evaporation": false,
+      "guard_excel_refs": true,
+      "guard_currency_dollar": true,
+      "preserve_code_indent": false,
+      "preserve_poetry_breaks": true
     }
   }
 }

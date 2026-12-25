@@ -263,6 +263,27 @@ function buildMathOpSignature(normText) {
   return (String(normText || "").match(/[=+\-*/^<>]|\\(?:frac|sqrt|le|ge|neq|perp|parallel|in|notin|triangle|angle)\b/g) || []).join("");
 }
 
+const GENERIC_STEM_PATTERNS = [
+  /choose\s+the\s+(?:word|letter|best|correct|option|answer)/i,
+  /mark\s+the\s+letter/i,
+  /pronounced\s+differently/i,
+  /stress\s+(?:pattern|position|syllable)/i,
+  /(?:closest|opposite)\s+in\s+meaning/i,
+  /complete\s+(?:each|the)\s+sentence/i,
+  /find\s+the\s+(?:mistake|error)/i,
+  /^(?:chọn|hãy\s+chọn)\s+(?:phát\s+biểu|đáp\s+án|phương\s+án|câu|khẳng\s+định|nhận\s+định)\s+(?:đúng|sai)/i,
+  /^(?:phát\s+biểu|nhận\s+định|khẳng\s+định|câu|ý|đáp\s+án)\s+nào\s+(?:sau\s+đây|dưới\s+đây)/i,
+  /^(?:trong\s+các\s+)?(?:phát\s+biểu|khẳng\s+định|nhận\s+định|câu)\s+(?:sau|dưới\s+đây)/i
+];
+
+export function isGenericStemText(normStem, type, wordCount, opSig) {
+  const txt = String(normStem || "").trim();
+  if (!txt) return true;
+  if (GENERIC_STEM_PATTERNS.some(re => re.test(txt))) return true;
+  if ((type === "mc" || type === "tf") && wordCount <= 7 && !opSig) return true;
+  return false;
+}
+
 export function buildQuestionSimProfile(q) {
   const type = String((q && q.type) || "mc");
   const normStem = normalizeForDedup((q && q.stem_html) || "");
@@ -274,6 +295,8 @@ export function buildQuestionSimProfile(q) {
   }
   const imgKey = extractImgTokens(q || {}).join("|") || "noimg";
   const tpl = buildTemplateTokenSet(normStem);
+  const optTpl = buildTemplateTokenSet(optSig);
+  const opSig = buildMathOpSignature(normStem);
   return {
     type,
     variant_group_id: String((q && q.variant_group_id) || "").trim(),
@@ -281,11 +304,15 @@ export function buildQuestionSimProfile(q) {
     stem_hash: String((q && q.stem_hash) || "").trim(),
     content_hash: String((q && q.content_hash) || "").trim(),
     normStem,
+    optSig,
     imgKey,
     rawTokens: buildTokenSet(normStem + (optSig ? (" " + optSig) : "")),
     stemTplTokens: tpl.set,
     stemWordCount: tpl.wordCount,
-    opSig: buildMathOpSignature(normStem)
+    optTplTokens: optTpl.set,
+    optWordCount: optTpl.wordCount,
+    opSig,
+    isGenericStem: isGenericStemText(normStem, type, tpl.wordCount, opSig)
   };
 }
 
@@ -293,12 +320,25 @@ export function areVariantSiblings(a, b) {
   if (!a || !b) return false;
   if (a.variant_group_id && b.variant_group_id && a.variant_group_id === b.variant_group_id) return true;
   if (a.lineage_id && b.lineage_id && a.lineage_id === b.lineage_id) return true;
-  if (a.stem_hash && b.stem_hash && a.stem_hash === b.stem_hash) return true;
   if (a.content_hash && b.content_hash && a.content_hash === b.content_hash) return true;
-  if (a.normStem && b.normStem && a.normStem === b.normStem && a.type === b.type && a.imgKey === b.imgKey) return true;
 
   if (a.type !== b.type) return false;
   if (a.imgKey !== b.imgKey) return false;
+
+  const isChoice = a.type === "mc" || a.type === "tf";
+  const bothGeneric = isChoice && (a.isGenericStem || b.isGenericStem);
+  const optSim = (a.optTplTokens && b.optTplTokens) ? jaccard(a.optTplTokens, b.optTplTokens) : 0;
+
+  // Chong bay gom nham de dan khung rong (Tieng Anh "Choose the word...", "Chon phat bieu dung...")
+  if (bothGeneric) {
+    if (a.optSig && b.optSig && a.optSig === b.optSig && a.normStem === b.normStem) return true;
+    const minOptW = Math.min(a.optWordCount || 0, b.optWordCount || 0);
+    if (a.normStem === b.normStem && minOptW >= 3 && optSim >= 0.68) return true;
+    return false;
+  }
+
+  if (a.stem_hash && b.stem_hash && a.stem_hash === b.stem_hash) return true;
+  if (a.normStem && b.normStem && a.normStem === b.normStem) return true;
 
   const minWords = Math.min(a.stemWordCount, b.stemWordCount);
   const minRawTokens = Math.min(a.rawTokens.size, b.rawTokens.size);

@@ -7,6 +7,7 @@ let ctx = null, units = [], selKeys = new Set(), gran = "lesson", bMode = "gdpt2
 let actTypes = new Set(["mc", "tf", "short", "essay"]);
 let typePts = { mc: 0.25, tf: 1.0, short: 0.5, essay: 1.5 };
 let mVals = {};
+let allowDupCells = new Set();
 
 const getLvs = () => (BLOOM_MODES[bMode] || BLOOM_MODES.gdpt2018).levels;
 const getTypes = () => QUESTION_TYPES.filter(t => actTypes.has(t.id));
@@ -14,11 +15,12 @@ function isNoDupVariant() {
   const cb = byId("v46NoDupVariant");
   return cb ? cb.checked : true;
 }
-function getCellAvail(pool, tid, lv, lvs) {
+function getCellAvail(pool, tid, lv, lvs, mk = "") {
   const matched = pool.filter(q => matchQ(q, tid, lv, lvs));
   const raw = matched.length;
-  const distinct = isNoDupVariant() ? countDistinctVariantSlots(matched) : raw;
-  return { matched, raw, av: distinct };
+  const unlocked = Boolean(mk && allowDupCells.has(mk));
+  const distinct = (isNoDupVariant() && !unlocked) ? countDistinctVariantSlots(matched) : raw;
+  return { matched, raw, av: distinct, distinctRaw: countDistinctVariantSlots(matched), unlocked };
 }
 
 function matchQ(q, tid, lv, lvs) {
@@ -142,19 +144,21 @@ function renderTable() {
     let cells = "";
     for (const t of types) {
       lvs.forEach((lv, li) => {
-        const cellStat = getCellAvail(u.pool, t.id, lv, lvs);
+        const mk = [u.key, t.id, lv].join("~");
+        const cellStat = getCellAvail(u.pool, t.id, lv, lvs, mk);
         const av = cellStat.av;
         const rawAv = cellStat.raw;
         const gCls = li === 0 ? "v47-grp-start" : "";
-        const mk = [u.key, t.id, lv].join("~");
         const cur = Number(mVals[mk] || 0);
         const bd = cur > av ? "#dc2626" : (cur > 0 ? "#2563eb" : "#cbd5e1");
         const bg = av === 0 ? "#f8fafc" : "#fff";
         const dis = (av === 0 && cur === 0) ? "disabled" : "";
         const txtCol = av === 0 ? "#94a3b8" : "#475569";
-        const avLbl = (isNoDupVariant() && rawAv > av)
-          ? `<span title="${av} khuôn độc lập (từ ${rawAv} câu gồm các biến thể đổi số)" style="color:#b45309;font-weight:700">/${av} khuôn</span><div style="font-size:9.5px;color:#64748b">(${rawAv} câu)</div>`
-          : `/${av}`;
+        const avLbl = cellStat.unlocked
+          ? `<span title="Đã mở khóa cục bộ riêng ô này (bù biến thể)" style="color:#0369a1;font-weight:700">🔓 /${rawAv}</span><div style="font-size:9.5px;color:#0369a1">(${cellStat.distinctRaw} khuôn)</div>`
+          : ((isNoDupVariant() && rawAv > av)
+            ? `<span title="${av} khuôn độc lập (từ ${rawAv} câu gồm các biến thể đổi số)" style="color:#b45309;font-weight:700">/${av} khuôn</span><div style="font-size:9.5px;color:#64748b">(${rawAv} câu)</div>`
+            : `/${av}`);
         cells += `<td class="${gCls}" style="text-align:center;padding:4px"><input type="number" min="0" max="${av}" value="${cur}" data-mk="${escapeHtml(mk)}" data-av="${av}" style="width:44px;padding:3px;text-align:center;border-radius:6px;border:1.5px solid ${bd};background:${bg}" ${dis} /><div style="font-size:10.5px;color:${txtCol}">${avLbl}</div></td>`;
       });
     }
@@ -187,7 +191,7 @@ function updateTot() {
         const mk = [u.key, t.id, lv].join("~");
         const v = Number(mVals[mk] || 0);
         if (v > 0) {
-          if (v > getCellAvail(u.pool, t.id, lv, lvs).av) over++;
+          if (v > getCellAvail(u.pool, t.id, lv, lvs, mk).av) over++;
           rq += v; totQ += v; bt[t.id] += v; bl[lv] += v;
           totPts += v * Number(typePts[t.id] || 0);
         }
@@ -215,6 +219,42 @@ function updateTot() {
   if (byId("btnV46DrawMatrix")) byId("btnV46DrawMatrix").onclick = drawV46;
 }
 
+function openPerCellOverrideModal(softShortg) {
+  let m = byId("v62PerCellModal");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "v62PerCellModal";
+    m.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px";
+    document.body.appendChild(m);
+  }
+  const rows = softShortg.map(x =>
+    '<li style="margin:4px 0"><b>' + escapeHtml(x.label) + '</b>: yêu cầu <b>' + x.need + ' câu</b>, hiện chỉ có <b style="color:#b45309">' + x.availSlots + ' khuôn độc lập</b> (tổng ' + x.rawCount + ' câu gồm các biến thể đổi số).</li>'
+  ).join("");
+  m.innerHTML = '<div style="background:#fff;max-width:600px;width:100%;border-radius:14px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.35);font-size:13.5px;line-height:1.55">' +
+    '<h3 style="margin:0 0 8px;color:#b45309">⚠️ Phát hiện ô Ma trận thiếu khuôn độc lập</h3>' +
+    '<p style="margin:0 0 8px;color:#334155">Các ô sau yêu cầu nhiều câu hơn số khuôn độc lập đang có trong kho:</p>' +
+    '<ul style="margin:0 0 12px;padding-left:18px;color:#0f172a">' + rows + '</ul>' +
+    '<div style="padding:9px 11px;border-radius:8px;background:#f8fafc;border:1px solid #cbd5e1;font-size:12.5px;color:#475569;margin-bottom:14px">' +
+    'Bạn có thể chọn <b>hạ về đúng số khuôn độc lập</b> (chuẩn thi kiểm tra) hoặc <b>mở khóa cục bộ chỉ riêng các ô này</b> (giữ nguyên khóa chống trùng khuôn ở tất cả các ô còn lại trong đề).</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">' +
+    '<button type="button" id="v62BtnLower" class="btn btn-primary btn-sm">📉 Hạ về đúng số khuôn</button>' +
+    '<button type="button" id="v62BtnUnlock" class="btn btn-outline btn-sm" style="border-color:#d97706;color:#b45309">🔓 Mở khóa cục bộ riêng ô thiếu &amp; Rút đề</button>' +
+    '<button type="button" id="v62BtnClose" class="btn btn-outline btn-sm">Đóng để tự chỉnh</button></div></div>';
+  m.style.display = "flex";
+  byId("v62BtnClose").onclick = () => { m.style.display = "none"; };
+  byId("v62BtnLower").onclick = () => {
+    softShortg.forEach(x => { mVals[x.mk] = x.availSlots; allowDupCells.delete(x.mk); });
+    m.style.display = "none";
+    renderTable();
+  };
+  byId("v62BtnUnlock").onclick = () => {
+    softShortg.forEach(x => allowDupCells.add(x.mk));
+    m.style.display = "none";
+    renderTable();
+    drawV46();
+  };
+}
+
 function drawV46() {
   const h = window.__esBankV46;
   if (!h || !ctx) return;
@@ -222,7 +262,7 @@ function drawV46() {
   const chosen = units.filter(u => selKeys.has(u.key));
   const types = getTypes(), lvs = getLvs();
   const noDupVar = isNoDupVariant();
-  const picked = [], pickedProfiles = [], shortg = [], tPts = {};
+  const picked = [], pickedProfiles = [], shortg = [], softShortg = [], tPts = {};
   for (const u of chosen) {
     for (const t of types) {
       for (const lv of lvs) {
@@ -233,7 +273,7 @@ function drawV46() {
         const freshCell = avoid ? allCell.filter(q => q.status !== "used_cooldown") : allCell;
         const coolCell = avoid ? allCell.filter(q => q.status === "used_cooldown") : [];
         let chosenQs = [];
-        if (noDupVar) {
+        if (noDupVar && !allowDupCells.has(mk)) {
           const r1 = pickDistinctVariantQuestions(freshCell, need, pickedProfiles);
           chosenQs.push(...r1.picked);
           pickedProfiles.push(...r1.profiles);
@@ -244,7 +284,11 @@ function drawV46() {
           }
           if (chosenQs.length < need) {
             const availSlots = countDistinctVariantSlots(allCell);
-            shortg.push(u.lesson + " [" + t.short + "-" + lv + "]: cần " + need + " khuôn độc lập, hiện còn " + chosenQs.length + " (tổng ô có " + availSlots + " khuôn / " + allCell.length + " câu)");
+            if (allCell.length >= need) {
+              softShortg.push({ mk, label: u.lesson + " [" + t.short + "-" + lv + "]", need, availSlots: chosenQs.length, rawCount: allCell.length });
+            } else {
+              shortg.push(u.lesson + " [" + t.short + "-" + lv + "]: cần " + need + ", kho chỉ có tổng " + allCell.length + " câu");
+            }
             continue;
           }
         } else {
@@ -266,6 +310,7 @@ function drawV46() {
     }
   }
   if (shortg.length) return h.showMsg("Chưa đủ câu đã duyệt: " + shortg.join("; "), "warn");
+  if (softShortg.length) return openPerCellOverrideModal(softShortg);
   if (!picked.length) return h.showMsg("Hãy nhập số câu (>0) ở ít nhất 1 ô Ma trận.", "warn");
   const ord = { mc: 1, tf: 2, short: 3, essay: 4 };
   picked.sort((a, b) =>
@@ -329,7 +374,7 @@ function mountShell() {
   if (oldWrap) oldWrap.style.display = "none";
   if (byId("btnDrawMatrix")) byId("btnDrawMatrix").style.display = "none";
   pane.appendChild(d);
-  byId("v46Granularity").onchange = () => { gran = byId("v46Granularity").value; mVals = {}; selKeys.clear(); buildUnits(); renderScope(); renderTable(); };
+  byId("v46Granularity").onchange = () => { gran = byId("v46Granularity").value; mVals = {}; allowDupCells.clear(); selKeys.clear(); buildUnits(); renderScope(); renderTable(); };
   byId("v46BloomMode").onchange = () => { bMode = byId("v46BloomMode").value; renderTable(); };
   if (byId("v46NoDupVariant")) byId("v46NoDupVariant").onchange = () => renderTable();
   byId("v46PickAllScope").onclick = () => { units.forEach(u => selKeys.add(u.key)); renderScope(); renderTable(); };
@@ -339,6 +384,6 @@ function mountShell() {
 }
 
 window.addEventListener("es:matrix-pool-ready", e => {
-  mountShell(); ctx = e.detail; mVals = {}; selKeys.clear();
+  mountShell(); ctx = e.detail; mVals = {}; allowDupCells.clear(); selKeys.clear();
   buildUnits(); renderScope(); renderTable();
 });

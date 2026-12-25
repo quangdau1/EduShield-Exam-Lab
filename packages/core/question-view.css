@@ -1,0 +1,107 @@
+/* EduShield Unified Question View CSS (v6.2) — Tien kiem / Ngan hang / Phong thi / In an */
+.es-q-content, .q-text, .opt-text, .tf-text, .q-stem, .es-stem {
+  line-height: 1.68;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.katex {
+  font-size: 1.06em !important;
+  line-height: 1.25;
+}
+.katex-display {
+  margin: 0.65em 0 !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+.katex-display .katex {
+  font-size: 1.12em !important;
+}
+.katex .mfrac {
+  font-size: 1.02em;
+}
+.es-math-compiled {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.es-math-compiled[data-d="1"] {
+  display: block;
+  text-align: center;
+  margin: 6px 0;
+}
+.es-math-err {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #fef2f2;
+  border: 1px solid #ef4444;
+  color: #b91c1c;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+}
+.es-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 8px 0;
+}
+.es-word-table {
+  border-collapse: collapse !important;
+  margin: 6px 0;
+  width: auto;
+  max-width: 100%;
+  font-size: 13.5px;
+  background: #ffffff;
+  color: #0f172a;
+}
+.es-word-table th,
+.es-word-table td {
+  border: 1px solid #64748b !important;
+  padding: 5px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.es-word-table th {
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+.es-code-block,
+pre.es-code,
+.q-text pre,
+.es-q-content pre {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.48;
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  white-space: pre;
+  tab-size: 4;
+  margin: 8px 0;
+  max-width: 100%;
+}
+.es-poetry {
+  white-space: pre-line;
+  padding-left: 14px;
+  border-left: 3px solid #94a3b8;
+  margin: 6px 0;
+}
+.es-q-content img,
+.q-text img,
+.opt-text img {
+  max-width: 100%;
+  height: auto;
+}
+@media (max-width: 640px) {
+  .katex { font-size: 1.02em !important; }
+  .es-word-table { font-size: 12.5px; }
+  .es-word-table th, .es-word-table td { padding: 4px 7px; }
+}

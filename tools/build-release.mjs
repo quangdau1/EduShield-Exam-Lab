@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// EduShield One-Click Build, Sync & 6-Gate Verification Tool (v6.2)
+// Usage: node tools/build-release.mjs [--verify]
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+const root = process.cwd();
+const verify = process.argv.includes("--verify");
+
+function copyFileSafe(srcRel, dstRel) {
+  const src = path.join(root, srcRel);
+  const dst = path.join(root, dstRel);
+  if (!fs.existsSync(src)) throw new Error("Thieu tep nguon: " + srcRel);
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  fs.copyFileSync(src, dst);
+}
+
+function copyDirClean(srcRel, dstRel) {
+  const src = path.join(root, srcRel);
+  const dst = path.join(root, dstRel);
+  if (fs.existsSync(dst)) fs.rmSync(dst, { recursive: true, force: true });
+  fs.cpSync(src, dst, { recursive: true });
+}
+
+console.log("=== [BUILD v6.2] Dong bo Single Source of Truth (packages/core -> precheck_public & portal) ===");
+const coreToPrecheck = [
+  "schema-v2.js",
+  "rule-packs.json",
+  "curriculum-gdpt2018.js",
+  "espkg-exporter.js",
+  "question-view.css"
+];
+for (const f of coreToPrecheck) {
+  copyFileSafe(`packages/core/${f}`, `precheck_public/core/${f}`);
+}
+const coreToPortal = [
+  "schema-v2.js",
+  "curriculum-gdpt2018.js",
+  "question-view.css"
+];
+for (const f of coreToPortal) {
+  copyFileSafe(`packages/core/${f}`, `portal/shared/${f}`);
+}
+copyFileSafe("portal/shared/qbank-dedup.js", "precheck_public/vendor/qbank-dedup.js");
+
+console.log("=== [BUILD v6.2] Dong goi hosting_public/ ===");
+const pub = path.join(root, "hosting_public");
+if (fs.existsSync(pub)) fs.rmSync(pub, { recursive: true, force: true });
+fs.mkdirSync(pub, { recursive: true });
+for (const f of ["index.html", "index-v2.html", "tai-app.html", "version.json"]) {
+  copyFileSafe(f, `hosting_public/${f}`);
+}
+copyDirClean("portal", "hosting_public/portal");
+
+console.log("=== [BUILD v6.2] Kiem toan cu phap JS/MJS ===");
+const syntaxTargets = [
+  "packages/core/curriculum-gdpt2018.js",
+  "packages/core/schema-v2.js",
+  "packages/core/espkg-exporter.js",
+  "portal/shared/rbac.js",
+  "portal/shared/qbank-dedup.js",
+  "portal/shared/v46-matrix-builder.js",
+  "portal/shared/v46-bank-tree.js",
+  "precheck_public/precheck-app.js",
+  "precheck_public/sw.js",
+  "tools/batch-precheck.mjs",
+  "tools/build-release.mjs",
+  "tests/variant_draw_gate.mjs",
+  "tests/multidisciplinary_gate.mjs"
+];
+for (const rel of syntaxTargets) {
+  const full = path.join(root, rel);
+  if (!fs.existsSync(full)) continue;
+  const r = spawnSync(process.execPath, ["--check", full], { encoding: "utf8" });
+  if (r.status !== 0) {
+    console.error("LOI CU PHAP:", rel, "\n", r.stderr);
+    process.exit(1);
+  }
+}
+// Kiem toan cu phap inline <script type="module"> trong index-v2.html
+const v2Html = fs.readFileSync(path.join(root, "index-v2.html"), "utf8");
+const mV2 = v2Html.match(/<script\s+type="module">([\s\S]*?)<\/script>/i);
+if (!mV2) { console.error("Khong thay <script type=module> trong index-v2.html"); process.exit(1); }
+const tmpChk = path.join(root, "_backups/_tmp_v2_check.mjs");
+fs.mkdirSync(path.dirname(tmpChk), { recursive: true });
+fs.writeFileSync(tmpChk, mV2[1], "utf8");
+const rv2 = spawnSync(process.execPath, ["--check", tmpChk], { encoding: "utf8" });
+fs.rmSync(tmpChk, { force: true });
+if (rv2.status !== 0) {
+  console.error("LOI CU PHAP inline script index-v2.html:\n", rv2.stderr);
+  process.exit(1);
+}
+console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
+
+if (verify) {
+  const gates = [
+    ["1/6", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/6", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/6", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/6", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/6", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/6", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"]
+  ];
+  for (const [idx, title, file] of gates) {
+    console.log(`\n>>> [${idx}] ${title}...`);
+    const r = spawnSync(process.execPath, [path.join(root, file)], { stdio: "inherit" });
+    if (r.status !== 0) {
+      console.error(`\n!!! CONG [${idx}] ${title} THAT BAI — CHAN DEPLOY !!!`);
+      process.exit(1);
+    }
+  }
+  console.log("\n=== TAT CA 6/6 CONG KIEM DINH DAT 100% ===");
+}
