@@ -1243,6 +1243,9 @@ async function savePendingImport({ validQs, grade, subj, track, trackName, fileN
           item.approved_at = Date.now();
         }
         await push(ref(db, basePath), item);
+        if (rec.status === "variant" && item.variant_group_id && rec.match && rec.match.id && rec.match.q && !rec.match.q.variant_group_id) {
+          try { await update(ref(db, basePath + "/" + rec.match.id), { variant_group_id: item.variant_group_id }); } catch {}
+        }
       }
 
       // 2. Cap nhat tai cho cac cau LECH DAP AN ma GV da doi chieu va chon lay ban moi (KHONG tao ban sao)
@@ -1350,6 +1353,9 @@ async function pushSelectedToTier(targetTier) {
         created_at: Date.now()
       };
       await push(ref(db, targetBase), copy);
+      if (rec.status === "variant" && copy.variant_group_id && rec.match && rec.match.id && rec.match.q && !rec.match.q.variant_group_id && canReplaceTarget) {
+        try { await update(ref(db, targetBase + "/" + rec.match.id), { variant_group_id: copy.variant_group_id }); } catch {}
+      }
       cnt++;
     }
     for (const rec of toReplace) {

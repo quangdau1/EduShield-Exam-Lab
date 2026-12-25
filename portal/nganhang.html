@@ -310,6 +310,7 @@
     import { auth, db, ref, get, set, update, push, remove, onAuthStateChanged } from "./shared/firebase-core.js";
     import { shieldMath, unshieldMath, protectMathForHtml, protectQuestionForRender, hydrateSafeMath, sanitizeRichMathText } from "./shared/safe-math-renderer.js";
     import { escapeHtml, hasRole, hasAnyRole, loadUserProfile, writeAuditLog } from "./shared/rbac.js";
+    import { pickDistinctVariantQuestions, countDistinctVariantSlots } from "./shared/qbank-dedup.js";
     import { parseAnyQuestionFile, parseRawText, splitZeroAnswerLeak, LEVEL_META } from "./shared/docx-parser.js";
 
     const $ = id => document.getElementById(id);
@@ -805,6 +806,7 @@
       const tracks = (subj && subj.tracks) || { core: subjCode };
       const avoidCooldown = $("chkAvoidCooldown").checked;
       const picked = [];
+      const pickedProfiles = [];
       const trackPoints = {};
       const shortages = [];
 
@@ -818,17 +820,21 @@
         ["NB", "TH", "VD", "VDC"].forEach(lv => {
           const need = parseInt(tr.querySelector(`[data-lv="${lv}"]`).value || "0", 10);
           if (need <= 0) return;
-          let cands = pool.filter(q => q.level === lv && (!avoidCooldown || q.status !== "used_cooldown"));
-          if (cands.length < need && avoidCooldown) {
-            cands = pool.filter(q => q.level === lv);
+          const allLv = pool.filter(q => q.level === lv);
+          const freshLv = avoidCooldown ? allLv.filter(q => q.status !== "used_cooldown") : allLv;
+          const coolLv = avoidCooldown ? allLv.filter(q => q.status === "used_cooldown") : [];
+          const r1 = pickDistinctVariantQuestions(freshLv, need, pickedProfiles);
+          const chosen = [...r1.picked];
+          pickedProfiles.push(...r1.profiles);
+          if (chosen.length < need && coolLv.length) {
+            const r2 = pickDistinctVariantQuestions(coolLv, need - chosen.length, pickedProfiles);
+            chosen.push(...r2.picked);
+            pickedProfiles.push(...r2.profiles);
           }
-          if (cands.length < need) shortages.push(`${tn} [${lv}]: cần ${need}, chỉ có ${cands.length}`);
-          // Xao tron Fisher-Yates
-          for (let i = cands.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [cands[i], cands[j]] = [cands[j], cands[i]];
+          if (chosen.length < need) {
+            shortages.push(`${tn} [${lv}]: cần ${need} khuôn độc lập, hiện còn ${chosen.length} (tổng có ${countDistinctVariantSlots(allLv)} khuôn / ${allLv.length} câu)`);
           }
-          trackPicked.push(...cands.slice(0, need).map(q => ({ ...q, errors: [], warnings: [] })));
+          trackPicked.push(...chosen.map(q => ({ ...q, errors: [], warnings: [] })));
         });
 
         if (trackPicked.length) {

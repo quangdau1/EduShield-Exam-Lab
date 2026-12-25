@@ -1,5 +1,6 @@
 import { escapeHtml } from "./rbac.js";
 import { QUESTION_TYPES, UPCOMING_SPECIAL_TYPES, BLOOM_MODES, getQHierarchy } from "./question-registry.js";
+import { countDistinctVariantSlots, pickDistinctVariantQuestions } from "./qbank-dedup.js";
 
 const byId = id => document.getElementById(id);
 let ctx = null, units = [], selKeys = new Set(), gran = "lesson", bMode = "gdpt2018";
@@ -9,6 +10,16 @@ let mVals = {};
 
 const getLvs = () => (BLOOM_MODES[bMode] || BLOOM_MODES.gdpt2018).levels;
 const getTypes = () => QUESTION_TYPES.filter(t => actTypes.has(t.id));
+function isNoDupVariant() {
+  const cb = byId("v46NoDupVariant");
+  return cb ? cb.checked : true;
+}
+function getCellAvail(pool, tid, lv, lvs) {
+  const matched = pool.filter(q => matchQ(q, tid, lv, lvs));
+  const raw = matched.length;
+  const distinct = isNoDupVariant() ? countDistinctVariantSlots(matched) : raw;
+  return { matched, raw, av: distinct };
+}
 
 function matchQ(q, tid, lv, lvs) {
   if ((q.type || "mc") !== tid) return false;
@@ -131,7 +142,9 @@ function renderTable() {
     let cells = "";
     for (const t of types) {
       lvs.forEach((lv, li) => {
-        const av = u.pool.filter(q => matchQ(q, t.id, lv, lvs)).length;
+        const cellStat = getCellAvail(u.pool, t.id, lv, lvs);
+        const av = cellStat.av;
+        const rawAv = cellStat.raw;
         const gCls = li === 0 ? "v47-grp-start" : "";
         const mk = [u.key, t.id, lv].join("~");
         const cur = Number(mVals[mk] || 0);
@@ -139,7 +152,10 @@ function renderTable() {
         const bg = av === 0 ? "#f8fafc" : "#fff";
         const dis = (av === 0 && cur === 0) ? "disabled" : "";
         const txtCol = av === 0 ? "#94a3b8" : "#475569";
-        cells += `<td class="${gCls}" style="text-align:center;padding:4px"><input type="number" min="0" max="${av}" value="${cur}" data-mk="${escapeHtml(mk)}" data-av="${av}" style="width:44px;padding:3px;text-align:center;border-radius:6px;border:1.5px solid ${bd};background:${bg}" ${dis} /><div style="font-size:10.5px;color:${txtCol}">/${av}</div></td>`;
+        const avLbl = (isNoDupVariant() && rawAv > av)
+          ? `<span title="${av} khuôn độc lập (từ ${rawAv} câu gồm các biến thể đổi số)" style="color:#b45309;font-weight:700">/${av} khuôn</span><div style="font-size:9.5px;color:#64748b">(${rawAv} câu)</div>`
+          : `/${av}`;
+        cells += `<td class="${gCls}" style="text-align:center;padding:4px"><input type="number" min="0" max="${av}" value="${cur}" data-mk="${escapeHtml(mk)}" data-av="${av}" style="width:44px;padding:3px;text-align:center;border-radius:6px;border:1.5px solid ${bd};background:${bg}" ${dis} /><div style="font-size:10.5px;color:${txtCol}">${avLbl}</div></td>`;
       });
     }
     body += `<tr><td style="font-size:12.5px"><div style="font-size:11px;color:#64748b">${escapeHtml(u.trackName)} &rsaquo; ${escapeHtml(u.chapter)}</div><b>${escapeHtml(u.lesson)}</b>${det}</td>${cells}<td style="text-align:center;font-weight:700;color:#1e3a8a" data-rt="${escapeHtml(u.key)}">0</td></tr>`;
@@ -171,7 +187,7 @@ function updateTot() {
         const mk = [u.key, t.id, lv].join("~");
         const v = Number(mVals[mk] || 0);
         if (v > 0) {
-          if (v > u.pool.filter(q => matchQ(q, t.id, lv, lvs)).length) over++;
+          if (v > getCellAvail(u.pool, t.id, lv, lvs).av) over++;
           rq += v; totQ += v; bt[t.id] += v; bl[lv] += v;
           totPts += v * Number(typePts[t.id] || 0);
         }
@@ -205,22 +221,44 @@ function drawV46() {
   const avoid = byId("chkAvoidCooldown") ? byId("chkAvoidCooldown").checked : true;
   const chosen = units.filter(u => selKeys.has(u.key));
   const types = getTypes(), lvs = getLvs();
-  const picked = [], shortg = [], tPts = {};
+  const noDupVar = isNoDupVariant();
+  const picked = [], pickedProfiles = [], shortg = [], tPts = {};
   for (const u of chosen) {
     for (const t of types) {
       for (const lv of lvs) {
         const mk = [u.key, t.id, lv].join("~");
         const need = Number(mVals[mk] || 0);
         if (need <= 0) continue;
-        let cands = u.pool.filter(q => matchQ(q, t.id, lv, lvs) && (!avoid || q.status !== "used_cooldown"));
-        if (cands.length < need && avoid) cands = u.pool.filter(q => matchQ(q, t.id, lv, lvs));
-        if (cands.length < need) { shortg.push(u.lesson + " [" + t.short + "-" + lv + "]: cần " + need + ", có " + cands.length); continue; }
-        for (let i = cands.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [cands[i], cands[j]] = [cands[j], cands[i]];
+        const allCell = u.pool.filter(q => matchQ(q, t.id, lv, lvs));
+        const freshCell = avoid ? allCell.filter(q => q.status !== "used_cooldown") : allCell;
+        const coolCell = avoid ? allCell.filter(q => q.status === "used_cooldown") : [];
+        let chosenQs = [];
+        if (noDupVar) {
+          const r1 = pickDistinctVariantQuestions(freshCell, need, pickedProfiles);
+          chosenQs.push(...r1.picked);
+          pickedProfiles.push(...r1.profiles);
+          if (chosenQs.length < need && coolCell.length) {
+            const r2 = pickDistinctVariantQuestions(coolCell, need - chosenQs.length, pickedProfiles);
+            chosenQs.push(...r2.picked);
+            pickedProfiles.push(...r2.profiles);
+          }
+          if (chosenQs.length < need) {
+            const availSlots = countDistinctVariantSlots(allCell);
+            shortg.push(u.lesson + " [" + t.short + "-" + lv + "]: cần " + need + " khuôn độc lập, hiện còn " + chosenQs.length + " (tổng ô có " + availSlots + " khuôn / " + allCell.length + " câu)");
+            continue;
+          }
+        } else {
+          let cands = freshCell.slice();
+          if (cands.length < need && avoid) cands = allCell.slice();
+          if (cands.length < need) { shortg.push(u.lesson + " [" + t.short + "-" + lv + "]: cần " + need + ", có " + cands.length); continue; }
+          for (let i = cands.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [cands[i], cands[j]] = [cands[j], cands[i]];
+          }
+          chosenQs = cands.slice(0, need);
         }
         const pt = Number(typePts[t.id] || 0.25);
-        cands.slice(0, need).forEach(q => {
+        chosenQs.forEach(q => {
           picked.push({ ...q, points: pt, errors: [], warnings: [] });
           tPts[u.trackName] = Number(((tPts[u.trackName] || 0) + pt).toFixed(2));
         });
@@ -280,6 +318,10 @@ function mountShell() {
         <select id="v46BloomMode" style="width:auto;padding:4px 8px;font-size:12.5px"><option value="gdpt2018">${BLOOM_MODES.gdpt2018.label}</option><option value="bloom_full">${BLOOM_MODES.bloom_full.label}</option></select>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px">${typeChecks}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0 8px;padding:7px 10px;background:#fefce8;border:1px solid #fde047;border-radius:8px;font-size:12.5px;color:#713f12">
+        <label style="display:inline-flex;align-items:center;gap:6px;width:auto;margin:0;cursor:pointer;font-weight:700"><input type="checkbox" id="v46NoDupVariant" checked /> 🔒 Không rút 2 biến thể cùng khuôn (đổi số liệu) vào chung 1 mã đề</label>
+        <span style="font-size:11.5px;color:#854d0e">(Tự động khóa cả theo nhóm biến thể lẫn nhận diện khung sườn với câu đã lưu trước đó)</span>
+      </div>
       <div style="font-size:11.5px;color:#64748b;margin-bottom:8px">Khung mở rộng sẵn cho đợt sau: ${upTxt}</div>
       <div id="v46MatrixTableWrap"></div><div id="v46MatrixLiveSummary" style="margin-top:10px"></div>
     </div>`;
@@ -289,6 +331,7 @@ function mountShell() {
   pane.appendChild(d);
   byId("v46Granularity").onchange = () => { gran = byId("v46Granularity").value; mVals = {}; selKeys.clear(); buildUnits(); renderScope(); renderTable(); };
   byId("v46BloomMode").onchange = () => { bMode = byId("v46BloomMode").value; renderTable(); };
+  if (byId("v46NoDupVariant")) byId("v46NoDupVariant").onchange = () => renderTable();
   byId("v46PickAllScope").onclick = () => { units.forEach(u => selKeys.add(u.key)); renderScope(); renderTable(); };
   byId("v46ClearScope").onclick = () => { selKeys.clear(); renderScope(); renderTable(); };
   d.querySelectorAll("[data-vt]").forEach(cb => { cb.onchange = () => { if (cb.checked) actTypes.add(cb.dataset.vt); else actTypes.delete(cb.dataset.vt); renderTable(); }; });

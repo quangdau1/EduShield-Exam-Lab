@@ -1,8 +1,8 @@
 async function sha256Short(str, len = 24) {
   const txt = String(str || "");
   try {
-    if (window.crypto && window.crypto.subtle) {
-      const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+    if (globalThis.crypto && globalThis.crypto.subtle) {
+      const buf = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
       return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("").slice(0, len);
     }
   } catch {}
@@ -110,7 +110,7 @@ export async function computeQuestionFingerprints(q) {
   const stemHash = await sha256Short(type + "::" + normStem + "::" + imgHash, 24);
   const contentHash = await sha256Short(type + "::" + normStem + "::" + optSig + "::" + imgHash, 24);
   const ansHash = await sha256Short(type + "::" + ansSig, 20);
-  const templateWords = normStem.replace(/-?\d+(?:[.,]\d+)?/g, "#").replace(/[^a-z#\u00C0-\u1EF9]+/gi, " ").trim();
+  const templateWords = normStem.replace(/\b[a-z]\s*=/gi, "#=").replace(/-?\d+(?:[.,]\d+)?/g, "#").replace(/[^a-z#\u00C0-\u1EF9]+/gi, " ").trim();
   const variantSig = await sha256Short(type + "::" + templateWords.slice(0, 160), 12);
 
   return {
@@ -246,4 +246,133 @@ export async function scanExistingDuplicates(entries) {
     clusters.push({ key, hasConflict, items });
   }
   return clusters;
+}
+
+// ===== v6.1: KHOA CHONG BOC 2 BIEN THE CUNG KHUON TRONG CUNG 1 MA DE =====
+function buildTemplateTokenSet(normText) {
+  const noVar = String(normText || "").replace(/\b[a-z]\s*=/gi, "=");
+  const noNum = noVar.replace(/-?\d+(?:[.,]\d+)?/g, " ");
+  const cleaned = noNum.replace(/[^a-z\u00C0-\u1EF9]+/gi, " ").trim();
+  const words = cleaned.split(/\s+/).filter(w => w.length >= 2);
+  const set = new Set(words);
+  for (let i = 0; i < words.length - 1; i++) set.add(words[i] + "_" + words[i + 1]);
+  return { set, wordCount: words.length };
+}
+
+function buildMathOpSignature(normText) {
+  return (String(normText || "").match(/[=+\-*/^<>]|\\(?:frac|sqrt|le|ge|neq|perp|parallel|in|notin|triangle|angle)\b/g) || []).join("");
+}
+
+export function buildQuestionSimProfile(q) {
+  const type = String((q && q.type) || "mc");
+  const normStem = normalizeForDedup((q && q.stem_html) || "");
+  let optSig = "";
+  if (type === "mc") {
+    optSig = ((q && q.options) || []).map(normalizeForDedup).sort().join(" || ");
+  } else if (type === "tf") {
+    optSig = ((q && q.tf_statements) || []).map(st => normalizeForDedup((st && st.html) || "")).sort().join(" || ");
+  }
+  const imgKey = extractImgTokens(q || {}).join("|") || "noimg";
+  const tpl = buildTemplateTokenSet(normStem);
+  return {
+    type,
+    variant_group_id: String((q && q.variant_group_id) || "").trim(),
+    lineage_id: String((q && q.lineage_id) || "").trim(),
+    stem_hash: String((q && q.stem_hash) || "").trim(),
+    content_hash: String((q && q.content_hash) || "").trim(),
+    normStem,
+    imgKey,
+    rawTokens: buildTokenSet(normStem + (optSig ? (" " + optSig) : "")),
+    stemTplTokens: tpl.set,
+    stemWordCount: tpl.wordCount,
+    opSig: buildMathOpSignature(normStem)
+  };
+}
+
+export function areVariantSiblings(a, b) {
+  if (!a || !b) return false;
+  if (a.variant_group_id && b.variant_group_id && a.variant_group_id === b.variant_group_id) return true;
+  if (a.lineage_id && b.lineage_id && a.lineage_id === b.lineage_id) return true;
+  if (a.stem_hash && b.stem_hash && a.stem_hash === b.stem_hash) return true;
+  if (a.content_hash && b.content_hash && a.content_hash === b.content_hash) return true;
+  if (a.normStem && b.normStem && a.normStem === b.normStem && a.type === b.type && a.imgKey === b.imgKey) return true;
+
+  if (a.type !== b.type) return false;
+  if (a.imgKey !== b.imgKey) return false;
+
+  const minWords = Math.min(a.stemWordCount, b.stemWordCount);
+  const minRawTokens = Math.min(a.rawTokens.size, b.rawTokens.size);
+  const simRaw = jaccard(a.rawTokens, b.rawTokens);
+  const simTpl = jaccard(a.stemTplTokens, b.stemTplTokens);
+
+  if (minRawTokens >= 10 && simRaw >= 0.78) return true;
+  if (minWords >= 6 && simTpl >= 0.80) return true;
+  if (minWords >= 3 && simTpl >= 0.86 && a.opSig && a.opSig === b.opSig) return true;
+  if (minWords >= 1 && simTpl >= 0.90 && a.opSig && a.opSig.length >= 2 && a.opSig === b.opSig) return true;
+  return false;
+}
+
+export function clusterVariantGroups(questions) {
+  const clusters = [];
+  for (const q of (questions || [])) {
+    const prof = buildQuestionSimProfile(q);
+    let placed = false;
+    for (const cl of clusters) {
+      if (cl.members.some(m => areVariantSiblings(m.prof, prof))) {
+        cl.members.push({ q, prof });
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) clusters.push({ members: [{ q, prof }] });
+  }
+  return clusters;
+}
+
+export function countDistinctVariantSlots(questions) {
+  return clusterVariantGroups(questions).length;
+}
+
+export function pickDistinctVariantQuestions(cands, need, alreadyPickedProfiles = []) {
+  const k = Math.max(0, Number(need || 0));
+  if (!k || !Array.isArray(cands) || !cands.length) return { picked: [], profiles: [] };
+
+  // Loai bo ngay moi ung vien cung khuon voi cac cau da rut o cac o truoc trong cung ma de
+  const eligible = [];
+  for (const q of cands) {
+    const prof = buildQuestionSimProfile(q);
+    if (alreadyPickedProfiles.some(p => areVariantSiblings(p, prof))) continue;
+    eligible.push({ q, prof });
+  }
+
+  // Gom thanh cac cum khuon doc lap de moi khuon co xac suat duoc boc cong bang
+  const clusters = [];
+  for (const item of eligible) {
+    let placed = false;
+    for (const cl of clusters) {
+      if (cl.some(m => areVariantSiblings(m.prof, item.prof))) {
+        cl.push(item);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) clusters.push([item]);
+  }
+
+  // Xao tron thu tu cac cum khuon (Fisher-Yates)
+  for (let i = clusters.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [clusters[i], clusters[j]] = [clusters[j], clusters[i]];
+  }
+
+  const picked = [];
+  const profiles = [];
+  for (const cl of clusters) {
+    if (picked.length >= k) break;
+    // Chon ngau nhien 1 bien the dai dien trong cum khuon nay
+    const chosen = cl[Math.floor(Math.random() * cl.length)];
+    picked.push(chosen.q);
+    profiles.push(chosen.prof);
+  }
+  return { picked, profiles };
 }
