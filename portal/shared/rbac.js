@@ -68,6 +68,16 @@ export const MODULES = [
     ready: true,
     phase: "Pha E",
     roles: ["sys_admin", "exam_board", "dept_head", "subject_teacher", "homeroom_teacher"]
+  },
+  {
+    id: "trungtamv7",
+    title: "Trung tâm Điều hành v7 (Két sắt • Chấm Tự luận • Relay LAN)",
+    desc: "Két sắt 3 chế độ, Đa ca Đẳng cấu, Đập kính 2 chìa, GVCN 2 luồng, Scan QR Phách, Chấm 3 tầng rọc phách, PIN 6 số & VnEdu/SMAS.",
+    href: "./trungtam-v7.html",
+    icon: "🔐",
+    ready: true,
+    phase: "v7.4",
+    roles: ["sys_admin", "exam_board", "dept_head", "subject_teacher", "homeroom_teacher", "proctor"]
   }
 ];
 

@@ -31,9 +31,15 @@ const DEFAULT_SCORING_POLICY = {
   essay_pts: 1.0
 };
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type"
+};
+
 function jsonRes(res, status, data) {
   const body = JSON.stringify(data);
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(status, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
   res.end(body);
 }
 
@@ -77,6 +83,7 @@ export function createCloudCoreServer({
       const url = new URL(req.url || "/", "http://127.0.0.1");
       const p = url.pathname;
       const m = req.method || "GET";
+      if (m === "OPTIONS") { res.writeHead(204, CORS_HEADERS); return res.end(); }
 
       if (m === "GET" && p === "/v1/health") {
         return jsonRes(res, 200, { ok: true, service: "edushield-cloud-core", version: "7.0.0-core" });
@@ -632,7 +639,7 @@ export function createCloudCoreServer({
         const nameMap = Object.fromEntries(roster.map(r => [r.sbd, r.full_name]));
         const rows = subs.map(s => ({ ...s, full_name: nameMap[s.student_sbd] || s.student_sbd }));
         const csv = exportGradesVnEduCsv({ rows, examTitle: vaultId || "EduShield", columnType });
-        res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8" });
+        res.writeHead(200, { ...CORS_HEADERS, "Content-Type": "text/csv; charset=utf-8" });
         return res.end(csv);
       }
 
@@ -1011,7 +1018,7 @@ export function createCloudCoreServer({
         const key = decodeURIComponent(p.slice("/v1/storage/assets/".length));
         const obj = await objStorage.getObject({ schoolId: ctx.school_id, key });
         if (!obj) return jsonRes(res, 404, { error: "ASSET_NOT_FOUND" });
-        res.writeHead(200, { "Content-Type": obj.contentType, "Cache-Control": "private, max-age=31536000, immutable" });
+        res.writeHead(200, { ...CORS_HEADERS, "Content-Type": obj.contentType, "Cache-Control": "private, max-age=31536000, immutable" });
         return res.end(obj.content);
       }
 

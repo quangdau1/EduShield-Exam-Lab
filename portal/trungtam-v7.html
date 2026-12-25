@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduShield v7 — Trung tâm Điều hành Khảo thí, Két sắt & Chấm Tự luận</title>
+  <link rel="stylesheet" href="./shared/ui.css" />
+  <link rel="stylesheet" href="./shared/question-view.css" />
+  <style>
+    .v7-tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+    .v7-tab { padding:8px 13px; border-radius:9px; border:1px solid #cbd5e1; background:#fff; color:#1e293b; font-weight:700; font-size:13px; cursor:pointer; }
+    .v7-tab.active { background:#1d4ed8; color:#fff; border-color:#1d4ed8; }
+    .v7-pane { display:none; }
+    .v7-pane.active { display:block; }
+    .v7-grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); gap:14px; }
+    .v7-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+    .v7-pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; background:#e2e8f0; color:#0f172a; }
+    .v7-pill.ok { background:#dcfce7; color:#166534; }
+    .v7-pill.warn { background:#fef3c7; color:#92400e; }
+    .v7-pill.err { background:#fee2e2; color:#991b1b; }
+    .v7-out { background:#0f172a; color:#e2e8f0; padding:10px 12px; border-radius:8px; font-family:Consolas,monospace; font-size:12px; max-height:240px; overflow:auto; white-space:pre-wrap; }
+    .q-job-card { border:1px solid #cbd5e1; border-radius:10px; padding:12px; margin-bottom:10px; background:#fff; }
+    .q-job-card.flag { border-left:5px solid #dc2626; background:#fef2f2; }
+    .q-job-card.prio { border-left:5px solid #d97706; background:#fffbeb; }
+    .q-job-card.ready { border-left:5px solid #16a34a; background:#f0fdf4; }
+    .v7-tbl { width:100%; border-collapse:collapse; font-size:13px; }
+    .v7-tbl th, .v7-tbl td { border:1px solid #cbd5e1; padding:6px 8px; text-align:left; }
+    .v7-tbl th { background:#eff6ff; color:#1e3a8a; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span>🔐</span>
+      <div>
+        EduShield v7 — Trung tâm Điều hành Khảo thí
+        <small>Két sắt 3 chế độ • Đa ca Đẳng cấu • GVCN 2 luồng • Chấm Tự luận 3 tầng • Campus Relay LAN</small>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span id="connPill" class="v7-pill warn">Chưa kết nối Cloud Core</span>
+      <a href="./index.html" class="btn btn-outline btn-sm">← Cổng Portal</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="v7Alert" class="alert hidden"></div>
+
+    <!-- Thanh cau hinh ket noi Cloud Core & Campus Relay -->
+    <section class="card" style="padding:12px 14px;margin-bottom:14px">
+      <div class="v7-row" style="margin-bottom:6px">
+        <label style="margin:0;font-weight:700;font-size:12.5px">Cloud Core URL:</label>
+        <input id="inpCloudUrl" style="max-width:250px;padding:6px 9px" placeholder="http://127.0.0.1:8787" />
+        <label style="margin:0;font-weight:700;font-size:12.5px">Campus Relay LAN:</label>
+        <input id="inpRelayUrl" style="max-width:220px;padding:6px 9px" placeholder="http://127.0.0.1:8790" />
+        <label style="margin:0;font-weight:700;font-size:12.5px">JWT (Local/Auto):</label>
+        <input id="inpJwt" type="password" style="max-width:200px;padding:6px 9px" placeholder="Tự đổi từ Firebase hoặc dán JWT" />
+        <button id="btnConnectCore" class="btn btn-primary btn-sm">🔌 Kết nối & Đồng bộ</button>
+      </div>
+      <div id="connMeta" style="font-size:12px;color:var(--muted)">Trạng thái: sẵn sàng kết nối Cloud Core (tự động đổi phiên Firebase Auth nếu đã đăng nhập Portal).</div>
+    </section>
+
+    <!-- 5 Tab Nghiep vu v7 -->
+    <div class="v7-tabs">
+      <button class="v7-tab active" data-pane="paneVault">1. 🔐 Két sắt 3 chế độ & Đập kính</button>
+      <button class="v7-tab" data-pane="paneHomeroom">2. 🏫 Cổng GVCN 2 luồng</button>
+      <button class="v7-tab" data-pane="paneEssay">3. ✍️ Scan QR Phách & Chấm Tự luận</button>
+      <button class="v7-tab" data-pane="paneProctor">4. 🛡️ Giám thị (PIN 6 số) & Relay LAN</button>
+      <button class="v7-tab" data-pane="paneAnalytics">5. 📊 VnEdu–SMAS & Item Analytics</button>
+    </div>
+
+    <!-- TAB 1: KET SAT 3 CHE DO + DA CA DANG CAU + DAP KINH 2 CHIA -->
+    <section id="paneVault" class="v7-pane active">
+      <div class="v7-grid2">
+        <div class="card">
+          <h3 style="margin-top:0">Lập Két sắt Niêm phong & Đa ca Đẳng cấu</h3>
+          <div class="v7-row">
+            <input id="vTitle" placeholder="Tên kỳ kiểm tra" value="Kiểm tra Giữa kì I - Toán 8" style="flex:1" />
+          </div>
+          <div class="v7-row">
+            <label style="margin:0;font-size:12.5px">Chế độ hiển thị:</label>
+            <select id="vVisMode" style="width:auto">
+              <option value="STRICT_BLIND">🔒 Mù tuyệt đối (Thi chung / Cuối kì)</option>
+              <option value="AUDITED_PREVIEW">👁️ Duyệt có kiểm toán (Ghi nhật ký)</option>
+              <option value="OPEN_PREVIEW">📖 Mở xem trước (Ôn tập / 15 phút)</option>
+            </select>
+          </div>
+          <div class="v7-row">
+            <label style="margin:0;font-size:12.5px">Môn:</label>
+            <input id="vSubject" value="TOAN" style="width:85px" />
+            <label style="margin:0;font-size:12.5px">Khối:</label>
+            <input id="vGrade" type="number" value="8" style="width:65px" />
+            <label style="margin:0;font-size:12.5px">Số ca:</label>
+            <input id="vShifts" type="number" value="2" min="1" max="8" style="width:60px" />
+            <label style="margin:0;font-size:12.5px">Mã/ca:</label>
+            <input id="vCodes" type="number" value="2" min="1" max="8" style="width:60px" />
+            <label style="margin:0;font-size:12.5px"><input id="vReserve" type="checkbox" checked style="width:auto" /> + Két Dự phòng</label>
+          </div>
+          <div class="v7-row">
+            <label style="margin:0;font-size:12.5px">Số câu MC [NB]:</label>
+            <input id="vCntMc" type="number" value="1" min="0" style="width:60px" />
+            <label style="margin:0;font-size:12.5px">Số câu Tự luận [VD]:</label>
+            <input id="vCntEssay" type="number" value="1" min="0" style="width:60px" />
+            <label style="margin:0;font-size:12.5px">Thời lượng (p):</label>
+            <input id="vDur" type="number" value="45" style="width:65px" />
+          </div>
+          <div class="v7-row">
+            <button id="btnAssembleVault" class="btn btn-primary btn-sm">🔐 Lập & Niêm phong Két sắt</button>
+            <button id="btnCheckMeta" class="btn btn-outline btn-sm">📋 Xem kho Meta (0 byte đề)</button>
+          </div>
+          <div id="vaultReceiptBox" class="v7-out">Chưa lập Két sắt nào.</div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0">Phát đề theo Ca • Kiểm tra Mù • Đập kính 2 chìa</h3>
+          <div class="v7-row">
+            <label style="margin:0;font-size:12.5px">Vault ID:</label>
+            <input id="actVaultId" placeholder="Tự điền sau khi lập Két sắt" style="flex:1" />
+            <label style="margin:0;font-size:12.5px">Ca số:</label>
+            <input id="actShiftNo" type="number" value="1" min="0" style="width:65px" />
+          </div>
+          <div class="v7-row">
+            <button id="btnReleaseShift" class="btn btn-ok btn-sm">🚀 Phát đề Ca này</button>
+            <button id="btnPreviewVault" class="btn btn-outline btn-sm">👁️ Thử Xem trước đề</button>
+          </div>
+          <hr style="border:none;border-top:1px solid #e2e8f0;margin:10px 0" />
+          <div style="font-weight:700;font-size:13px;color:#b91c1c;margin-bottom:6px">🚨 Đập kính 2 chìa khẩn cấp (chỉ sau khi đã Phát đề)</div>
+          <div class="v7-row">
+            <input id="bgReason" placeholder="Lý do mở khẩn cấp (vd: Học sinh báo lỗi câu 2)" style="flex:1" />
+            <button id="btnBreakGlass" class="btn btn-outline btn-sm" style="border-color:#dc2626;color:#dc2626">🔑 Ký mở Đập kính</button>
+          </div>
+          <div id="vaultActionOut" class="v7-out">Nhật ký thao tác Két sắt sẽ hiển thị tại đây.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CONG GVCN 2 LUONG -->
+    <section id="paneHomeroom" class="v7-pane">
+      <div class="v7-grid2">
+        <div class="card">
+          <h3 style="margin-top:0">Đợt Khảo sát Lớp Chủ nhiệm (2 Luồng)</h3>
+          <div class="v7-row">
+            <input id="hrClassId" value="8A" placeholder="Lớp (vd: 8A)" style="width:90px" />
+            <input id="hrTitle" value="Khảo sát Giữa kỳ Lớp 8A" style="flex:1" />
+            <button id="btnHrCreate" class="btn btn-primary btn-sm">➕ Tạo đợt khảo sát</button>
+          </div>
+          <div class="v7-row">
+            <input id="hrCampId" placeholder="Campaign ID" style="flex:1" />
+            <input id="hrAttachSub" value="TOAN" style="width:80px" />
+            <button id="btnHrAttach" class="btn btn-ok btn-sm">📎 Gắn Két sắt hiện hành</button>
+          </div>
+          <div id="hrOut" class="v7-out">Sẵn sàng tạo đợt khảo sát lớp chủ nhiệm.</div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0">Báo cáo Tổng hợp Đa môn Lớp (0 byte đề mật)</h3>
+          <div class="v7-row">
+            <input id="hrAnaClass" value="8A" style="width:90px" />
+            <button id="btnHrAnalytics" class="btn btn-primary btn-sm">📊 Tải Báo cáo Lớp</button>
+          </div>
+          <div id="hrAnaOut" class="v7-out">Chưa tải báo cáo.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SCAN QR PHACH & CHAM TU LUAN 3 TANG -->
+    <section id="paneEssay" class="v7-pane">
+      <div class="v7-grid2">
+        <div class="card">
+          <h3 style="margin-top:0">1. Nạp Bài mẫu neo (Anchor Calibration) & Chạy hàng đợi 3 tầng</h3>
+          <div class="v7-row">
+            <input id="esVaultId" placeholder="Vault ID (tự đồng bộ)" style="flex:1" />
+            <input id="esQid" placeholder="Question ID (để lưu bài mẫu neo)" style="flex:1" />
+          </div>
+          <textarea id="esAnchorsJson" rows="3" style="width:100%;font-family:Consolas,monospace;font-size:12px" placeholder='[{"sample_answer_text":"...","teacher_score":1.5,"max_score":1.5}]'></textarea>
+          <div class="v7-row" style="margin-top:8px">
+            <button id="btnSaveAnchors" class="btn btn-outline btn-sm">📌 Lưu Bài mẫu neo</button>
+            <button id="btnRunEssayQueue" class="btn btn-primary btn-sm">⚡ Chạy Chấm 3 tầng (T1/T2/T3)</button>
+            <button id="btnLoadEssayQueue" class="btn btn-ok btn-sm">📋 Tải Hàng đợi Rọc phách (0 PII)</button>
+          </div>
+          <div id="esStatusOut" class="v7-out">Chưa chạy hàng đợi chấm tự luận.</div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0">2. Trạm Scan PDF QR Phách hàng loạt</h3>
+          <textarea id="scanPagesJson" rows="4" style="width:100%;font-family:Consolas,monospace;font-size:12px" placeholder='[{"qr_raw":"ES7|1|PH-001|P1","rotation_deg":90,"ocr_text":"Bài làm học sinh..."}]'></textarea>
+          <div class="v7-row" style="margin-top:8px">
+            <button id="btnUploadScan" class="btn btn-primary btn-sm">🖨️ Xử lý Lô Scan QR Phách</button>
+          </div>
+          <div id="scanOut" class="v7-out">Báo cáo lô scan (tự xoay / lỗi QR / thiếu trang) sẽ hiện ở đây.</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <h3 style="margin-top:0">3. Hàng đợi Duyệt Rọc phách Ẩn danh (Ưu tiên: Cờ gian lận → Chấm tay → Duyệt 1 chạm)</h3>
+        <div id="blindQueueList" style="font-size:13px;color:var(--muted)">Bấm "Tải Hàng đợi Rọc phách" để xem danh sách phách chờ duyệt.</div>
+      </div>
+    </section>
+
+    <!-- TAB 4: GIAM THI PIN 6 SO & CAMPUS RELAY LAN -->
+    <section id="paneProctor" class="v7-pane">
+      <div class="v7-grid2">
+        <div class="card">
+          <h3 style="margin-top:0">🔑 Cấp Mã Chuyển máy PIN 6 số (+ Bù giờ)</h3>
+          <div class="v7-row">
+            <input id="prSessionId" placeholder="Session ID của học sinh gặp sự cố" style="flex:1" />
+            <label style="margin:0;font-size:12.5px">Bù (giây):</label>
+            <input id="prCompSec" type="number" value="120" style="width:80px" />
+          </div>
+          <div class="v7-row">
+            <button id="btnIssuePin" class="btn btn-primary btn-sm">🔑 Cấp PIN 6 số (hiệu lực 60s)</button>
+          </div>
+          <div id="pinDisplayBox" style="font-size:26px;font-weight:800;letter-spacing:4px;color:#1d4ed8;margin:6px 0">------</div>
+          <div id="prOut" class="v7-out">Nhập Session ID để cấp PIN chuyển máy tức thời.</div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0">📡 Điều khiển Trạm Đệm LAN (Campus Relay)</h3>
+          <div class="v7-row">
+            <button id="btnRelayHealth" class="btn btn-outline btn-sm">💓 Kiểm tra Relay LAN</button>
+            <button id="btnRelayPrefetch" class="btn btn-primary btn-sm">⬇️ Tải trước gói mã hóa (Mù 100%)</button>
+          </div>
+          <div class="v7-row">
+            <button id="btnRelayUnlock" class="btn btn-ok btn-sm">🔓 Nhận khóa DEK giờ G (vào RAM)</button>
+            <button id="btnRelaySync" class="btn btn-outline btn-sm">☁️ Đồng bộ bài SHA-256 lên Cloud</button>
+          </div>
+          <div id="relayOut" class="v7-out">Chưa thao tác Campus Relay.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: VNEDU/SMAS & ITEM ANALYTICS -->
+    <section id="paneAnalytics" class="v7-pane">
+      <div class="v7-grid2">
+        <div class="card">
+          <h3 style="margin-top:0">📥 Nhập Danh sách lớp & 📤 Xuất điểm VnEdu / SMAS</h3>
+          <textarea id="rosterCsv" rows="3" style="width:100%;font-family:Consolas,monospace;font-size:12px">SBD,Họ và tên,Lớp,Ngày sinh
+8A01,Nguyễn Văn An,8A,12/05/2013
+8A02,Trần Thị Bình,8A,20/08/2013</textarea>
+          <div class="v7-row" style="margin-top:8px">
+            <button id="btnImportRoster" class="btn btn-primary btn-sm">📥 Nạp Danh sách lớp</button>
+            <input id="expClassId" value="8A" style="width:75px" />
+            <input id="expCol" value="GK1" style="width:75px" />
+            <button id="btnExportVnedu" class="btn btn-ok btn-sm">📤 Xuất CSV VnEdu/SMAS</button>
+          </div>
+          <div id="vneduOut" class="v7-out">Chưa xuất bảng điểm.</div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0">📈 Vòng lặp Item Analytics (Độ khó p • Độ phân biệt D)</h3>
+          <div class="v7-row">
+            <button id="btnRecomputeAna" class="btn btn-primary btn-sm">📈 Tính lại p & D cho Két sắt hiện hành</button>
+          </div>
+          <div id="itemAnaTableWrap">Chưa chạy phân tích câu hỏi.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { CloudCoreClient, getCloudCoreConfig, saveCloudCoreConfig } from "./shared/cloud-core-client.js";
+
+    const $ = id => document.getElementById(id);
+    const cfg = getCloudCoreConfig();
+    $("inpCloudUrl").value = cfg.cloudUrl;
+    $("inpRelayUrl").value = cfg.relayUrl;
+    $("inpJwt").value = cfg.manualJwt;
+
+    const client = new CloudCoreClient();
+    let currentVaultId = "";
+
+    function showAlert(text, kind = "info") {
+      const el = $("v7Alert");
+      el.className = "alert alert-" + kind;
+      el.textContent = text;
+      el.classList.remove("hidden");
+    }
+
+    function syncVaultIdInputs(vid) {
+      if (!vid) return;
+      currentVaultId = vid;
+      $("actVaultId").value = vid;
+      $("esVaultId").value = vid;
+    }
+
+    // Chuyen Tab
+    document.querySelectorAll(".v7-tab").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".v7-tab").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".v7-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        $(btn.dataset.pane).classList.add("active");
+      };
+    });
+
+    async function connectCore() {
+      const cloudUrl = $("inpCloudUrl").value.trim();
+      const relayUrl = $("inpRelayUrl").value.trim();
+      const manualJwt = $("inpJwt").value.trim();
+      saveCloudCoreConfig({ cloudUrl, relayUrl, manualJwt });
+      client.setEndpoints({ cloudUrl, relayUrl, jwt: manualJwt });
+
+      try {
+        const h = await client.health();
+        // Neu chua co JWT tay -> thu doi tu Firebase Auth dang dang nhap (khong chan neu offline)
+        if (!client.jwt) {
+          try {
+            const fb = await import("./shared/firebase-core.js");
+            if (fb.auth && fb.auth.currentUser) {
+              await client.exchangeFirebaseUser(fb.auth.currentUser);
+            }
+          } catch {}
+        }
+        $("connPill").className = "v7-pill ok";
+        $("connPill").textContent = `Đã kết nối Cloud Core ${h.version || "v7.0"}`;
+        $("connMeta").textContent = `Endpoint: ${client.cloudUrl} • JWT: ${client.jwt ? "Đã sẵn sàng" : "Chưa có JWT (đăng nhập Portal hoặc dán Local JWT)"}`;
+        return true;
+      } catch (e) {
+        $("connPill").className = "v7-pill err";
+        $("connPill").textContent = "Mất kết nối Cloud Core";
+        $("connMeta").textContent = `Lỗi kết nối (${client.cloudUrl}): ${e.message}`;
+        return false;
+      }
+    }
+
+    $("btnConnectCore").onclick = connectCore;
+
+    // TAB 1
+    $("btnCheckMeta").onclick = async () => {
+      try {
+        const r = await client.listMeta(`grade=${encodeURIComponent($("vGrade").value)}&subject_code=${encodeURIComponent($("vSubject").value)}`);
+        $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("vaultReceiptBox").textContent = "LỖI: " + e.message; }
+    };
+
+    $("btnAssembleVault").onclick = async () => {
+      try {
+        const cells = [];
+        const mcCnt = Number($("vCntMc").value || 0);
+        const esCnt = Number($("vCntEssay").value || 0);
+        if (mcCnt > 0) cells.push({ grade: Number($("vGrade").value), subject_code: $("vSubject").value.trim().toUpperCase(), q_type: "mc", bloom: "NB", count: mcCnt });
+        if (esCnt > 0) cells.push({ grade: Number($("vGrade").value), subject_code: $("vSubject").value.trim().toUpperCase(), q_type: "essay", bloom: "VD", count: esCnt });
+
+        const r = await client.assembleVault({
+          title: $("vTitle").value.trim(),
+          scope_id: "school",
+          visibility_mode: $("vVisMode").value,
+          shift_count: Number($("vShifts").value || 1),
+          codes_per_shift: Number($("vCodes").value || 1),
+          include_reserve: $("vReserve").checked,
+          duration_min: Number($("vDur").value || 45),
+          cells
+        });
+        syncVaultIdInputs(r.vault_id);
+        $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
+        showAlert(`Đã lập & niêm phong Két sắt ${r.vault_id} (${r.visibility_mode}) — 0 byte đề lộ ra trình duyệt!`, "ok");
+      } catch (e) {
+        $("vaultReceiptBox").textContent = "LỖI: " + e.message;
+        showAlert("Không thể lập Két sắt: " + e.message, "err");
+      }
+    };
+
+    $("btnReleaseShift").onclick = async () => {
+      try {
+        const vid = $("actVaultId").value.trim() || currentVaultId;
+        const r = await client.releaseShift(vid, Number($("actShiftNo").value || 1));
+        $("vaultActionOut").textContent = JSON.stringify(r, null, 2);
+        showAlert(`Đã phát đề Ca ${r.shift_no} (Trạng thái: ${r.state})`, "ok");
+      } catch (e) { $("vaultActionOut").textContent = "LỖI: " + e.message; }
+    };
+
+    $("btnPreviewVault").onclick = async () => {
+      try {
+        const vid = $("actVaultId").value.trim() || currentVaultId;
+        const r = await client.previewVault(vid, Number($("actShiftNo").value || 1));
+        $("vaultActionOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) {
+        $("vaultActionOut").textContent = `BỊ CHẶN (${e.status || "ERR"}): ${e.message}`;
+      }
+    };
+
+    $("btnBreakGlass").onclick = async () => {
+      try {
+        const vid = $("actVaultId").value.trim() || currentVaultId;
+        const r = await client.breakGlass(vid, Number($("actShiftNo").value || 1), $("bgReason").value.trim());
+        $("vaultActionOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("vaultActionOut").textContent = `LỖI (${e.status || "ERR"}): ${e.message}`; }
+    };
+
+    // TAB 2: GVCN
+    $("btnHrCreate").onclick = async () => {
+      try {
+        const r = await client.createHomeroomCampaign({ class_id: $("hrClassId").value.trim(), title: $("hrTitle").value.trim() });
+        $("hrCampId").value = r.campaign_id;
+        $("hrOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("hrOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnHrAttach").onclick = async () => {
+      try {
+        const r = await client.attachHomeroomSlot($("hrCampId").value.trim(), { subject_code: $("hrAttachSub").value.trim(), vault_id: $("actVaultId").value.trim() || currentVaultId });
+        $("hrOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("hrOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnHrAnalytics").onclick = async () => {
+      try {
+        const r = await client.getHomeroomAnalytics($("hrAnaClass").value.trim());
+        $("hrAnaOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("hrAnaOut").textContent = "LỖI: " + e.message; }
+    };
+
+    // TAB 3: ESSAY GRADING & SCAN QR
+    $("btnSaveAnchors").onclick = async () => {
+      try {
+        const anchors = JSON.parse($("esAnchorsJson").value || "[]");
+        const r = await client.saveGradingAnchors({ vault_id: $("esVaultId").value.trim() || currentVaultId, question_id: $("esQid").value.trim(), anchors });
+        $("esStatusOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("esStatusOut").textContent = "LỖI: " + e.message; }
+    };
+
+    $("btnUploadScan").onclick = async () => {
+      try {
+        const pages = JSON.parse($("scanPagesJson").value || "[]");
+        const r = await client.uploadScanBatch({ vault_id: $("esVaultId").value.trim() || currentVaultId, shift_no: Number($("actShiftNo").value || 1), question_id: $("esQid").value.trim() || undefined, pages });
+        $("scanOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("scanOut").textContent = "LỖI: " + e.message; }
+    };
+
+    async function renderBlindQueue() {
+      const vid = $("esVaultId").value.trim() || currentVaultId;
+      const r = await client.getGradingQueue(vid);
+      const box = $("blindQueueList");
+      if (!r.items || !r.items.length) {
+        box.textContent = "Chưa có bài tự luận nào trong hàng đợi.";
+        return r;
+      }
+      box.innerHTML = "";
+      for (const item of r.items) {
+        const cls = item.prompt_injection ? "flag" : (item.route_state === "ONE_TAP_APPROVE_READY" ? "ready" : "prio");
+        const card = document.createElement("div");
+        card.className = "q-job-card " + cls;
+        card.dataset.phach = item.phach_id;
+        const bodyTxt = item.composite_answer && item.composite_answer.typed_content ? item.composite_answer.typed_content.body : "(Ảnh/Scan đính kèm)";
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
+            <strong>🪪 Mã Phách: ${item.phach_id}</strong>
+            <span class="v7-pill ${cls === "ready" ? "ok" : (cls === "flag" ? "err" : "warn")}">${item.route_state} • Tin cậy: ${Math.round((item.confidence || 0) * 100)}%</span>
+          </div>
+          <div style="font-size:13px;margin-bottom:6px"><b>Bài làm ẩn danh:</b> ${String(bodyTxt).replace(/</g, "&lt;")}</div>
+          <div style="font-size:12.5px;color:#334155;margin-bottom:8px"><b>Tầng:</b> ${item.tier_used} • <b>AI gợi ý:</b> ${item.ai_score ?? "--"}đ • <b>Điểm chốt:</b> <span class="js-final">${item.final_score ?? "Chưa chốt"}</span></div>
+          <div class="v7-row" style="margin-bottom:0">
+            <button type="button" class="btn btn-ok btn-sm js-one-tap">✅ Duyệt 1 chạm (${item.ai_score ?? 0}đ)</button>
+            <input type="number" step="0.25" class="js-manual-sc" value="${item.ai_score ?? 0}" style="width:80px;padding:5px" />
+            <button type="button" class="btn btn-outline btn-sm js-override">✍️ Chốt điểm tay</button>
+          </div>`;
+        card.querySelector(".js-one-tap").onclick = async () => {
+          const res = await client.reviewEssay(item.phach_id, { question_id: item.question_id, approve_ai_draft: true, note: "Duyệt 1 chạm" });
+          card.querySelector(".js-final").textContent = res.job.final_score + "đ (Đã chốt)";
+          $("esStatusOut").textContent = JSON.stringify(res, null, 2);
+        };
+        card.querySelector(".js-override").onclick = async () => {
+          const sc = Number(card.querySelector(".js-manual-sc").value || 0);
+          const res = await client.reviewEssay(item.phach_id, { question_id: item.question_id, approve_ai_draft: false, override_score: sc, note: "Chấm tay" });
+          card.querySelector(".js-final").textContent = res.job.final_score + "đ (Đã chốt)";
+          $("esStatusOut").textContent = JSON.stringify(res, null, 2);
+        };
+        box.appendChild(card);
+      }
+      return r;
+    }
+
+    $("btnRunEssayQueue").onclick = async () => {
+      try {
+        const vid = $("esVaultId").value.trim() || currentVaultId;
+        const r = await client.runGradingQueue(vid);
+        $("esStatusOut").textContent = JSON.stringify(r, null, 2);
+        await renderBlindQueue();
+      } catch (e) { $("esStatusOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnLoadEssayQueue").onclick = async () => {
+      try { await renderBlindQueue(); } catch (e) { $("esStatusOut").textContent = "LỖI: " + e.message; }
+    };
+
+    // TAB 4: PIN 6 SO & RELAY LAN
+    $("btnIssuePin").onclick = async () => {
+      try {
+        const r = await client.issueTransferPin($("prSessionId").value.trim(), Number($("prCompSec").value || 120));
+        $("pinDisplayBox").textContent = r.pin;
+        $("prOut").textContent = JSON.stringify(r, null, 2);
+      } catch (e) { $("prOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnRelayHealth").onclick = async () => {
+      try { $("relayOut").textContent = JSON.stringify(await client.relayHealth(), null, 2); }
+      catch (e) { $("relayOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnRelayPrefetch").onclick = async () => {
+      try { $("relayOut").textContent = JSON.stringify(await client.relayPrefetch($("actVaultId").value.trim() || currentVaultId, Number($("actShiftNo").value || 1)), null, 2); }
+      catch (e) { $("relayOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnRelayUnlock").onclick = async () => {
+      try { $("relayOut").textContent = JSON.stringify(await client.relayUnlockKey($("actVaultId").value.trim() || currentVaultId, Number($("actShiftNo").value || 1)), null, 2); }
+      catch (e) { $("relayOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnRelaySync").onclick = async () => {
+      try { $("relayOut").textContent = JSON.stringify(await client.relaySyncToCloud($("actVaultId").value.trim() || currentVaultId), null, 2); }
+      catch (e) { $("relayOut").textContent = "LỖI: " + e.message; }
+    };
+
+    // TAB 5: VNEDU & ITEM ANALYTICS
+    $("btnImportRoster").onclick = async () => {
+      try { $("vneduOut").textContent = JSON.stringify(await client.importRosterCsv($("rosterCsv").value), null, 2); }
+      catch (e) { $("vneduOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnExportVnedu").onclick = async () => {
+      try {
+        const csv = await client.exportGradesCsv($("actVaultId").value.trim() || currentVaultId, $("expClassId").value.trim(), $("expCol").value.trim());
+        $("vneduOut").textContent = csv;
+      } catch (e) { $("vneduOut").textContent = "LỖI: " + e.message; }
+    };
+    $("btnRecomputeAna").onclick = async () => {
+      try {
+        const r = await client.recomputeItemAnalytics($("actVaultId").value.trim() || currentVaultId);
+        const rows = (r.items || []).map(x => `<tr><td>${x.question_id.slice(0, 8)}</td><td>${x.bloom}</td><td>${x.empirical_p}</td><td>${x.empirical_d}</td><td>${(x.flags || []).join(", ") || "Đạt chuẩn"}</td></tr>`).join("");
+        $("itemAnaTableWrap").innerHTML = `<table class="v7-tbl"><thead><tr><th>Mã câu</th><th>Mức</th><th>Độ khó p</th><th>Phân biệt D</th><th>Cảnh báo</th></tr></thead><tbody>${rows}</tbody></table>`;
+      } catch (e) { $("itemAnaTableWrap").textContent = "LỖI: " + e.message; }
+    };
+
+    window.__esV7Admin = { client, connectCore, syncVaultIdInputs, renderBlindQueue };
+    connectCore();
+  </script>
+</body>
+</html>

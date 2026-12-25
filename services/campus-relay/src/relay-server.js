@@ -14,8 +14,14 @@ import {
   buildForensicWatermark
 } from "../../cloud-core/src/crypto.js";
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type"
+};
+
 function jsonRes(res, status, data) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(status, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(data));
 }
 
@@ -42,6 +48,7 @@ export function createCampusRelayServer({
       const url = new URL(req.url || "/", "http://127.0.0.1");
       const p = url.pathname;
       const m = req.method || "GET";
+      if (m === "OPTIONS") { res.writeHead(204, CORS_HEADERS); return res.end(); }
 
       if (m === "GET" && p === "/lan/health") {
         return jsonRes(res, 200, {

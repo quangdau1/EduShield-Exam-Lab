@@ -1,0 +1,104 @@
+// EduShield v7.4 — Shared Cloud Core & Campus Relay Browser Client
+// Ho tro tu dong doi Firebase ID Token -> Cloud Core JWT va che do Local Dev JWT
+
+const LS_CLOUD_URL = "es_v7_cloud_url";
+const LS_RELAY_URL = "es_v7_relay_url";
+const LS_MANUAL_JWT = "es_v7_manual_jwt";
+
+export function getCloudCoreConfig() {
+  const qs = new URLSearchParams(location.search || "");
+  const cloudUrl = (qs.get("v7_core") || localStorage.getItem(LS_CLOUD_URL) || "http://127.0.0.1:8787").replace(/\/+$/, "");
+  const relayUrl = (qs.get("v7_relay") || localStorage.getItem(LS_RELAY_URL) || "http://127.0.0.1:8790").replace(/\/+$/, "");
+  const manualJwt = qs.get("v7_token") || localStorage.getItem(LS_MANUAL_JWT) || "";
+  return { cloudUrl, relayUrl, manualJwt };
+}
+
+export function saveCloudCoreConfig({ cloudUrl, relayUrl, manualJwt }) {
+  if (cloudUrl !== undefined) localStorage.setItem(LS_CLOUD_URL, String(cloudUrl).trim().replace(/\/+$/, ""));
+  if (relayUrl !== undefined) localStorage.setItem(LS_RELAY_URL, String(relayUrl).trim().replace(/\/+$/, ""));
+  if (manualJwt !== undefined) localStorage.setItem(LS_MANUAL_JWT, String(manualJwt).trim());
+}
+
+export class CloudCoreClient {
+  constructor(opts = {}) {
+    const cfg = getCloudCoreConfig();
+    this.cloudUrl = (opts.cloudUrl || cfg.cloudUrl).replace(/\/+$/, "");
+    this.relayUrl = (opts.relayUrl || cfg.relayUrl).replace(/\/+$/, "");
+    this.jwt = opts.jwt || cfg.manualJwt || "";
+    this.claims = null;
+  }
+
+  setEndpoints({ cloudUrl, relayUrl, jwt }) {
+    if (cloudUrl) this.cloudUrl = String(cloudUrl).trim().replace(/\/+$/, "");
+    if (relayUrl) this.relayUrl = String(relayUrl).trim().replace(/\/+$/, "");
+    if (jwt !== undefined) this.jwt = String(jwt).trim();
+  }
+
+  async exchangeFirebaseUser(firebaseUser) {
+    if (!firebaseUser || typeof firebaseUser.getIdToken !== "function") {
+      throw new Error("Chưa đăng nhập tài khoản Firebase.");
+    }
+    const idToken = await firebaseUser.getIdToken();
+    const res = await this.rawFetch(this.cloudUrl, "POST", "/v1/auth/exchange-firebase", { firebase_id_token: idToken }, false);
+    this.jwt = res.access_token;
+    this.claims = res.claims;
+    return res;
+  }
+
+  async rawFetch(baseUrl, method, pathUrl, body = null, useAuth = true) {
+    const headers = {};
+    if (useAuth && this.jwt) headers["Authorization"] = `Bearer ${this.jwt}`;
+    if (body !== null) headers["Content-Type"] = "application/json";
+    const resp = await fetch(baseUrl + pathUrl, {
+      method,
+      headers,
+      body: body !== null ? JSON.stringify(body) : undefined
+    });
+    const ct = resp.headers.get("content-type") || "";
+    const text = await resp.text();
+    const data = ct.includes("application/json") ? (text ? JSON.parse(text) : {}) : text;
+    if (!resp.ok) {
+      const msg = (data && typeof data === "object" && (data.error || data.message)) || `HTTP ${resp.status}`;
+      const err = new Error(msg);
+      err.status = resp.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  // Cloud Core REST API v1
+  health() { return this.rawFetch(this.cloudUrl, "GET", "/v1/health", null, false); }
+  listMeta(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/meta" + (q ? `?${q}` : "")); }
+  importEspkg(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/import-espkg", payload); }
+  assembleVault(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/assemble", payload); }
+  previewVault(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/preview?shift_no=${shiftNo}`); }
+  releaseShift(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/release-shift`, { shift_no: Number(shiftNo) }); }
+  breakGlass(vaultId, shiftNo, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/break-glass`, { shift_no: Number(shiftNo), reason }); }
+
+  createHomeroomCampaign(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/homeroom/campaigns", payload); }
+  attachHomeroomSlot(campaignId, payload) { return this.rawFetch(this.cloudUrl, "POST", `/v1/homeroom/campaigns/${encodeURIComponent(campaignId)}/attach`, payload); }
+  getHomeroomAnalytics(classId) { return this.rawFetch(this.cloudUrl, "GET", `/v1/analytics/homeroom/${encodeURIComponent(classId)}`); }
+
+  issueTransferPin(sessionId, compensateSec = 120) { return this.rawFetch(this.cloudUrl, "POST", `/v1/sessions/${encodeURIComponent(sessionId)}/transfer-pin`, { compensate_sec: Number(compensateSec) }); }
+  uploadScanBatch(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/scan-batches", payload); }
+  saveGradingAnchors(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/anchors", payload); }
+  runGradingQueue(vaultId) { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/run-queue", { vault_id: vaultId }); }
+  getGradingQueue(vaultId) { return this.rawFetch(this.cloudUrl, "GET", `/v1/grading/queue?vault_id=${encodeURIComponent(vaultId)}`); }
+  reviewEssay(phachId, payload) { return this.rawFetch(this.cloudUrl, "POST", `/v1/grading/reviews/${encodeURIComponent(phachId)}`, payload); }
+
+  importRosterCsv(csv) { return this.rawFetch(this.cloudUrl, "POST", "/v1/interop/rosters/import", { csv }); }
+  exportGradesCsv(vaultId, classId = "", column = "GK1") {
+    const q = new URLSearchParams({ vault_id: vaultId, column });
+    if (classId) q.set("class_id", classId);
+    return this.rawFetch(this.cloudUrl, "GET", `/v1/interop/grades/export?${q.toString()}`);
+  }
+  recomputeItemAnalytics(vaultId) { return this.rawFetch(this.cloudUrl, "POST", "/v1/analytics/items/recompute", { vault_id: vaultId }); }
+  getAuditLogs(targetId = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/audit-logs" + (targetId ? `?target_id=${encodeURIComponent(targetId)}` : "")); }
+
+  // Campus Relay LAN API
+  relayHealth() { return this.rawFetch(this.relayUrl, "GET", "/lan/health", null, false); }
+  relayPrefetch(vaultId, shiftNo = 1) { return this.rawFetch(this.relayUrl, "POST", "/lan/admin/prefetch", { vault_id: vaultId, shift_no: Number(shiftNo), cloud_token: this.jwt }, false); }
+  relayUnlockKey(vaultId, shiftNo = 1) { return this.rawFetch(this.relayUrl, "POST", "/lan/admin/unlock-key", { vault_id: vaultId, shift_no: Number(shiftNo), cloud_token: this.jwt }, false); }
+  relaySyncToCloud(vaultId) { return this.rawFetch(this.relayUrl, "POST", "/lan/admin/sync-to-cloud", { vault_id: vaultId, cloud_token: this.jwt }, false); }
+}

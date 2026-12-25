@@ -98,7 +98,10 @@ const syntaxTargets = [
   "services/cloud-core/src/migrate.js",
   "services/cloud-core/src/store-factory.js",
   "tests/scale_resilience_gate.mjs",
-  "tests/stage_a_adapters_gate.mjs"
+  "portal/shared/cloud-core-client.js",
+  "tools/dev-v7-demo.mjs",
+  "tests/stage_a_adapters_gate.mjs",
+  "tests/stage_b_ui_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -126,16 +129,17 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/10", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/10", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/10", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/10", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/10", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/10", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
-    ["7/10", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
-    ["8/10", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
-    ["9/10", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
-    ["10/10", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"]
+    ["1/11", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/11", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/11", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/11", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/11", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/11", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/11", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
+    ["8/11", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
+    ["9/11", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
+    ["10/11", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
+    ["11/11", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -145,5 +149,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 10/10 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 11/11 CONG KIEM DINH DAT 100% ===");
 }
