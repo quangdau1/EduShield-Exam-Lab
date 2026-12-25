@@ -17,6 +17,10 @@ export class MemoryRlsStore {
     this.sessions = new Map();      // session_id -> session row
     this.submissions = new Map();   // submission_id -> submission row
     this.rosters = new Map();       // `${school_id}:${class_id}` -> student[]
+    this.essayAnswers = new Map();  // `${school_id}:${phach_id}:${question_id}`
+    this.scanBatches = new Map();   // batch_id -> scan batch
+    this.gradingAnchors = new Map();// `${school_id}:${vault_id}:${question_id}` -> anchors[]
+    this.gradingJobs = new Map();   // `${school_id}:${phach_id}:${question_id}` -> job
     this.auditLogs = [];            // append-only frozen entries
   }
 
@@ -262,6 +266,81 @@ export class MemoryRlsStore {
     const school_id = this._requireSchool(ctx);
     return this._clone(this.rosters.get(`${school_id}:${classId}`) || []);
   }
+  getSubmissionByPhach(ctx, phachId) {
+    const school_id = this._requireSchool(ctx);
+    for (const sub of this.submissions.values()) {
+      if (sub.school_id === school_id && sub.phach_id === phachId) return this._clone(sub);
+    }
+    return null;
+  }
+
+  saveEssayAnswer(ctx, rec) {
+    const school_id = this._requireSchool(ctx);
+    const key = `${school_id}:${rec.phach_id}:${rec.question_id}`;
+    const row = { ...this._clone(rec), school_id, updated_at: new Date().toISOString() };
+    this.essayAnswers.set(key, row);
+    return this._clone(row);
+  }
+
+  getEssayAnswer(ctx, phachId, questionId) {
+    const school_id = this._requireSchool(ctx);
+    return this._clone(this.essayAnswers.get(`${school_id}:${phachId}:${questionId}`) || null);
+  }
+
+  listEssayAnswersByVault(ctx, vaultId) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const r of this.essayAnswers.values()) {
+      if (r.school_id === school_id && r.vault_id === vaultId) out.push(this._clone(r));
+    }
+    return out;
+  }
+
+  saveScanBatch(ctx, batch) {
+    const school_id = this._requireSchool(ctx);
+    const rec = { ...this._clone(batch), school_id, created_at: new Date().toISOString() };
+    this.scanBatches.set(rec.batch_id, rec);
+    return this._clone(rec);
+  }
+
+  saveGradingAnchors(ctx, vaultId, questionId, anchors) {
+    const school_id = this._requireSchool(ctx);
+    const key = `${school_id}:${vaultId}:${questionId}`;
+    const rows = anchors.map(a => ({ ...this._clone(a), calibrated_by: ctx.uid, created_at: new Date().toISOString() }));
+    this.gradingAnchors.set(key, rows);
+    return this._clone(rows);
+  }
+
+  getGradingAnchors(ctx, vaultId, questionId) {
+    const school_id = this._requireSchool(ctx);
+    return this._clone(this.gradingAnchors.get(`${school_id}:${vaultId}:${questionId}`) || []);
+  }
+
+  saveGradingJob(ctx, job) {
+    const school_id = this._requireSchool(ctx);
+    const key = `${school_id}:${job.phach_id}:${job.question_id}`;
+    const row = { ...this._clone(job), school_id, updated_at: new Date().toISOString() };
+    this.gradingJobs.set(key, row);
+    return this._clone(row);
+  }
+
+  getGradingJob(ctx, phachId, questionId) {
+    const school_id = this._requireSchool(ctx);
+    return this._clone(this.gradingJobs.get(`${school_id}:${phachId}:${questionId}`) || null);
+  }
+
+  listGradingJobs(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const j of this.gradingJobs.values()) {
+      if (j.school_id !== school_id) continue;
+      if (filters.vault_id && j.vault_id !== filters.vault_id) continue;
+      if (filters.phach_id && j.phach_id !== filters.phach_id) continue;
+      out.push(this._clone(j));
+    }
+    return out;
+  }
+
 }
 
 /**

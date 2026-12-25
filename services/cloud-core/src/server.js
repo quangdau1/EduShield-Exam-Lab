@@ -14,6 +14,8 @@ import { MemoryRlsStore } from "./store-rls.js";
 import { assembleMultiShiftVaults } from "./assembler.js";
 import { gradeObjectiveSubmission } from "./grader.js";
 import { parseRosterCsv, exportGradesVnEduCsv } from "./interop.js";
+import { parseStructuredRubricFromHdg } from "../../../packages/core/rubric-parser.js";
+import { mergeCompositeAnswer, processScanBatch, evaluateEssayJob } from "./essay-engine.js";
 
 const DEFAULT_SCORING_POLICY = {
   mc_pts: 0.25,
@@ -59,7 +61,8 @@ function isSpecialistForSubject(ctx, subjectCode) {
 export function createCloudCoreServer({
   store = new MemoryRlsStore(),
   jwtSecret = process.env.JWT_SECRET || "dev-edushield-v7-jwt-secret",
-  masterKey = process.env.KMS_MASTER_KEY || "dev-edushield-v7-master-kms-key-32b"
+  masterKey = process.env.KMS_MASTER_KEY || "dev-edushield-v7-master-kms-key-32b",
+  aiProvider = undefined
 } = {}) {
   const server = http.createServer(async (req, res) => {
     try {
@@ -161,9 +164,12 @@ export function createCloudCoreServer({
                 correct_index: it.correct_index,
                 tf_answers: Array.isArray(it.tf_statements) ? it.tf_statements.map(s => Boolean(s.is_true ?? s.ans)) : undefined,
                 short_answer: it.short_answer,
-                accepted: it.accepted || (it.short_answer != null ? [it.short_answer] : [])
+                accepted: it.accepted || (it.short_answer != null ? [it.short_answer] : []),
+                cas_expected_expr: it.cas_expected_expr || null,
+                test_cases: it.test_cases || null,
+                entry_fn: it.entry_fn || "solve"
               },
-              structured_rubric: it.structured_rubric || null,
+              structured_rubric: it.structured_rubric || (it.type === "essay" ? parseStructuredRubricFromHdg(it.hdg || it.essay_rubric || "", it.max_pts || 1.0) : null),
               hdg_html: it.hdg || ""
             }
           });
@@ -276,7 +282,9 @@ export function createCloudCoreServer({
           policy_version: (livePolicies.scoring_policy && livePolicies.scoring_policy.policy_version) || "2026.1",
           scoring_policy: scoringPolicy,
           duration_min: Number(body.duration_min || 45),
-          strict_exam_no_phone: body.strict_exam_no_phone !== false
+          strict_exam_no_phone: body.strict_exam_no_phone !== false,
+          essay_grading_mode: body.essay_grading_mode || "AI_DRAFT_HUMAN_APPROVE",
+          grace_sync_sec: Number(body.grace_sync_sec ?? 120)
         };
 
         const vaultId = crypto.randomUUID();
@@ -441,6 +449,7 @@ export function createCloudCoreServer({
         const sessionId = crypto.randomUUID();
         const leaseId = crypto.randomUUID();
         const watermarkCode = buildForensicWatermark(ctx.school_id, vault.vault_id, shiftNo, body.student_sbd || ctx.uid, sessionId);
+        const phachId = "PH-" + sha256Hex(`${ctx.school_id}|${sessionId}|${body.student_sbd || ctx.uid}`).slice(0, 8).toUpperCase();
         const sess = store.saveSession(ctx, {
           session_id: sessionId,
           vault_id: vault.vault_id,
@@ -450,6 +459,7 @@ export function createCloudCoreServer({
           class_id: body.class_id || "UNKNOWN",
           active_lease_id: leaseId,
           watermark_code: watermarkCode,
+          phach_id: phachId,
           extra_time_sec: 0,
           draft_answers: {},
           transfer_pin_hash: null,
@@ -465,6 +475,7 @@ export function createCloudCoreServer({
           lease_id: leaseId,
           exam_code: chosenCode.exam_code,
           watermark_code: watermarkCode,
+          phach_id: phachId,
           duration_sec: Number(vault.policy_snapshot.duration_min || 45) * 60,
           questions: chosenCode.clean_questions
         });
@@ -557,7 +568,7 @@ export function createCloudCoreServer({
         sess.submitted_at = new Date().toISOString();
         store.saveSession(ctx, sess);
 
-        const phachId = "PH-" + sha256Hex(`${ctx.school_id}|${sessionId}|${sess.student_sbd}`).slice(0, 8).toUpperCase();
+        const phachId = sess.phach_id || ("PH-" + sha256Hex(`${ctx.school_id}|${sessionId}|${sess.student_sbd}`).slice(0, 8).toUpperCase());
         const sub = store.saveSubmission(ctx, {
           submission_id: crypto.randomUUID(),
           session_id: sessionId,
@@ -568,6 +579,13 @@ export function createCloudCoreServer({
           ...graded,
           submitted_at: sess.submitted_at
         });
+        if (body.essay_answers && typeof body.essay_answers === "object") {
+          for (const [qid, comp] of Object.entries(body.essay_answers)) {
+            const prev = store.getEssayAnswer(ctx, phachId, qid);
+            const merged = mergeCompositeAnswer(prev && prev.composite_answer, comp || {});
+            store.saveEssayAnswer(ctx, { vault_id: sess.vault_id, submission_id: sub.submission_id, phach_id: phachId, question_id: qid, composite_answer: merged, grace_synced: false });
+          }
+        }
         store.appendAudit(ctx, "SESSION_SUBMITTED", sub.submission_id, { phach_id: phachId, total_score: sub.total_score });
         return jsonRes(res, 200, { ok: true, submission: sub });
       }
@@ -633,6 +651,227 @@ export function createCloudCoreServer({
       if (m === "GET" && p === "/v1/audit-logs") {
         const targetId = url.searchParams.get("target_id") || null;
         return jsonRes(res, 200, { ok: true, logs: store.listAuditLogs(ctx, targetId) });
+      }
+
+
+      // ---- 7. VONG 3 (v7.1-ESSAY): COMPOSITE UPLOAD + GRACE SYNC + SCAN QR PHACH + 3-TIER GRADING ----
+      if (m === "POST" && /^\/v1\/sessions\/[^/]+\/essay-upload$/.test(p)) {
+        const sessionId = p.split("/")[3];
+        const sess = store.getSession(ctx, sessionId);
+        if (!sess) return jsonRes(res, 404, { error: "SESSION_NOT_FOUND" });
+        const body = await readJsonBody(req);
+        if (sess.active_lease_id !== body.lease_id) {
+          return jsonRes(res, 409, { error: "SESSION_LEASE_REVOKED" });
+        }
+        const vault = store.getVault(ctx, sess.vault_id);
+        const strictNoPhone = Boolean(vault && vault.policy_snapshot && vault.policy_snapshot.strict_exam_no_phone);
+        const channel = String(body.source_channel || "typed");
+        if (strictNoPhone && channel === "student_phone_qr") {
+          store.appendAudit(ctx, "ESSAY_UPLOAD_BLOCKED_PHONE", sessionId, { question_id: body.question_id });
+          return jsonRes(res, 403, { error: "STRICT_EXAM_NO_PHONE_ALLOWED" });
+        }
+
+        const graceSec = Number((vault && vault.policy_snapshot && vault.policy_snapshot.grace_sync_sec) ?? 120);
+        let graceSynced = false;
+        if (sess.status === "SUBMITTED") {
+          // Chi cho phep Grace Sync anh da ky thoi gian truoc thoi diem nop & nam trong cua so grace_sync_sec
+          if (body.typed_content) return jsonRes(res, 409, { error: "SESSION_ALREADY_SUBMITTED" });
+          const subMs = new Date(sess.submitted_at).getTime();
+          if (Date.now() - subMs > graceSec * 1000) return jsonRes(res, 409, { error: "GRACE_SYNC_EXPIRED" });
+          const photos = Array.isArray(body.direct_photos) ? body.direct_photos : [];
+          if (!photos.length || photos.some(ph => !ph.asset_sha256 || !ph.captured_at || new Date(ph.captured_at).getTime() > subMs)) {
+            return jsonRes(res, 409, { error: "GRACE_SYNC_INVALID_TIMESTAMP" });
+          }
+          graceSynced = true;
+        }
+
+        const phachId = sess.phach_id;
+        const prev = store.getEssayAnswer(ctx, phachId, body.question_id);
+        const merged = mergeCompositeAnswer(prev && prev.composite_answer, {
+          typed_content: body.typed_content,
+          direct_photos: body.direct_photos,
+          scanned_pages: body.scanned_pages
+        });
+        const saved = store.saveEssayAnswer(ctx, {
+          vault_id: sess.vault_id,
+          submission_id: prev ? prev.submission_id : null,
+          phach_id: phachId,
+          question_id: body.question_id,
+          composite_answer: merged,
+          grace_synced: graceSynced || Boolean(prev && prev.grace_synced)
+        });
+        return jsonRes(res, 200, { ok: true, grace_synced: graceSynced, essay_answer: saved });
+      }
+
+      if (m === "POST" && p === "/v1/grading/scan-batches") {
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_SCAN_UPLOAD" });
+        }
+        const body = await readJsonBody(req);
+        const result = processScanBatch({
+          shiftNo: body.shift_no,
+          attendancePhachIds: body.attendance_phach_ids || [],
+          pages: body.pages || []
+        });
+        store.saveScanBatch(ctx, {
+          batch_id: result.batch_id,
+          vault_id: body.vault_id,
+          shift_no: Number(body.shift_no || 1),
+          total_pages: result.total_pages,
+          stitched_phachs: result.stitched_phach_count,
+          auto_rotated_pages: result.auto_rotated_pages,
+          exceptions: result.exceptions,
+          uploaded_by: ctx.uid
+        });
+
+        // Ghep trang scan vao Composite Answer tung phach (khong ghi de phan go may hay anh chup)
+        const targetQid = body.question_id || "default_essay";
+        for (const [phachId, pgs] of Object.entries(result.stitched_by_phach)) {
+          const prev = store.getEssayAnswer(ctx, phachId, targetQid);
+          const merged = mergeCompositeAnswer(prev && prev.composite_answer, { scanned_pages: pgs });
+          const sub = store.getSubmissionByPhach(ctx, phachId);
+          store.saveEssayAnswer(ctx, {
+            vault_id: body.vault_id,
+            submission_id: sub ? sub.submission_id : (prev ? prev.submission_id : null),
+            phach_id: phachId,
+            question_id: targetQid,
+            composite_answer: merged,
+            grace_synced: Boolean(prev && prev.grace_synced)
+          });
+        }
+        store.appendAudit(ctx, "SCAN_BATCH_PROCESSED", result.batch_id, {
+          vault_id: body.vault_id,
+          total_pages: result.total_pages,
+          stitched_phachs: result.stitched_phach_count,
+          auto_rotated: result.auto_rotated_pages
+        });
+        // Tra bao cao lo scan (0 BYTE PII hoc sinh)
+        return jsonRes(res, 201, {
+          ok: true,
+          batch_id: result.batch_id,
+          total_pages: result.total_pages,
+          stitched_phach_count: result.stitched_phach_count,
+          auto_rotated_pages: result.auto_rotated_pages,
+          exceptions: result.exceptions
+        });
+      }
+
+      if (m === "POST" && p === "/v1/grading/anchors") {
+        if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_ANCHOR_CALIBRATION" });
+        }
+        const body = await readJsonBody(req);
+        const saved = store.saveGradingAnchors(ctx, body.vault_id, body.question_id, body.anchors || []);
+        store.appendAudit(ctx, "GRADING_ANCHORS_SAVED", body.vault_id, { question_id: body.question_id, count: saved.length });
+        return jsonRes(res, 201, { ok: true, count: saved.length });
+      }
+
+      if (m === "POST" && p === "/v1/grading/run-queue") {
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_RUN_QUEUE" });
+        }
+        const body = await readJsonBody(req);
+        const vault = store.getVault(ctx, body.vault_id);
+        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        const gradingMode = (vault.policy_snapshot && vault.policy_snapshot.essay_grading_mode) || "AI_DRAFT_HUMAN_APPROVE";
+        const answers = store.listEssayAnswersByVault(ctx, body.vault_id);
+        const processed = [];
+
+        for (const ans of answers) {
+          const qBundle = store.getInternalQuestionBundle(ctx, ans.question_id);
+          const keyRow = qBundle ? qBundle.keys : null;
+          const anchors = store.getGradingAnchors(ctx, body.vault_id, ans.question_id);
+          const evalRes = evaluateEssayJob({
+            phachId: ans.phach_id,
+            questionId: ans.question_id,
+            compositeAnswer: ans.composite_answer,
+            keyRow,
+            anchors,
+            gradingMode,
+            aiProvider
+          });
+          const job = store.saveGradingJob(ctx, { vault_id: body.vault_id, ...evalRes });
+          processed.push(job);
+
+          // Neu T1 hoac AUTO_FINALIZED -> cap nhat diem ngay vao submission
+          if (job.final_score != null) {
+            const sub = store.getSubmissionByPhach(ctx, ans.phach_id);
+            if (sub) {
+              const allJobs = store.listGradingJobs(ctx, { vault_id: body.vault_id, phach_id: ans.phach_id });
+              if (allJobs.every(j => j.final_score != null)) {
+                const essaySum = Number(allJobs.reduce((s, j) => s + Number(j.final_score || 0), 0).toFixed(2));
+                sub.essay_score = essaySum;
+                sub.total_score = Number((Number(sub.objective_score || 0) + essaySum).toFixed(2));
+                sub.grading_state = "FINALIZED";
+                store.saveSubmission(ctx, sub);
+              }
+            }
+          }
+        }
+        return jsonRes(res, 200, { ok: true, processed_count: processed.length });
+      }
+
+      if (m === "GET" && p === "/v1/grading/queue") {
+        if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "examiner") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_GRADING_QUEUE" });
+        }
+        const vaultId = url.searchParams.get("vault_id") || "";
+        const jobs = store.listGradingJobs(ctx, { vault_id: vaultId || undefined });
+        jobs.sort((a, b) => (a.priority_rank - b.priority_rank) || (a.confidence - b.confidence));
+        // Roc phach tuyet doi: 0 BYTE student_sbd / full_name / class_id trong hang doi cham
+        const blindItems = jobs.map(j => {
+          const ans = store.getEssayAnswer(ctx, j.phach_id, j.question_id);
+          return {
+            phach_id: j.phach_id,
+            question_id: j.question_id,
+            tier_used: j.tier_used,
+            route_state: j.route_state,
+            priority_rank: j.priority_rank,
+            prompt_injection: j.prompt_injection,
+            confidence: j.confidence,
+            ai_score: j.ai_score,
+            final_score: j.final_score,
+            evaluation: j.evaluation,
+            composite_answer: ans ? ans.composite_answer : null
+          };
+        });
+        return jsonRes(res, 200, { ok: true, count: blindItems.length, items: blindItems });
+      }
+
+      if (m === "POST" && /^\/v1\/grading\/reviews\/[^/]+$/.test(p)) {
+        if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "examiner") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_REVIEW" });
+        }
+        const phachId = decodeURIComponent(p.split("/")[4]);
+        const body = await readJsonBody(req);
+        const job = store.getGradingJob(ctx, phachId, body.question_id);
+        if (!job) return jsonRes(res, 404, { error: "GRADING_JOB_NOT_FOUND" });
+
+        const approvedScore = body.approve_ai_draft ? Number(job.ai_score ?? 0) : Number(body.override_score ?? 0);
+        job.final_score = Number(approvedScore.toFixed(2));
+        job.route_state = "HUMAN_APPROVED";
+        job.reviewed_by = ctx.uid;
+        job.reviewed_at = new Date().toISOString();
+        if (body.note) job.evaluation = { ...(job.evaluation || {}), reviewer_note: body.note };
+        store.saveGradingJob(ctx, job);
+
+        let updatedSub = null;
+        const sub = store.getSubmissionByPhach(ctx, phachId);
+        if (sub) {
+          const allJobs = store.listGradingJobs(ctx, { vault_id: job.vault_id, phach_id: phachId });
+          const essaySum = Number(allJobs.reduce((s, j) => s + Number(j.final_score ?? 0), 0).toFixed(2));
+          sub.essay_score = essaySum;
+          sub.total_score = Number((Number(sub.objective_score || 0) + essaySum).toFixed(2));
+          if (allJobs.every(j => j.final_score != null)) sub.grading_state = "FINALIZED";
+          updatedSub = store.saveSubmission(ctx, sub);
+        }
+
+        store.appendAudit(ctx, "ESSAY_REVIEW_APPROVED", phachId, {
+          question_id: body.question_id,
+          approve_ai_draft: Boolean(body.approve_ai_draft),
+          final_score: job.final_score
+        });
+        return jsonRes(res, 200, { ok: true, job, submission: updatedSub });
       }
 
       return jsonRes(res, 404, { error: "NOT_FOUND" });

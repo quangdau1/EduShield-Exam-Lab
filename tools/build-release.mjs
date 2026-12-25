@@ -29,7 +29,8 @@ const coreToPrecheck = [
   "rule-packs.json",
   "curriculum-gdpt2018.js",
   "espkg-exporter.js",
-  "question-view.css"
+  "question-view.css",
+  "rubric-parser.js"
 ];
 for (const f of coreToPrecheck) {
   copyFileSafe(`packages/core/${f}`, `precheck_public/core/${f}`);
@@ -37,7 +38,8 @@ for (const f of coreToPrecheck) {
 const coreToPortal = [
   "schema-v2.js",
   "curriculum-gdpt2018.js",
-  "question-view.css"
+  "question-view.css",
+  "rubric-parser.js"
 ];
 for (const f of coreToPortal) {
   copyFileSafe(`packages/core/${f}`, `portal/shared/${f}`);
@@ -74,7 +76,10 @@ const syntaxTargets = [
   "services/cloud-core/src/grader.js",
   "services/cloud-core/src/interop.js",
   "services/cloud-core/src/server.js",
-  "tests/security_isolation_gate.mjs"
+  "packages/core/rubric-parser.js",
+  "services/cloud-core/src/essay-engine.js",
+  "tests/security_isolation_gate.mjs",
+  "tests/essay_grading_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -102,13 +107,14 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/7", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/7", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/7", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/7", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/7", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/7", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
-    ["7/7", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"]
+    ["1/8", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/8", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/8", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/8", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/8", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/8", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/8", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
+    ["8/8", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -118,5 +124,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 7/7 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 8/8 CONG KIEM DINH DAT 100% ===");
 }
