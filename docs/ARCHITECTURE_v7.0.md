@@ -18,6 +18,6 @@
 
 ## 3. Lộ trình 4 Vòng
 - **Vòng 1 (`v6.2.1` — ĐÃ HOÀN THÀNH):** 17 môn GDPT 2018 + 5 Họ luật + Smart Guard + Hợp nhất hiển thị `index-v2.html` + Generic Stem Guard + Per-Cell Override + 6/6 Cổng.
-- **Vòng 2 (`v7.0-Core` — HIỆN TẠI):** `services/cloud-core` + PostgreSQL RLS + 7 Phạm vi + Két sắt 3 chế độ + Đa ca Đẳng cấu + Dự phòng + PIN chuyển máy + VnEdu/SMAS + Cổng 7.
-- **Vòng 3 (`v7.1-Essay`):** Bóc tách `structured_rubric`, `Composite Answer` (Gõ/Chụp/Scan PDF QR Phách), Chấm Tự luận 3 tầng + Hiệu chuẩn Bài mẫu neo + Cổng 8.
-- **Vòng 4 (`v7.2-Scale`):** Cụm ngữ liệu chùm, Mẫu Tham số hóa, Web Worker kho >5.000 câu, Item Analytics ($p, D$), Trạm Đệm LAN (`Campus Relay`) + Cổng 9.
+- **Vòng 2 (`v7.0-Core` — HOÀN THÀNH CỤC BỘ):** `services/cloud-core` + PostgreSQL RLS + 7 Phạm vi + Két sắt 3 chế độ + Đa ca Đẳng cấu + Dự phòng + PIN chuyển máy + VnEdu/SMAS + Cổng 7.
+- **Vòng 3 (`v7.1-Essay` — HOÀN THÀNH CỤC BỘ):** Bóc tách `structured_rubric`, `Composite Answer` (Gõ/Chụp/Scan PDF QR Phách), Chấm Tự luận 3 tầng + Hiệu chuẩn Bài mẫu neo + Cổng 8.
+- **Vòng 4 (`v7.2-Scale` — HOÀN THÀNH CỤC BỘ):** Cụm ngữ liệu chùm, Mẫu Tham số hóa, Web Worker kho >5.000 câu, Item Analytics ($p, D$), Trạm Đệm LAN (`Campus Relay`) + Cổng 9.

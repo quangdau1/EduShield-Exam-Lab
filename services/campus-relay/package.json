@@ -1,0 +1,10 @@
+{
+  "name": "edushield-campus-relay",
+  "version": "7.2.0-relay",
+  "type": "module",
+  "private": true,
+  "description": "EduShield v7.2 Encrypted LAN Campus Relay — Zero-Knowledge Prefetch, Tiny DEK Unlock, 100% WAN-Outage Resilience & SHA-256 Receipt Sync",
+  "scripts": {
+    "start": "node src/relay-server.js"
+  }
+}

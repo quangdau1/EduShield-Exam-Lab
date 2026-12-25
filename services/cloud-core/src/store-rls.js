@@ -106,6 +106,7 @@ export class MemoryRlsStore {
       q_type: String(meta.q_type || "mc").toLowerCase(),
       taxonomy_tags: this._clone(meta.taxonomy_tags || { bloom: "NB" }),
       stimulus_id: meta.stimulus_id || null,
+      stimulus_order: Number(meta.stimulus_order || 0),
       variant_group_id: meta.variant_group_id || null,
       variant_locked: Boolean(meta.variant_locked),
       exclusion_group_id: meta.exclusion_group_id || null,
@@ -176,6 +177,15 @@ export class MemoryRlsStore {
       content: this._clone(content),
       keys: this._clone(keys)
     };
+  }
+
+  updateQuestionAnalytics(ctx, questionId, empiricalP, empiricalD) {
+    const school_id = this._requireSchool(ctx);
+    const m = this.qbankMeta.get(questionId);
+    if (!m || m.school_id !== school_id) return null;
+    m.empirical_p = empiricalP;
+    m.empirical_d = empiricalD;
+    return this._clone(m);
   }
 
   updateVariantLock(ctx, questionIds, variantGroupId) {

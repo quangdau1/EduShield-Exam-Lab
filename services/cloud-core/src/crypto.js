@@ -105,3 +105,17 @@ export function buildForensicWatermark(schoolId, vaultId, shiftNo, studentSbd, s
   const sig = sha256Hex(`${schoolId}|${vaultId}|${shiftNo}|${studentSbd}|${sessionId}`).slice(0, 10).toUpperCase();
   return `ES7-${studentSbd}-C${shiftNo}-${sig}`;
 }
+export function unwrapShiftDek(requestSchoolId, encryptedPack, masterKey) {
+  if (!encryptedPack || !encryptedPack.wrapped_dek) throw new Error("Missing wrapped_dek");
+  const kek = deriveSchoolKek(requestSchoolId, masterKey);
+  const dek = aesGcmDec(kek, encryptedPack.wrapped_dek, `kek|${requestSchoolId}`);
+  return dek.toString("base64");
+}
+
+export function decryptCipherWithDek(dekB64, encryptedPack, expectedSchoolId) {
+  if (!dekB64 || !encryptedPack || !encryptedPack.cipher_blob) throw new Error("Missing DEK or cipher_blob");
+  const dek = Buffer.from(String(dekB64), "base64");
+  const aad = `${expectedSchoolId}|${encryptedPack.aad_context || ""}`;
+  const plainBuf = aesGcmDec(dek, encryptedPack.cipher_blob, aad);
+  return JSON.parse(plainBuf.toString("utf8"));
+}

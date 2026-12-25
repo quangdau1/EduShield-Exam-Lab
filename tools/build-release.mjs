@@ -30,7 +30,10 @@ const coreToPrecheck = [
   "curriculum-gdpt2018.js",
   "espkg-exporter.js",
   "question-view.css",
-  "rubric-parser.js"
+  "rubric-parser.js",
+  "parametric-engine.js",
+  "fast-qbank-index.js",
+  "qbank-worker.js"
 ];
 for (const f of coreToPrecheck) {
   copyFileSafe(`packages/core/${f}`, `precheck_public/core/${f}`);
@@ -39,7 +42,10 @@ const coreToPortal = [
   "schema-v2.js",
   "curriculum-gdpt2018.js",
   "question-view.css",
-  "rubric-parser.js"
+  "rubric-parser.js",
+  "parametric-engine.js",
+  "fast-qbank-index.js",
+  "qbank-worker.js"
 ];
 for (const f of coreToPortal) {
   copyFileSafe(`packages/core/${f}`, `portal/shared/${f}`);
@@ -79,7 +85,14 @@ const syntaxTargets = [
   "packages/core/rubric-parser.js",
   "services/cloud-core/src/essay-engine.js",
   "tests/security_isolation_gate.mjs",
-  "tests/essay_grading_gate.mjs"
+  "packages/core/parametric-engine.js",
+  "packages/core/fast-qbank-index.js",
+  "packages/core/qbank-worker.js",
+  "services/cloud-core/src/analytics.js",
+  "services/cloud-core/src/sharding.js",
+  "services/campus-relay/src/relay-server.js",
+  "tests/essay_grading_gate.mjs",
+  "tests/scale_resilience_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -107,14 +120,15 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/8", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/8", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/8", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/8", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/8", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/8", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
-    ["7/8", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
-    ["8/8", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"]
+    ["1/9", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/9", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/9", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/9", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/9", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/9", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/9", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
+    ["8/9", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
+    ["9/9", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -124,5 +138,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 8/8 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 9/9 CONG KIEM DINH DAT 100% ===");
 }

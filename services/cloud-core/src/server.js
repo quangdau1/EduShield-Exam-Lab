@@ -8,6 +8,7 @@ import {
   verifyJwt,
   envelopeEncrypt,
   envelopeDecrypt,
+  unwrapShiftDek,
   buildForensicWatermark
 } from "./crypto.js";
 import { MemoryRlsStore } from "./store-rls.js";
@@ -16,6 +17,7 @@ import { gradeObjectiveSubmission } from "./grader.js";
 import { parseRosterCsv, exportGradesVnEduCsv } from "./interop.js";
 import { parseStructuredRubricFromHdg } from "../../../packages/core/rubric-parser.js";
 import { mergeCompositeAnswer, processScanBatch, evaluateEssayJob } from "./essay-engine.js";
+import { recomputeVaultItemAnalytics } from "./analytics.js";
 
 const DEFAULT_SCORING_POLICY = {
   mc_pts: 0.25,
@@ -140,6 +142,8 @@ export function createCloudCoreServer({
               grade: body.grade || (pkg.meta && pkg.meta.grade) || 8,
               subject_code: body.subject_code || (pkg.meta && pkg.meta.subject_code) || "TOAN",
               folder_path: it.folder_path || body.folder_path || ["Chung"],
+              stimulus_id: it.stimulus_id || null,
+              stimulus_order: Number(it.stimulus_order || 0),
               q_type: it.type || "mc",
               taxonomy_tags: { bloom: it.level || "NB", ...(it.taxonomy_tags || {}) },
               variant_group_id: it.variant_group_id || null,
@@ -872,6 +876,104 @@ export function createCloudCoreServer({
           final_score: job.final_score
         });
         return jsonRes(res, 200, { ok: true, job, submission: updatedSub });
+      }
+
+
+      // ---- 8. VONG 4 (v7.2-SCALE): ITEM ANALYTICS (p, D) & CAMPUS RELAY SYNC ----
+      if (m === "POST" && p === "/v1/analytics/items/recompute") {
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_ANALYTICS" });
+        }
+        const body = await readJsonBody(req);
+        const rep = recomputeVaultItemAnalytics({ store, ctx, vaultId: body.vault_id });
+        return jsonRes(res, 200, { ok: true, ...rep });
+      }
+
+      if (m === "GET" && /^\/v1\/relay\/vaults\/[^/]+\/encrypted-pack$/.test(p)) {
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_RELAY_PREFETCH" });
+        }
+        const vaultId = p.split("/")[4];
+        const vault = store.getVault(ctx, vaultId);
+        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        const shiftNo = Number(url.searchParams.get("shift_no") || 1);
+        const pack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
+        if (!pack) return jsonRes(res, 404, { error: "SHIFT_NOT_FOUND" });
+        // Chi gui goi da ma hoa (0 BYTE ban ro de bai / dap an)
+        return jsonRes(res, 200, {
+          ok: true,
+          school_id: ctx.school_id,
+          vault_id: vaultId,
+          shift_no: shiftNo,
+          policy_snapshot: vault.policy_snapshot,
+          envelope: pack.envelope
+        });
+      }
+
+      if (m === "POST" && /^\/v1\/relay\/vaults\/[^/]+\/release-key$/.test(p)) {
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_RELAY_KEY" });
+        }
+        const vaultId = p.split("/")[4];
+        const vault = store.getVault(ctx, vaultId);
+        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        const body = await readJsonBody(req);
+        const shiftNo = Number(body.shift_no ?? 1);
+        const pack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
+        if (!pack || pack.state !== "RELEASED") return jsonRes(res, 403, { error: "SHIFT_NOT_RELEASED" });
+        const dekB64 = unwrapShiftDek(ctx.school_id, pack.envelope, masterKey);
+        store.appendAudit(ctx, "RELAY_DEK_RELEASED", vaultId, { shift_no: shiftNo, relay_id: body.relay_id || "unknown" });
+        // Chuoi khoa cuc nho (~44B base64) — gui qua 4G trong 0.1s, khong lo School KEK
+        return jsonRes(res, 200, { ok: true, shift_no: shiftNo, dek_b64: dekB64 });
+      }
+
+      if (m === "POST" && p === "/v1/relay/sync-submissions") {
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
+          return jsonRes(res, 403, { error: "FORBIDDEN_RELAY_SYNC" });
+        }
+        const body = await readJsonBody(req);
+        const records = Array.isArray(body.records) ? body.records : [];
+        const synced = [];
+
+        for (const rec of records) {
+          const expectedHash = sha256Hex(canonicalJson(rec.payload));
+          if (expectedHash !== rec.relay_receipt_sha256) {
+            return jsonRes(res, 400, { error: "RELAY_RECEIPT_TAMPERED", session_id: rec.payload && rec.payload.session_id });
+          }
+          const pl = rec.payload;
+          const vault = store.getVault(ctx, pl.vault_id);
+          if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+          const targetPack = pl.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === pl.shift_no);
+          const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
+          const codePack = dec.codes.find(c => c.exam_code === pl.exam_code);
+
+          const keysByQid = {};
+          for (const qid of codePack.question_ids) {
+            const b = store.getInternalQuestionBundle(ctx, qid);
+            if (b) keysByQid[qid] = b.keys;
+          }
+          const graded = gradeObjectiveSubmission({
+            codePack,
+            policySnapshot: vault.policy_snapshot,
+            keysByQid,
+            studentAnswers: pl.answers || {}
+          });
+          const phachId = "PH-" + sha256Hex(`${ctx.school_id}|${pl.session_id}|${pl.student_sbd}`).slice(0, 8).toUpperCase();
+          const sub = store.saveSubmission(ctx, {
+            submission_id: crypto.randomUUID(),
+            session_id: pl.session_id,
+            vault_id: pl.vault_id,
+            student_sbd: pl.student_sbd,
+            class_id: pl.class_id || "LAN",
+            phach_id: phachId,
+            relay_receipt_sha256: rec.relay_receipt_sha256,
+            ...graded,
+            submitted_at: pl.submitted_at
+          });
+          synced.push(sub);
+        }
+        store.appendAudit(ctx, "RELAY_BATCH_SYNCED", body.vault_id || "multi", { relay_id: body.relay_id, count: synced.length });
+        return jsonRes(res, 200, { ok: true, synced_count: synced.length, submissions: synced });
       }
 
       return jsonRes(res, 404, { error: "NOT_FOUND" });

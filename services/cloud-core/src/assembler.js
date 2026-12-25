@@ -42,6 +42,7 @@ function cellMatches(bundle, cell) {
   if (cell.q_type && m.q_type !== String(cell.q_type).toLowerCase()) return false;
   if (cell.bloom && String((m.taxonomy_tags && m.taxonomy_tags.bloom) || "").toUpperCase() !== String(cell.bloom).toUpperCase()) return false;
   if (cell.lesson && !(m.folder_path || []).includes(cell.lesson)) return false;
+  if (cell.stimulus_only && !m.stimulus_id) return false;
   return true;
 }
 
@@ -52,6 +53,24 @@ function countDistinctSlots(bundles) {
     if (!reps.some(r => areVariantSiblings(r, p))) reps.push(p);
   }
   return reps.length;
+}
+
+function buildAtomicUnits(candidates, allBundles) {
+  const units = [];
+  const seenStim = new Set();
+  for (const b of candidates) {
+    const sid = b.meta.stimulus_id;
+    if (!sid) {
+      units.push({ stimulus_id: null, items: [b] });
+    } else if (!seenStim.has(sid)) {
+      seenStim.add(sid);
+      const group = allBundles
+        .filter(x => x.meta.stimulus_id === sid)
+        .sort((a, b2) => Number(a.meta.stimulus_order || 0) - Number(b2.meta.stimulus_order || 0));
+      units.push({ stimulus_id: sid, items: group });
+    }
+  }
+  return units;
 }
 
 function pickOneShift({ allBundles, cells, allowDupSet, priorShiftUsedIds, targetDurationSec, rng }) {
@@ -71,21 +90,26 @@ function pickOneShift({ allBundles, cells, allowDupSet, priorShiftUsedIds, targe
       const cellKey = cell.key || `${cell.lesson || "*"}~${cell.q_type || "*"}~${cell.bloom || "*"}`;
       const unlocked = allowDupSet.has(cellKey);
       const candidates = allBundles.filter(b => cellMatches(b, cell) && !usedIds.has(b.meta.id));
+      const units = buildAtomicUnits(candidates, allBundles);
 
-      // Uu tien cau chua dung o cac ca truoc de xoay vong bien the giua cac ca thi
-      const fresh = seededShuffle(candidates.filter(b => !priorShiftUsedIds.has(b.meta.id)), rng);
-      const reused = seededShuffle(candidates.filter(b => priorShiftUsedIds.has(b.meta.id)), rng);
-      const ordered = [...fresh, ...reused];
+      const freshUnits = seededShuffle(units.filter(u => u.items.every(x => !priorShiftUsedIds.has(x.meta.id))), rng);
+      const reusedUnits = seededShuffle(units.filter(u => u.items.some(x => priorShiftUsedIds.has(x.meta.id))), rng);
+      const orderedUnits = [...freshUnits, ...reusedUnits];
 
       const chosen = [];
-      for (const b of ordered) {
+      for (const u of orderedUnits) {
         if (chosen.length >= need) break;
-        if (b.meta.exclusion_group_id && usedExclusions.has(b.meta.exclusion_group_id)) continue;
-        if (!unlocked && pickedProfiles.some(p => areVariantSiblings(p, b._profile))) continue;
-        chosen.push(b);
-        usedIds.add(b.meta.id);
-        pickedProfiles.push(b._profile);
-        if (b.meta.exclusion_group_id) usedExclusions.add(b.meta.exclusion_group_id);
+        if (chosen.length + u.items.length > need) continue; // Khong bao gio xe le cum ngu lieu chum
+        if (u.items.some(b => usedIds.has(b.meta.id))) continue;
+        if (u.items.some(b => b.meta.exclusion_group_id && usedExclusions.has(b.meta.exclusion_group_id))) continue;
+        if (!unlocked && u.items.some(b => pickedProfiles.some(p => areVariantSiblings(p, b._profile)))) continue;
+
+        for (const b of u.items) {
+          chosen.push(b);
+          usedIds.add(b.meta.id);
+          pickedProfiles.push(b._profile);
+          if (b.meta.exclusion_group_id) usedExclusions.add(b.meta.exclusion_group_id);
+        }
       }
 
       if (chosen.length < need) {
@@ -106,7 +130,6 @@ function pickOneShift({ allBundles, cells, allowDupSet, priorShiftUsedIds, targe
       continue;
     }
 
-    // Cham diem da muc tieu: do moi so voi ca truoc + sat thoi luong + can bang do kho p
     const reusePenalty = picked.filter(b => priorShiftUsedIds.has(b.meta.id)).length * 25;
     const totalSec = picked.reduce((s, b) => s + Number(b.meta.estimated_sec || 90), 0);
     const durPenalty = Math.abs(totalSec - targetDurationSec) / 60;
@@ -119,6 +142,28 @@ function pickOneShift({ allBundles, cells, allowDupSet, priorShiftUsedIds, targe
     }
   }
   return best;
+}
+
+// Dao de giu nguyen khoi cum ngu lieu chum (stimulus_id) lien mach theo dung thu tu cau con
+function shufflePreservingStimulusBlocks(picked, rng) {
+  const blocks = [];
+  const stimMap = new Map();
+  for (const b of picked) {
+    const sid = b.meta.stimulus_id;
+    if (!sid) {
+      blocks.push([b]);
+    } else if (!stimMap.has(sid)) {
+      const grp = [b];
+      stimMap.set(sid, grp);
+      blocks.push(grp);
+    } else {
+      stimMap.get(sid).push(b);
+    }
+  }
+  for (const grp of stimMap.values()) {
+    grp.sort((a, b) => Number(a.meta.stimulus_order || 0) - Number(b.meta.stimulus_order || 0));
+  }
+  return seededShuffle(blocks, rng).flat();
 }
 
 export function assembleMultiShiftVaults({
@@ -135,7 +180,6 @@ export function assembleMultiShiftVaults({
   const allowDupSet = new Set(allowDupCells || []);
   const rng = mulberry32(Number(seed) >>> 0);
 
-  // Tinh Pool Depth Index (do day kho an toan)
   let minDepth = Infinity;
   for (const cell of cells) {
     const need = Number(cell.count || 0);
@@ -171,11 +215,11 @@ export function assembleMultiShiftVaults({
 
     for (const b of res.picked) priorShiftUsedIds.add(b.meta.id);
 
-    // Sinh nhieu ma de (101, 102... / R01...) bang cach tron thu tu cau & phuong an
     const codes = [];
     for (let c = 1; c <= Math.max(1, Number(codesPerShift)); c++) {
       const codeName = isReserve ? `R0${c}` : `${s}0${c}`;
-      const shuffledQs = seededShuffle(res.picked, rng).map((b, idx) => {
+      const orderedBundles = shufflePreservingStimulusBlocks(res.picked, rng);
+      const shuffledQs = orderedBundles.map((b, idx) => {
         const q = {
           order: idx + 1,
           question_id: b.meta.id,
@@ -184,11 +228,12 @@ export function assembleMultiShiftVaults({
           subject_code: b.meta.subject_code,
           folder_path: b.meta.folder_path,
           taxonomy_tags: b.meta.taxonomy_tags,
+          stimulus_id: b.meta.stimulus_id || null,
+          stimulus_order: Number(b.meta.stimulus_order || 0),
           variant_group_id: b.meta.variant_group_id || null,
           stem_html: b.content.stem_html,
           options_json: b.content.options_json
         };
-        // Xao phuong an cho MC nhung luu ban do option_perm de cham dung tren may chu
         let option_perm = null;
         if (q.q_type === "mc" && Array.isArray(q.options_json) && q.options_json.length > 1) {
           const idxs = q.options_json.map((_, i) => i);
@@ -202,7 +247,6 @@ export function assembleMultiShiftVaults({
         exam_code: codeName,
         question_ids: shuffledQs.map(x => x.cleanQuestion.question_id),
         option_perms: Object.fromEntries(shuffledQs.filter(x => x.option_perm).map(x => [x.cleanQuestion.question_id, x.option_perm])),
-        // clean_questions TUYET DOI 0 BYTE dap an / HDG
         clean_questions: shuffledQs.map(x => x.cleanQuestion)
       });
     }
