@@ -219,6 +219,99 @@ async function runExamDomCheck() {
   }
 }
 
+async function runPrecheckUiCheck() {
+  const exe = findBrowser();
+  if (!exe) { check("M7: Tim trinh duyet Chrome/Edge", false, "Khong thay trinh duyet"); return; }
+  const mime = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png" };
+  const preDir = path.join(root, "precheck_public");
+  const server = http.createServer((req, res) => {
+    const cleanUrl = decodeURIComponent((req.url || "/").split("?")[0]);
+    const filePath = path.join(preDir, cleanUrl === "/" ? "index.html" : cleanUrl);
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) { res.writeHead(404); res.end("404"); return; }
+    res.writeHead(200, { "Content-Type": mime[path.extname(filePath).toLowerCase()] || "application/octet-stream" });
+    fs.createReadStream(filePath).pipe(res);
+  });
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const dbgPort = 19822 + Math.floor(Math.random() * 400);
+  const tmpProfile = path.join(root, "_backups/_tmp_cdp_v621_pre");
+  fs.rmSync(tmpProfile, { recursive: true, force: true });
+  const proc = spawn(exe, [
+    "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+    `--remote-debugging-port=${dbgPort}`, `--user-data-dir=${tmpProfile}`,
+    `http://127.0.0.1:${port}/index.html`
+  ], { stdio: "ignore" });
+
+  let ws = null;
+  try {
+    let target = null;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const list = await (await fetch(`http://127.0.0.1:${dbgPort}/json/list`)).json();
+        target = list.find(x => x.type === "page" && x.webSocketDebuggerUrl);
+        if (target) break;
+      } catch {}
+      await new Promise(r => setTimeout(r, 150));
+    }
+    if (!target) throw new Error("Khong ket noi duoc CDP Precheck");
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    let msgId = 1;
+    const pending = new Map();
+    const jsErrors = [];
+    ws.onmessage = ev => {
+      const d = JSON.parse(ev.data);
+      if (d.method === "Runtime.exceptionThrown") jsErrors.push(JSON.stringify(d.params));
+      if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); }
+    };
+    const send = (method, params = {}) => new Promise(res => {
+      const id = msgId++;
+      pending.set(id, res);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+    await send("Runtime.enable");
+    const evalJs = async expr => {
+      const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+      return r && r.result && r.result.result ? r.result.result.value : null;
+    };
+
+    for (let i = 0; i < 60; i++) {
+      const ready = await evalJs("Boolean(window.__esPrecheckApi && window.__esPrecheckApi.getSubjects && window.__esPrecheckApi.getSubjects().length >= 17)");
+      if (ready) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+
+    const uiRes = await evalJs(`(async () => {
+      const sel = document.getElementById("subjectProfileSel");
+      const optCount = sel ? sel.querySelectorAll("option").length : 0;
+      const grpCount = sel ? sel.querySelectorAll("optgroup").length : 0;
+      const selWidth = sel ? Math.round(sel.getBoundingClientRect().width) : 999;
+      await window.__esPrecheckApi.setSubject("VAN");
+      const stVan = window.__esPrecheckApi.getState();
+      await window.__esPrecheckApi.setSubject("AM_NHAC");
+      const stArt = window.__esPrecheckApi.getState();
+      const btnPol = document.getElementById("btnPolicyIo");
+      if (btnPol) btnPol.click();
+      const modalOpen = Boolean(document.getElementById("polExport") && document.getElementById("polImportFile"));
+      return { optCount, grpCount, selWidth, vanFam: stVan.ruleFamily, artFam: stArt.ruleFamily, modalOpen };
+    })()`);
+
+    check(
+      "M7: Chrome that tren Tram Tien kiem (17 mon / 5 optgroup, width < 220px, doi mon VAN/AM_NHAC dung ho luat, nut Policy JSON hoat dong)",
+      Boolean(jsErrors.length === 0 && uiRes && uiRes.optCount === 17 && uiRes.grpCount === 5 &&
+        uiRes.selWidth < 220 && uiRes.vanFam === "social_humanities" && uiRes.artFam === "arts_practice" && uiRes.modalOpen),
+      JSON.stringify({ jsErrors, uiRes })
+    );
+  } finally {
+    try { if (ws) ws.close(); } catch {}
+    try { proc.kill("SIGKILL"); } catch {}
+    server.close();
+    await new Promise(r => setTimeout(r, 250));
+    try { fs.rmSync(tmpProfile, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }); } catch {}
+  }
+}
+
 await runExamDomCheck();
+await runPrecheckUiCheck();
 console.log(`\n=== KET QUA CONG 6 (MULTIDISCIPLINARY & EXAM DOM): ${passed} PASS / ${failed} FAIL ===`);
 if (failed > 0) process.exit(1);
