@@ -67,7 +67,14 @@ const syntaxTargets = [
   "tools/batch-precheck.mjs",
   "tools/build-release.mjs",
   "tests/variant_draw_gate.mjs",
-  "tests/multidisciplinary_gate.mjs"
+  "tests/multidisciplinary_gate.mjs",
+  "services/cloud-core/src/crypto.js",
+  "services/cloud-core/src/store-rls.js",
+  "services/cloud-core/src/assembler.js",
+  "services/cloud-core/src/grader.js",
+  "services/cloud-core/src/interop.js",
+  "services/cloud-core/src/server.js",
+  "tests/security_isolation_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -95,12 +102,13 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/6", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/6", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/6", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/6", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/6", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/6", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"]
+    ["1/7", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/7", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/7", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/7", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/7", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/7", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/7", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -110,5 +118,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 6/6 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 7/7 CONG KIEM DINH DAT 100% ===");
 }
