@@ -207,8 +207,10 @@
             <input id="prCompSec" type="number" value="120" style="width:80px" />
           </div>
           <div class="v7-row">
+            <button id="btnLoadSessions" class="btn btn-outline btn-sm">🔄 Tải DS phiên đang thi</button>
             <button id="btnIssuePin" class="btn btn-primary btn-sm">🔑 Cấp PIN 6 số (hiệu lực 60s)</button>
           </div>
+          <div id="activeSessionsWrap" style="margin-bottom:8px;font-size:12.5px"></div>
           <div id="pinDisplayBox" style="font-size:26px;font-weight:800;letter-spacing:4px;color:#1d4ed8;margin:6px 0">------</div>
           <div id="prOut" class="v7-out">Nhập Session ID để cấp PIN chuyển máy tức thời.</div>
         </div>
@@ -480,6 +482,22 @@
     };
 
     // TAB 4: PIN 6 SO & RELAY LAN
+    $("btnLoadSessions").onclick = async () => {
+      try {
+        const vid = $("actVaultId").value.trim() || currentVaultId;
+        const r = await client.listSessions(vid);
+        const wrap = $("activeSessionsWrap");
+        if (!r.items || !r.items.length) {
+          wrap.textContent = "Chưa có thí sinh nào vào phòng thi.";
+          return;
+        }
+        const rows = r.items.map(it => `<tr><td><b>${it.student_sbd}</b> (${it.class_id})</td><td>${it.status}</td><td><code>${it.session_id.slice(0,8)}...</code></td><td><button type="button" class="btn btn-outline btn-sm js-pick-sess" data-sid="${it.session_id}">Chọn</button></td></tr>`).join("");
+        wrap.innerHTML = `<table class="v7-tbl"><thead><tr><th>SBD / Lớp</th><th>Trạng thái</th><th>Phiên</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table>`;
+        wrap.querySelectorAll(".js-pick-sess").forEach(b => {
+          b.onclick = () => { $("prSessionId").value = b.dataset.sid; };
+        });
+      } catch (e) { $("prOut").textContent = "LỖI: " + e.message; }
+    };
     $("btnIssuePin").onclick = async () => {
       try {
         const r = await client.issueTransferPin($("prSessionId").value.trim(), Number($("prCompSec").value || 120));

@@ -480,6 +480,27 @@ export function createCloudCoreServer({
       }
 
       // ---- 5. EXAM SESSIONS (SINGLE LEASE + TRANSFER PIN 6 SO + WATERMARK + SERVER GRADING) ----
+      if (m === "GET" && p === "/v1/sessions") {
+        if (!hasScope(ctx, "proctor") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "school_admin")) {
+          return sendJson(403, { error: "FORBIDDEN_LIST_SESSIONS" });
+        }
+        const vid = url.searchParams.get("vault_id") || "";
+        const rows = await store.listSessions(ctx, vid ? { vault_id: vid } : {});
+        // Tra danh sach phien mu de 100% cho Tram Giam thi
+        const items = rows.map(r => ({
+          session_id: r.session_id,
+          vault_id: r.vault_id,
+          shift_no: r.shift_no,
+          exam_code: r.exam_code,
+          student_sbd: r.student_sbd,
+          class_id: r.class_id,
+          status: r.status,
+          extra_time_sec: Number(r.extra_time_sec || 0),
+          started_at: r.started_at || null
+        }));
+        return sendJson(200, { ok: true, count: items.length, items });
+      }
+
       if (m === "POST" && p === "/v1/sessions/start") {
         const body = await readJsonBody(req);
         const vault = await store.getVault(ctx, body.vault_id);
@@ -576,12 +597,32 @@ export function createCloudCoreServer({
         sess.transfer_pin_exp = null;
         await store.saveSession(ctx, sess);
         await store.appendAudit(ctx, "SESSION_TRANSFERRED", sessionId, { student_sbd: sess.student_sbd });
-        return sendJson(200, {
+        const __baseClaim = {
           ok: true,
           lease_id: newLeaseId,
           draft_answers: sess.draft_answers,
           extra_time_sec: sess.extra_time_sec,
           watermark_code: sess.watermark_code
+        };
+        let __resumeQuestions = [];
+        try {
+          const __v = await store.getVault(ctx, sess.vault_id);
+          const __tp = __v && (sess.shift_no === 0 ? __v.reserve_pack : (__v.shift_packs || []).find(x => x.shift_no === sess.shift_no));
+          if (__tp && __tp.envelope) {
+            const __dec = envelopeDecrypt(ctx.school_id, __tp.envelope, masterKey);
+            const __cp = (__dec.codes || []).find(c => c.exam_code === sess.exam_code);
+            if (__cp && Array.isArray(__cp.clean_questions)) __resumeQuestions = __cp.clean_questions;
+          }
+        } catch {}
+        const __phachId = "PH-" + sha256Hex(`${ctx.school_id}|${sess.session_id}|${sess.student_sbd}`).slice(0, 8).toUpperCase();
+        return sendJson(200, {
+          ...__baseClaim,
+          vault_id: sess.vault_id,
+          shift_no: sess.shift_no,
+          exam_code: sess.exam_code,
+          student_sbd: sess.student_sbd,
+          phach_id: __phachId,
+          questions: __resumeQuestions
         });
       }
 

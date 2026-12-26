@@ -81,6 +81,7 @@ export class CloudCoreClient {
   attachHomeroomSlot(campaignId, payload) { return this.rawFetch(this.cloudUrl, "POST", `/v1/homeroom/campaigns/${encodeURIComponent(campaignId)}/attach`, payload); }
   getHomeroomAnalytics(classId) { return this.rawFetch(this.cloudUrl, "GET", `/v1/analytics/homeroom/${encodeURIComponent(classId)}`); }
 
+  listSessions(vaultId = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/sessions" + (vaultId ? `?vault_id=${encodeURIComponent(vaultId)}` : "")); }
   issueTransferPin(sessionId, compensateSec = 120) { return this.rawFetch(this.cloudUrl, "POST", `/v1/sessions/${encodeURIComponent(sessionId)}/transfer-pin`, { compensate_sec: Number(compensateSec) }); }
   uploadScanBatch(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/scan-batches", payload); }
   saveGradingAnchors(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/anchors", payload); }

@@ -1668,12 +1668,22 @@
           const sid = $("v7TransferSess").value.trim();
           const pin = $("v7TransferPin").value.trim();
           const res = await v7Api("POST", `/v1/sessions/${encodeURIComponent(sid)}/claim-transfer`, { pin });
+          v7State.active = true;
           v7State.sessionId = sid;
           v7State.leaseId = res.lease_id;
-          v7State.answers = res.draft_answers || {};
+          if (res.exam_code) v7State.examCode = res.exam_code;
+          if (res.phach_id) v7State.phachId = res.phach_id;
+          if (res.student_sbd && $("v7Sbd")) $("v7Sbd").value = res.student_sbd;
+          v7State.answers = { ...(res.draft_answers || {}) };
           v7State.extraTimeSec = Number(res.extra_time_sec || 0);
           v7State.watermark = res.watermark_code || "";
-          paintWatermark(v7State.watermark);
+          if (Array.isArray(res.questions) && res.questions.length) {
+            v7State.questions = res.questions;
+            renderV7Exam();
+          } else {
+            paintWatermark(v7State.watermark);
+            if ($("hudTimer")) $("hudTimer").textContent = `+${v7State.extraTimeSec}s bù`;
+          }
           $("v7JoinMsg").style.color = "#15803d";
           $("v7JoinMsg").textContent = `✅ Đã nhận lại phiên thi (+${v7State.extraTimeSec}s bù giờ, khôi phục ${Object.keys(v7State.answers).length} câu nháp)!`;
           return res;

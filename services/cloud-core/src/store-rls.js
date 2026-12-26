@@ -239,6 +239,18 @@ export class MemoryRlsStore {
     return this._clone(rec);
   }
 
+  listSessions(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const sess of this.sessions.values()) {
+      if (sess.school_id !== school_id) continue;
+      if (filters.vault_id && sess.vault_id !== filters.vault_id) continue;
+      if (filters.status && sess.status !== filters.status) continue;
+      out.push(this._clone(sess));
+    }
+    return out;
+  }
+
   getSession(ctx, sessionId) {
     const school_id = this._requireSchool(ctx);
     const s = this.sessions.get(sessionId);
@@ -539,6 +551,16 @@ export class PostgresRlsStore {
         [sess.session_id, sid, sess.vault_id, sess.shift_no, sess.exam_code, sess.student_sbd, sess.class_id, sess.active_lease_id, sess.watermark_code, Number(sess.extra_time_sec || 0), JSON.stringify(sess.draft_answers || {}), sess.transfer_pin_hash || null, sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp) : null, sess.status, sess.submitted_at || null]
       );
       return { ...sess, school_id: sid };
+    });
+  }
+
+  async listSessions(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c) => {
+      const where = []; const args = [];
+      if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
+      if (filters.status) { args.push(filters.status); where.push("status = $" + args.length); }
+      const r = await c.query("SELECT * FROM exam_sessions" + (where.length ? (" WHERE " + where.join(" AND ")) : "") + " ORDER BY started_at DESC", args);
+      return (r.rows || []).map(row => ({ ...row, draft_answers: row.draft_answers_json || {} }));
     });
   }
 
