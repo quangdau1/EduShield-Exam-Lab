@@ -586,6 +586,14 @@ export class PostgresRlsStore {
          ON CONFLICT (vault_id) DO UPDATE SET seal_manifest = EXCLUDED.seal_manifest, shift_packs_json = EXCLUDED.shift_packs_json, reserve_pack_json = EXCLUDED.reserve_pack_json`,
         [vault.vault_id, sid, vault.academic_year_id, vault.scope_id, vault.visibility_mode, JSON.stringify(vault.seal_manifest), JSON.stringify(vault.policy_snapshot), JSON.stringify(vault.shift_packs), vault.reserve_pack ? JSON.stringify(vault.reserve_pack) : null, vault.created_by || ctx.uid]
       );
+      const rc = String(vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || "").trim().toUpperCase();
+      if (rc) {
+        await c.query(
+          `INSERT INTO room_code_directory (room_code, school_id, vault_id) VALUES ($1,$2,$3)
+           ON CONFLICT (room_code) DO UPDATE SET school_id = EXCLUDED.school_id, vault_id = EXCLUDED.vault_id`,
+          [rc, sid, vault.vault_id]
+        );
+      }
       return { ...vault, school_id: sid };
     });
   }
@@ -627,8 +635,20 @@ export class PostgresRlsStore {
   }
 
   async findVaultByRoomCodeGlobal(code, schoolId = "") {
-    if (!schoolId) return null;
-    return this.findVaultByRoomCode({ school_id: schoolId, uid: "system_room_join" }, code);
+    const target = String(code || "").trim().toUpperCase();
+    if (!target) return null;
+    let sid = String(schoolId || "").trim();
+    if (!sid && this.pool && typeof this.pool.connect === "function") {
+      const client = await this.pool.connect();
+      try {
+        const r = await client.query("SELECT school_id, vault_id FROM room_code_directory WHERE room_code = $1 LIMIT 1", [target]);
+        if (r && r.rows && r.rows[0] && r.rows[0].school_id) sid = String(r.rows[0].school_id);
+      } finally {
+        client.release();
+      }
+    }
+    if (!sid) return null;
+    return this.findVaultByRoomCode({ school_id: sid, uid: "system_room_join" }, target);
   }
 
   async deleteDrillVaults(ctx) {
@@ -667,13 +687,32 @@ export class PostgresRlsStore {
     });
   }
 
+  _hydratePgSession(row) {
+    if (!row) return null;
+    return {
+      ...row,
+      draft_answers: row.draft_answers_json || {},
+      draft_essay_answers: row.draft_essay_answers_json || {},
+      server_deadline_ms: row.server_deadline_ms ? Number(row.server_deadline_ms) : null,
+      answered_count: Number(row.answered_count || 0)
+    };
+  }
+
   async saveSession(ctx, sess) {
     return this.withTenantTx(ctx, async (c, sid) => {
       await c.query(
-        `INSERT INTO exam_sessions (session_id, school_id, vault_id, shift_no, exam_code, student_sbd, class_id, active_lease_id, watermark_code, extra_time_sec, draft_answers_json, transfer_pin_hash, transfer_pin_exp, status, submitted_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-         ON CONFLICT (session_id) DO UPDATE SET active_lease_id = EXCLUDED.active_lease_id, extra_time_sec = EXCLUDED.extra_time_sec, draft_answers_json = EXCLUDED.draft_answers_json, transfer_pin_hash = EXCLUDED.transfer_pin_hash, transfer_pin_exp = EXCLUDED.transfer_pin_exp, status = EXCLUDED.status, submitted_at = EXCLUDED.submitted_at`,
-        [sess.session_id, sid, sess.vault_id, sess.shift_no, sess.exam_code, sess.student_sbd, sess.class_id, sess.active_lease_id, sess.watermark_code, Number(sess.extra_time_sec || 0), JSON.stringify(sess.draft_answers || {}), sess.transfer_pin_hash || null, sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp) : null, sess.status, sess.submitted_at || null]
+        `INSERT INTO exam_sessions (session_id, school_id, vault_id, shift_no, exam_code, student_sbd, class_id, active_lease_id, watermark_code, phach_id, extra_time_sec, server_deadline_ms, last_heartbeat_at, answered_count, draft_answers_json, draft_essay_answers_json, transfer_pin_hash, transfer_pin_exp, status, submitted_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+         ON CONFLICT (session_id) DO UPDATE SET active_lease_id = EXCLUDED.active_lease_id, phach_id = EXCLUDED.phach_id, extra_time_sec = EXCLUDED.extra_time_sec, server_deadline_ms = EXCLUDED.server_deadline_ms, last_heartbeat_at = EXCLUDED.last_heartbeat_at, answered_count = EXCLUDED.answered_count, draft_answers_json = EXCLUDED.draft_answers_json, draft_essay_answers_json = EXCLUDED.draft_essay_answers_json, transfer_pin_hash = EXCLUDED.transfer_pin_hash, transfer_pin_exp = EXCLUDED.transfer_pin_exp, status = EXCLUDED.status, submitted_at = EXCLUDED.submitted_at`,
+        [
+          sess.session_id, sid, sess.vault_id, sess.shift_no, sess.exam_code, sess.student_sbd, sess.class_id,
+          sess.active_lease_id, sess.watermark_code, sess.phach_id || null,
+          Number(sess.extra_time_sec || 0), sess.server_deadline_ms ? Number(sess.server_deadline_ms) : null,
+          sess.last_heartbeat_at ? new Date(sess.last_heartbeat_at) : new Date(), Number(sess.answered_count || 0),
+          JSON.stringify(sess.draft_answers || {}), JSON.stringify(sess.draft_essay_answers || {}),
+          sess.transfer_pin_hash || null, sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp) : null,
+          sess.status, sess.submitted_at || null
+        ]
       );
       return { ...sess, school_id: sid };
     });
@@ -685,7 +724,7 @@ export class PostgresRlsStore {
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
       if (filters.status) { args.push(filters.status); where.push("status = $" + args.length); }
       const r = await c.query("SELECT * FROM exam_sessions" + (where.length ? (" WHERE " + where.join(" AND ")) : "") + " ORDER BY started_at DESC", args);
-      return (r.rows || []).map(row => ({ ...row, draft_answers: row.draft_answers_json || {} }));
+      return (r.rows || []).map(row => this._hydratePgSession(row));
     });
   }
 
@@ -693,17 +732,17 @@ export class PostgresRlsStore {
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM exam_sessions WHERE session_id = $1", [sessionId]);
       const row = r.rows && r.rows[0];
-      return row ? { ...row, draft_answers: row.draft_answers_json || {} } : null;
+      return this._hydratePgSession(row);
     });
   }
 
   async saveSubmission(ctx, sub) {
     return this.withTenantTx(ctx, async (c, sid) => {
       await c.query(
-        `INSERT INTO submissions (submission_id, school_id, session_id, vault_id, student_sbd, class_id, phach_id, objective_score, essay_score, total_score, grading_state, breakdown_json)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-         ON CONFLICT (submission_id) DO UPDATE SET essay_score = EXCLUDED.essay_score, total_score = EXCLUDED.total_score, grading_state = EXCLUDED.grading_state`,
-        [sub.submission_id, sid, sub.session_id, sub.vault_id, sub.student_sbd, sub.class_id, sub.phach_id, sub.objective_score, sub.essay_score, sub.total_score, sub.grading_state, JSON.stringify(sub.breakdown || [])]
+        `INSERT INTO submissions (submission_id, school_id, session_id, vault_id, student_sbd, class_id, phach_id, objective_score, essay_score, total_score, grading_state, late_submission, breakdown_json)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         ON CONFLICT (submission_id) DO UPDATE SET essay_score = EXCLUDED.essay_score, total_score = EXCLUDED.total_score, grading_state = EXCLUDED.grading_state, late_submission = EXCLUDED.late_submission`,
+        [sub.submission_id, sid, sub.session_id, sub.vault_id, sub.student_sbd, sub.class_id, sub.phach_id, sub.objective_score, sub.essay_score, sub.total_score, sub.grading_state, Boolean(sub.late_submission), JSON.stringify(sub.breakdown || [])]
       );
       return { ...sub, school_id: sid };
     });

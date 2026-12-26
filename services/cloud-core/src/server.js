@@ -51,12 +51,69 @@ function jsonRes(res, status, data, corsHeaders = {}) {
   res.end(body);
 }
 
-async function readJsonBody(req) {
-  const chunks = [];
-  for await (const ch of req) chunks.push(ch);
-  const raw = Buffer.concat(chunks).toString("utf8").trim();
-  if (!raw) return {};
-  return JSON.parse(raw);
+function readJsonBody(req, maxBytes = 512 * 1024) {
+  return new Promise((resolve, reject) => {
+    const cl = Number(req.headers && req.headers["content-length"]);
+    let exceeded = Number.isFinite(cl) && cl > maxBytes;
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    let drainTimer = null;
+
+    const fail413 = () => {
+      if (settled) return;
+      settled = true;
+      if (drainTimer) clearTimeout(drainTimer);
+      reject(Object.assign(new Error("PAYLOAD_TOO_LARGE"), { status: 413, max_bytes: maxBytes }));
+    };
+
+    if (exceeded) {
+      drainTimer = setTimeout(fail413, 150);
+    }
+
+    req.on("data", (ch) => {
+      totalBytes += ch.length;
+      if (exceeded) {
+        if (totalBytes > 16 * 1024 * 1024) fail413();
+        return; // Xa bo luong thua o muc O(1) RAM, khong giu byte nao
+      }
+      if (totalBytes > maxBytes) {
+        exceeded = true;
+        chunks.length = 0;
+        drainTimer = setTimeout(fail413, 150);
+        return;
+      }
+      chunks.push(ch);
+    });
+
+    req.on("end", () => {
+      if (settled) return;
+      if (exceeded) return fail413();
+      settled = true;
+      const raw = Buffer.concat(chunks).toString("utf8").trim();
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(Object.assign(new Error("INVALID_JSON_BODY"), { status: 400 }));
+      }
+    });
+
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      if (drainTimer) clearTimeout(drainTimer);
+      reject(err);
+    });
+  });
+}
+
+function sanitizeCsvCell(v) {
+  const s = String(v ?? "");
+  const safe = /^[=+\-@\t\r]/.test(s) ? ("'" + s) : s;
+  return (safe.includes(",") || safe.includes('"') || safe.includes("\n"))
+    ? '"' + safe.replace(/"/g, '""') + '"'
+    : safe;
 }
 
 function makeRoomCode(vaultId) {
@@ -237,6 +294,46 @@ export function createCloudCoreServer({
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
   const submittingLocks = new Map();
+  async function reconcilePendingEssays(ctx, vaultId = "") {
+    const subs = await store.listSubmissions(ctx, vaultId ? { vault_id: vaultId } : {});
+    const pendingSubs = (subs || []).filter(sub => sub.grading_state === "AWAITING_ESSAY_GRADING");
+    const existingJobs = await store.listGradingJobs(ctx, vaultId ? { vault_id: vaultId } : {});
+    const doneKeys = new Set((existingJobs || []).map(j => `${j.phach_id}:${j.question_id}`));
+    const vaultsSeen = new Map();
+    let requeued = 0;
+
+    for (const sub of pendingSubs) {
+      if (!vaultsSeen.has(sub.vault_id)) {
+        const v = await store.getVault(ctx, sub.vault_id);
+        const ans = await store.listEssayAnswersByVault(ctx, sub.vault_id);
+        vaultsSeen.set(sub.vault_id, { vault: v, ans: ans || [] });
+      }
+      const pack = vaultsSeen.get(sub.vault_id);
+      if (!pack || !pack.vault) continue;
+      const gMode = (pack.vault.policy_snapshot && pack.vault.policy_snapshot.essay_grading_mode) || "AI_DRAFT_HUMAN_APPROVE";
+      const myEssays = pack.ans.filter(a => a.phach_id === sub.phach_id);
+      for (const ea of myEssays) {
+        const key = `${ea.phach_id}:${ea.question_id}`;
+        if (doneKeys.has(key)) continue;
+        doneKeys.add(key);
+        requeued++;
+        const bgCtx = { ...ctx };
+        const bgVid = sub.vault_id;
+        gradingPool.enqueue(async () => {
+          const qb = await store.getInternalQuestionBundle(bgCtx, ea.question_id);
+          const anc = await store.getGradingAnchors(bgCtx, bgVid, ea.question_id);
+          const ev = await evaluateEssayJobAsync({
+            phachId: ea.phach_id, questionId: ea.question_id,
+            compositeAnswer: ea.composite_answer,
+            keyRow: qb ? qb.keys : null, anchors: anc, gradingMode: gMode, aiProvider
+          });
+          await store.saveGradingJob(bgCtx, { vault_id: bgVid, ...ev });
+        }, { phachId: ea.phach_id, qid: ea.question_id, source: "RECONCILE" });
+      }
+    }
+    return { ok: true, requeued_count: requeued, pending_in_pool: gradingPool.pendingCount() };
+  }
+
   const server = http.createServer(async (req, res) => {
     const corsH = buildCorsHeaders(req, allowedOrigins);
     const sendJson = (st, d) => jsonRes(res, st, d, corsH);
@@ -1486,6 +1583,15 @@ export function createCloudCoreServer({
         return sendJson(200, { ok: true, vault_id: vid, class_id: classId, column: col, count: rows.length, rows, clipboard_text });
       }
 
+      if (m === "POST" && p === "/v1/grading/reconcile") {
+        if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "examiner") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "school_admin")) {
+          return sendJson(403, { error: "FORBIDDEN_RECONCILE" });
+        }
+        const body = await readJsonBody(req);
+        const out = await reconcilePendingEssays(ctx, body.vault_id || "");
+        return sendJson(200, out);
+      }
+
       if (m === "POST" && p === "/v1/grading/run-queue") {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "school_admin")) {
           return sendJson(403, { error: "FORBIDDEN_RUN_QUEUE" });
@@ -1663,7 +1769,7 @@ export function createCloudCoreServer({
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
           return sendJson(403, { error: "FORBIDDEN_RELAY_SYNC" });
         }
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 10 * 1024 * 1024);
         const records = Array.isArray(body.records) ? body.records : [];
         const synced = [];
 
@@ -1732,7 +1838,7 @@ export function createCloudCoreServer({
 
       // ---- 9. CHANG A (v7.3): MULTI-TENANT CAS OBJECT STORAGE ----
       if (m === "POST" && p === "/v1/storage/assets") {
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, 10 * 1024 * 1024);
         const rawB64 = String(body.data_base64 || "");
         if (!rawB64) return sendJson(400, { error: "MISSING_DATA_BASE64" });
         const content = Buffer.from(rawB64, "base64");
@@ -1755,11 +1861,13 @@ export function createCloudCoreServer({
 
       return sendJson(404, { error: "NOT_FOUND" });
     } catch (err) {
+      if (err && err.status === 413) { try { res.setHeader("Connection", "close"); } catch {} }
       return sendJson(err.status || 500, { error: err.message || "INTERNAL_ERROR" });
     }
   });
 
   server.__gradingPool = gradingPool;
+  server.__reconcilePendingEssays = reconcilePendingEssays;
   return server;
 }
 

@@ -5,6 +5,8 @@
 // 3. Mat mang WAN 100% -> van phat de, luu nhap & thu bai qua LAN, ky bien lai SHA-256
 // 4. Co mang WAN lai -> dong bo lo bai da ky ve Cloud Core doi soat & cham diem
 
+import fs from "node:fs";
+import path from "node:path";
 import http from "node:http";
 import crypto from "node:crypto";
 import {
@@ -34,7 +36,8 @@ async function readJsonBody(req) {
 
 export function createCampusRelayServer({
   relayId = "relay_campus_01",
-  cloudBaseUrl = process.env.CLOUD_CORE_URL || "http://127.0.0.1:8787"
+  cloudBaseUrl = process.env.CLOUD_CORE_URL || "http://127.0.0.1:8787",
+  dataDir = process.env.RELAY_DATA_DIR || ""
 } = {}) {
   // Kho dem cuc bo: chi chua goi ma hoa mù (cipher_blob)
   const cachedEnvelopes = new Map();
@@ -43,6 +46,34 @@ export function createCampusRelayServer({
   const ramUnlocked = new Map();      // `${vault_id}:${shift_no}` -> { school_id, policy_snapshot, pack }
   const lanSessions = new Map();      // session_id -> session
   const syncQueue = [];               // cac bai nop da ky SHA-256 cho dong bo len Cloud
+  const walFile = dataDir ? path.join(dataDir, `${relayId}_sync_wal.ndjson`) : "";
+  function appendWal(entry) {
+    if (!walFile) return;
+    fs.mkdirSync(path.dirname(walFile), { recursive: true });
+    const fd = fs.openSync(walFile, "a");
+    try {
+      fs.writeSync(fd, JSON.stringify(entry) + "\n", null, "utf8");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  if (walFile && fs.existsSync(walFile)) {
+    const byReceipt = new Map();
+    const lines = fs.readFileSync(walFile, "utf8").split(/\r?\n/).filter(Boolean);
+    for (const line of lines) {
+      try {
+        const rec = JSON.parse(line);
+        if (rec.type === "ENQUEUE" && rec.relay_receipt_sha256 && !byReceipt.has(rec.relay_receipt_sha256)) {
+          const item = { payload: rec.payload, relay_receipt_sha256: rec.relay_receipt_sha256, synced: false };
+          byReceipt.set(rec.relay_receipt_sha256, item);
+          syncQueue.push(item);
+        } else if (rec.type === "SYNCED" && rec.relay_receipt_sha256 && byReceipt.has(rec.relay_receipt_sha256)) {
+          byReceipt.get(rec.relay_receipt_sha256).synced = true;
+        }
+      } catch {}
+    }
+  }
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -57,6 +88,7 @@ export function createCampusRelayServer({
           relay_id: relayId,
           prefetched_shifts: cachedEnvelopes.size,
           unlocked_in_ram: ramUnlocked.size,
+          wal_enabled: Boolean(walFile),
           pending_sync_submissions: syncQueue.filter(x => !x.synced).length
         });
       }
@@ -216,6 +248,7 @@ export function createCampusRelayServer({
         const relay_receipt_sha256 = sha256Hex(canonicalJson(recordPayload));
         sess.last_receipt = relay_receipt_sha256;
         syncQueue.push({ payload: recordPayload, relay_receipt_sha256, synced: false });
+        appendWal({ type: "ENQUEUE", payload: recordPayload, relay_receipt_sha256, ts: submittedAt });
 
         return jsonRes(res, 200, {
           ok: true,
@@ -244,7 +277,7 @@ export function createCampusRelayServer({
         });
         const data = await resp.json();
         if (!resp.ok) return jsonRes(res, resp.status, data);
-        pending.forEach(x => { x.synced = true; });
+        pending.forEach(x => { x.synced = true; appendWal({ type: "SYNCED", relay_receipt_sha256: x.relay_receipt_sha256, ts: new Date().toISOString() }); });
         return jsonRes(res, 200, { ok: true, synced_count: pending.length, cloud_result: data });
       }
 

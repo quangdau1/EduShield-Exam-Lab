@@ -108,7 +108,8 @@ const syntaxTargets = [
   "tests/stage_c_deploy_gate.mjs",
   "tests/stage_d_ux_v76_gate.mjs",
   "tests/stage_e_hardening_v77_gate.mjs",
-  "tests/stage_f_resilience_v78_gate.mjs"
+  "tests/stage_f_resilience_v78_gate.mjs",
+  "tests/stage_g_production_survival_v79_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -136,21 +137,22 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/15", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/15", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/15", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/15", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/15", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/15", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
-    ["7/15", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
-    ["8/15", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
-    ["9/15", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
-    ["10/15", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
-    ["11/15", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"],
-    ["12/15", "Stage C Managed Cloud Readiness, CORS & Deploy Blueprint Gate (v7.5)", "tests/stage_c_deploy_gate.mjs"],
-    ["13/15", "Stage D v7.6 Glass-Box UX Gate (6-Char Room, Rescue QR, 3-Essay Calibration & VnEdu Copy)", "tests/stage_d_ux_v76_gate.mjs"],
-    ["14/15", "Stage E v7.7 Hardening Gate (Zero-Login QR Join, Async Pool <50ms, N+1=0, LAN ES-XXXX, URL Scrub & RBAC Tabs)", "tests/stage_e_hardening_v77_gate.mjs"],
-    ["15/15", "Stage F v7.8 Resilience & Anti-Cheat Gate (Single-Session, LAN Essay, Idempotent+Deadline, F5 Resume, Rate-Limit & Radar)", "tests/stage_f_resilience_v78_gate.mjs"]
+    ["1/16", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/16", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/16", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/16", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/16", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/16", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/16", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
+    ["8/16", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
+    ["9/16", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
+    ["10/16", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
+    ["11/16", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"],
+    ["12/16", "Stage C Managed Cloud Readiness, CORS & Deploy Blueprint Gate (v7.5)", "tests/stage_c_deploy_gate.mjs"],
+    ["13/16", "Stage D v7.6 Glass-Box UX Gate (6-Char Room, Rescue QR, 3-Essay Calibration & VnEdu Copy)", "tests/stage_d_ux_v76_gate.mjs"],
+    ["14/16", "Stage E v7.7 Hardening Gate (Zero-Login QR Join, Async Pool <50ms, N+1=0, LAN ES-XXXX, URL Scrub & RBAC Tabs)", "tests/stage_e_hardening_v77_gate.mjs"],
+    ["15/16", "Stage F v7.8 Resilience & Anti-Cheat Gate (Single-Session, LAN Essay, Idempotent+Deadline, F5 Resume, Rate-Limit & Radar)", "tests/stage_f_resilience_v78_gate.mjs"],
+    ["16/16", "Stage G v7.9 Production Survival Gate (PG Parity + Room Dir, LAN WAL, AI Reconcile, OOM 413, CSV Sanitize & Canvas JPEG)", "tests/stage_g_production_survival_v79_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -160,5 +162,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 15/15 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 16/16 CONG KIEM DINH DAT 100% ===");
 }

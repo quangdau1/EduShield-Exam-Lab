@@ -1,0 +1,21 @@
+-- =============================================================================
+-- MIGRATION 004 (v7.9 Production Survival): Dong bo truong v7.7/v7.8 & Danh ba ma phong ES-XXXX
+-- =============================================================================
+ALTER TABLE exam_sessions
+  ADD COLUMN IF NOT EXISTS phach_id TEXT,
+  ADD COLUMN IF NOT EXISTS server_deadline_ms BIGINT,
+  ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS answered_count INT DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS draft_essay_answers_json JSONB DEFAULT '{}'::jsonb;
+
+ALTER TABLE submissions
+  ADD COLUMN IF NOT EXISTS late_submission BOOLEAN DEFAULT FALSE;
+
+-- Danh ba ma phong 6 ky tu toan cuc (0 byte de/dap an/PII — chi anh xa room_code -> school_id de dinh vi truoc khi mo giao dich RLS)
+CREATE TABLE IF NOT EXISTS room_code_directory (
+  room_code TEXT PRIMARY KEY,
+  school_id UUID NOT NULL,
+  vault_id UUID NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_room_code_dir_vault ON room_code_directory (vault_id);
