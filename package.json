@@ -8,6 +8,11 @@
     "check": "node tools/check-static.mjs",
     "test:core": "node tools/test-core.mjs",
     "test:chaos": "node tools/test-v78-specialty-chaos-audit.mjs",
-    "release": "node tools/build-release.mjs --verify"
+    "release": "node tools/build-release.mjs --verify",
+    "test:pg": "node tests/stage_i_real_postgres_v85_gate.mjs"
+  },
+  "dependencies": {
+    "embedded-postgres": "^19.0.0-beta.20",
+    "pg": "^8.23.1"
   }
 }

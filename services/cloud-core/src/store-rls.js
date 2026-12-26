@@ -596,20 +596,25 @@ export class PostgresRlsStore {
     });
   }
 
+  _hydratePgVault(row) {
+    if (!row) return null;
+    return {
+      ...row,
+      room_code: row.seal_manifest && row.seal_manifest.room_code,
+      visual_seal: row.seal_manifest && row.seal_manifest.visual_seal,
+      title: (row.seal_manifest && row.seal_manifest.title) || row.vault_id,
+      duration_min: (row.seal_manifest && row.seal_manifest.duration_min) || 45,
+      auto_stream_grading: Boolean(row.seal_manifest && row.seal_manifest.auto_stream_grading),
+      shift_packs: row.shift_packs_json,
+      reserve_pack: row.reserve_pack_json,
+      break_glass_approvals: row.break_glass_approvals || []
+    };
+  }
+
   async listVaults(ctx) {
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM exam_vaults ORDER BY created_at DESC");
-      return (r.rows || []).map(row => ({
-        ...row,
-        room_code: row.seal_manifest && row.seal_manifest.room_code,
-        visual_seal: row.seal_manifest && row.seal_manifest.visual_seal,
-        title: (row.seal_manifest && row.seal_manifest.title) || row.vault_id,
-        duration_min: (row.seal_manifest && row.seal_manifest.duration_min) || 45,
-        auto_stream_grading: Boolean(row.seal_manifest && row.seal_manifest.auto_stream_grading),
-        shift_packs: row.shift_packs_json,
-        reserve_pack: row.reserve_pack_json,
-        break_glass_approvals: row.break_glass_approvals || []
-      }));
+      return (r.rows || []).map(row => this._hydratePgVault(row));
     });
   }
 
@@ -659,9 +664,7 @@ export class PostgresRlsStore {
   async getVault(ctx, vaultId) {
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM exam_vaults WHERE vault_id = $1", [vaultId]);
-      const row = r.rows && r.rows[0];
-      if (!row) return null;
-      return { ...row, shift_packs: row.shift_packs_json, reserve_pack: row.reserve_pack_json, break_glass_approvals: row.break_glass_approvals || [] };
+      return this._hydratePgVault(r.rows && r.rows[0]);
     });
   }
 
@@ -734,11 +737,22 @@ export class PostgresRlsStore {
 
   async saveSubmission(ctx, sub) {
     return this.withTenantTx(ctx, async (c, sid) => {
-      await c.query(
-        buildUpsertSql("submissions"),
-        [sub.submission_id, sid, sub.session_id, sub.vault_id, sub.student_sbd, sub.class_id, sub.phach_id, sub.objective_score, sub.essay_score, sub.total_score, sub.grading_state, Boolean(sub.late_submission), JSON.stringify(sub.breakdown || [])]
-      );
-      return { ...sub, school_id: sid };
+      await c.query("SAVEPOINT sp_save_sub");
+      try {
+        await c.query(
+          buildUpsertSql("submissions"),
+          [sub.submission_id, sid, sub.session_id, sub.vault_id, sub.student_sbd, sub.class_id, sub.phach_id, sub.objective_score, sub.essay_score, sub.total_score, sub.grading_state, Boolean(sub.late_submission), JSON.stringify(sub.breakdown || [])]
+        );
+        await c.query("RELEASE SAVEPOINT sp_save_sub");
+        return { ...sub, school_id: sid };
+      } catch (e) {
+        if (e && e.code === "23505") {
+          await c.query("ROLLBACK TO SAVEPOINT sp_save_sub");
+          const existing = await c.query("SELECT * FROM submissions WHERE session_id = $1 LIMIT 1", [sub.session_id]);
+          if (existing.rows && existing.rows[0]) return this._hydratePgSubmission(existing.rows[0]);
+        }
+        throw e;
+      }
     });
   }
 
@@ -760,11 +774,22 @@ export class PostgresRlsStore {
     });
   }
 
+  _hydratePgSubmission(row) {
+    if (!row) return null;
+    return {
+      ...row,
+      objective_score: row.objective_score != null ? Number(row.objective_score) : 0,
+      essay_score: row.essay_score != null ? Number(row.essay_score) : null,
+      total_score: row.total_score != null ? Number(row.total_score) : 0,
+      late_submission: Boolean(row.late_submission),
+      breakdown: row.breakdown_json || []
+    };
+  }
+
   async getSubmissionByPhach(ctx, phachId) {
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM submissions WHERE phach_id = $1 LIMIT 1", [phachId]);
-      const row = r.rows && r.rows[0];
-      return row ? { ...row, breakdown: row.breakdown_json || [] } : null;
+      return this._hydratePgSubmission(r.rows && r.rows[0]);
     });
   }
 
@@ -774,7 +799,7 @@ export class PostgresRlsStore {
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
       if (filters.class_id) { args.push(filters.class_id); where.push("class_id = $" + args.length); }
       const r = await c.query("SELECT * FROM submissions" + (where.length ? (" WHERE " + where.join(" AND ")) : ""), args);
-      return (r.rows || []).map(row => ({ ...row, breakdown: row.breakdown_json || [] }));
+      return (r.rows || []).map(row => this._hydratePgSubmission(row));
     });
   }
 
@@ -849,11 +874,21 @@ export class PostgresRlsStore {
     });
   }
 
+  _hydratePgGradingJob(row) {
+    if (!row) return null;
+    return {
+      ...row,
+      confidence: row.confidence != null ? Number(row.confidence) : 0,
+      ai_score: row.ai_score != null ? Number(row.ai_score) : null,
+      final_score: row.final_score != null ? Number(row.final_score) : null,
+      evaluation: row.evaluation_json || {}
+    };
+  }
+
   async getGradingJob(ctx, phachId, questionId) {
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM essay_grading_jobs WHERE phach_id = $1 AND question_id = $2", [phachId, questionId]);
-      const row = r.rows && r.rows[0];
-      return row ? { ...row, evaluation: row.evaluation_json || {} } : null;
+      return this._hydratePgGradingJob(r.rows && r.rows[0]);
     });
   }
 
@@ -863,7 +898,7 @@ export class PostgresRlsStore {
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
       if (filters.phach_id) { args.push(filters.phach_id); where.push("phach_id = $" + args.length); }
       const r = await c.query("SELECT * FROM essay_grading_jobs" + (where.length ? (" WHERE " + where.join(" AND ")) : ""), args);
-      return (r.rows || []).map(row => ({ ...row, evaluation: row.evaluation_json || {} }));
+      return (r.rows || []).map(row => this._hydratePgGradingJob(row));
     });
   }
 }

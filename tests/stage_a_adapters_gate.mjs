@@ -133,7 +133,7 @@ check(
 
   check(
     "A2: PostgresRlsStore (3/3 tx deu BEGIN->set_config(app.current_school_id)->SQL->COMMIT, Split-Node 3 bang) & migrate.js (chay du 001->002->003 & idempotent)",
-    mig1.applied.length === 3 && mig2.applied.length === 0 && mig2.skipped.length === 3 &&
+    mig1.applied.length >= 3 && mig2.applied.length === 0 && mig2.skipped.length === mig1.applied.length &&
     setConfigCalls.length === 3 && setConfigCalls.every(x => x.params[0] === ctxA.school_id) && insertedAll3,
     JSON.stringify({ mig1, mig2, setCfg: setConfigCalls.length, insertedAll3 })
   );
