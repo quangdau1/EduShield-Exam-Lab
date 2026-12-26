@@ -264,6 +264,28 @@ export class MemoryRlsStore {
     return null;
   }
 
+  findVaultByRoomCodeGlobal(code, schoolId = "") {
+    const target = String(code || "").trim().toUpperCase();
+    const all = this._iterMapValues(this.vaults, schoolId || "");
+    for (const v of all) {
+      const rc = String(v.room_code || (v.seal_manifest && v.seal_manifest.room_code) || "").trim().toUpperCase();
+      if (rc && rc === target) return this._clone(v);
+    }
+    return null;
+  }
+
+  deleteDrillVaults(ctx) {
+    const school_id = this._requireSchool(ctx);
+    let deleted = 0;
+    for (const [k, v] of [...this.vaults.entries()]) {
+      if (v && v.school_id === school_id && (v.is_drill === true || (v.seal_manifest && v.seal_manifest.is_drill === true))) {
+        this.vaults.delete(k);
+        deleted++;
+      }
+    }
+    return deleted;
+  }
+
   getVault(ctx, vaultId) {
     const school_id = this._requireSchool(ctx);
     const v = this.vaults.get(vaultId);
@@ -602,6 +624,18 @@ export class PostgresRlsStore {
     const list = await this.listSessions(ctx, { vault_id: vid || undefined, status: "ACTIVE" });
     const sbd = String(student_sbd || "").trim().toUpperCase();
     return list.find(x => String(x.student_sbd || "").trim().toUpperCase() === sbd) || null;
+  }
+
+  async findVaultByRoomCodeGlobal(code, schoolId = "") {
+    if (!schoolId) return null;
+    return this.findVaultByRoomCode({ school_id: schoolId, uid: "system_room_join" }, code);
+  }
+
+  async deleteDrillVaults(ctx) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("DELETE FROM exam_vaults WHERE (seal_manifest->>'is_drill') = 'true'");
+      return Number(r.rowCount || 0);
+    });
   }
 
   async getVault(ctx, vaultId) {

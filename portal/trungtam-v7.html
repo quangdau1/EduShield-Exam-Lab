@@ -64,7 +64,7 @@
   <main class="container">
     <div id="drillBanner" class="v7-drill-bar">
       <span>🧪 ĐANG Ở CHẾ ĐỘ DIỄN TẬP (60 GIÂY) — Dữ liệu thí sinh ảo không ảnh hưởng sổ điểm chính thức!</span>
-      <button id="btnCloseDrill" type="button" class="btn btn-outline btn-sm">Đóng thông báo</button>
+      <div style="display:flex;gap:6px"><button id="btnCleanupDrills" type="button" class="btn btn-outline btn-sm" style="border-color:#dc2626;color:#dc2626">🧹 Dọn dữ liệu diễn tập</button><button id="btnCloseDrill" type="button" class="btn btn-outline btn-sm">Đóng</button></div>
     </div>
 
     <div id="v7Alert" class="alert hidden"></div>
@@ -389,7 +389,7 @@
       $("badgeRoomCode").textContent = "Mã phòng: " + roomCode;
       if (visualSeal) $("badgeVisualSeal").textContent = visualSeal;
       const baseExam = new URL("../index-v2.html", location.href).href;
-      const qrUrl = `${baseExam}?v7_core=${encodeURIComponent(client.cloudUrl)}&v7_rc=${encodeURIComponent(roomCode)}`;
+      const qrUrl = `${baseExam}?v7_core=${encodeURIComponent(client.cloudUrl)}&v7_rc=${encodeURIComponent(roomCode)}` + (currentSchoolId ? `&v7_sch=${encodeURIComponent(currentSchoolId)}` : "");
       $("roomQrWrap").style.display = "flex";
       $("roomCodeBig").textContent = roomCode;
       $("roomSealSub").textContent = `Dấu niêm phong: ${visualSeal || "--"} • 0 byte đáp án`;
@@ -474,6 +474,33 @@
       };
     });
 
+    function applyRoleTabFilter(jwtStr) {
+      if (!jwtStr || !jwtStr.includes(".")) return [];
+      try {
+        const b64 = jwtStr.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        const scopes = Array.isArray(payload.scopes) ? payload.scopes : [];
+        if (!scopes.length || scopes.includes("school_admin") || scopes.includes("exam_board")) {
+          document.querySelectorAll(".v7-tab").forEach(t => { t.style.display = ""; });
+          return scopes;
+        }
+        const allow = new Set();
+        if (scopes.includes("dept_lead")) { allow.add("paneVault"); allow.add("paneEssay"); allow.add("paneAnalytics"); }
+        if (scopes.includes("examiner")) { allow.add("paneEssay"); allow.add("paneAnalytics"); }
+        if (scopes.includes("proctor")) { allow.add("paneProctor"); }
+        if (scopes.includes("homeroom")) { allow.add("paneHomeroom"); allow.add("paneAnalytics"); }
+        if (!allow.size) return scopes;
+        let firstVis = null;
+        document.querySelectorAll(".v7-tab").forEach(t => {
+          const show = allow.has(t.dataset.pane);
+          t.style.display = show ? "" : "none";
+          if (show && !firstVis) firstVis = t;
+        });
+        if (firstVis) firstVis.click();
+        return scopes;
+      } catch { return []; }
+    }
+
     async function connectCore() {
       const cloudUrl = $("inpCloudUrl").value.trim();
       const relayUrl = $("inpRelayUrl").value.trim();
@@ -494,6 +521,7 @@
         $("connPill").className = "v7-pill ok";
         $("connPill").textContent = `Đã kết nối Cloud Core ${h.version || "7.6.0"}`;
         $("connMeta").textContent = `Endpoint: ${client.cloudUrl} • Kho: ${h.store_mode || "memory_rls"} • AI: ${h.ai_provider || "local"}`;
+        applyRoleTabFilter(client.jwt);
         if (client.jwt) await refreshVaultDropdown();
         return true;
       } catch (e) {
@@ -507,6 +535,7 @@
 
     $("btnConnectCore").onclick = connectCore;
 
+    let nextAssembleIsDrill = false;
     $("btnRunDrill60").onclick = async () => {
       try {
         $("drillBanner").style.display = "flex";
@@ -516,9 +545,18 @@
         $("vCodes").value = "1";
         $("vReserve").checked = false;
         $("vAutoStream").checked = true;
+        nextAssembleIsDrill = true;
         $("btnAssembleVault").click();
-        showAlert("Đã khởi chạy kỳ thi Diễn tập 60 giây — bấm Phát đề Ca này rồi mở link Phòng thi để thử!", "warn");
+        showAlert("Đã khởi chạy kỳ thi Diễn tập 60 giây (được cô lập khỏi DS kỳ thi chính thức)!", "warn");
       } catch (e) { showAlert("Lỗi khởi chạy diễn tập: " + e.message, "err"); }
+    };
+    $("btnCleanupDrills").onclick = async () => {
+      try {
+        const r = await client.cleanupDrills();
+        $("drillBanner").style.display = "none";
+        await refreshVaultDropdown();
+        showAlert(`🧹 Đã dọn sạch ${r.deleted_drills || 0} kỳ thi diễn tập!`, "ok");
+      } catch (e) { showAlert("Lỗi dọn diễn tập: " + e.message, "err"); }
     };
 
     $("btnCheckMeta").onclick = async () => {
@@ -550,6 +588,7 @@
           include_reserve: $("vReserve").checked,
           duration_min: Number($("vDur").value || 45),
           auto_stream_grading: $("vAutoStream").checked,
+          is_drill: nextAssembleIsDrill,
           cells
         });
         currentSchoolId = r.school_id || currentSchoolId;
@@ -557,7 +596,8 @@
         $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
         $("vaultFriendlySummary").className = "v7-glass-card ok";
         $("vaultFriendlySummary").innerHTML = `🔒 <b>Đã niêm phong Két sắt thành công!</b> Mã phòng: <b>${escHtml(r.room_code)}</b> • Chế độ: <b>${escHtml(r.visibility_mode)}</b> • 0 byte đề lộ ra trình duyệt.`;
-        await refreshVaultDropdown(r.vault_id);
+        const wasDrill = nextAssembleIsDrill; nextAssembleIsDrill = false;
+        if (!wasDrill) await refreshVaultDropdown(r.vault_id);
         showAlert(`Đã lập Két sắt [${r.room_code}] — Dấu niêm phong ${r.visual_seal}`, "ok");
       } catch (e) {
         $("vaultReceiptBox").textContent = "LỖI: " + e.message;
@@ -801,7 +841,7 @@
         $("prOut").textContent = JSON.stringify(r, null, 2);
         const baseExam = new URL("../index-v2.html", location.href).href;
         const payload = [currentSchoolId || "", currentRoomCode || "", selectedSessionSbd || "", r.pin, sid].join("|");
-        lastRescueUrl = `${baseExam}?v7_core=${encodeURIComponent(client.cloudUrl)}&v7_rescue=${encodeURIComponent(payload)}`;
+        lastRescueUrl = `${baseExam}?v7_core=${encodeURIComponent(client.cloudUrl)}#v7_rescue=${encodeURIComponent(payload)}`;
         $("rescueQrSvg").innerHTML = renderQrSvg(lastRescueUrl, 136);
         $("btnCopyRescueUrl").style.display = "inline-block";
         $("btnCopyRescueUrl").onclick = async () => {
@@ -888,7 +928,7 @@
       } catch (e) { $("itemAnaTableWrap").textContent = "LỖI: " + e.message; }
     };
 
-    window.__esV7Admin = { client, connectCore, syncVaultIdInputs, renderBlindQueue, refreshVaultDropdown, refreshTimeline, getLastRescueUrl: () => lastRescueUrl, getLastVneduColumn: () => lastVneduClipboard };
+    window.__esV7Admin = { client, applyRoleTabFilter, connectCore, syncVaultIdInputs, renderBlindQueue, refreshVaultDropdown, refreshTimeline, getLastRescueUrl: () => lastRescueUrl, getLastVneduColumn: () => lastVneduClipboard };
     connectCore();
   </script>
 </body>

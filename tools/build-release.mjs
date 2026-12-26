@@ -106,7 +106,8 @@ const syntaxTargets = [
   "tests/stage_b_ui_gate.mjs",
   "portal/shared/ux-v76.js",
   "tests/stage_c_deploy_gate.mjs",
-  "tests/stage_d_ux_v76_gate.mjs"
+  "tests/stage_d_ux_v76_gate.mjs",
+  "tests/stage_e_hardening_v77_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -134,19 +135,20 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/13", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/13", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/13", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/13", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/13", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/13", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
-    ["7/13", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
-    ["8/13", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
-    ["9/13", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
-    ["10/13", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
-    ["11/13", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"],
-    ["12/13", "Stage C Managed Cloud Readiness, CORS & Deploy Blueprint Gate (v7.5)", "tests/stage_c_deploy_gate.mjs"],
-    ["13/13", "Stage D v7.6 Glass-Box UX Gate (6-Char Room, Rescue QR, 3-Essay Calibration & VnEdu Copy)", "tests/stage_d_ux_v76_gate.mjs"]
+    ["1/14", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/14", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/14", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/14", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/14", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/14", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/14", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
+    ["8/14", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
+    ["9/14", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
+    ["10/14", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
+    ["11/14", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"],
+    ["12/14", "Stage C Managed Cloud Readiness, CORS & Deploy Blueprint Gate (v7.5)", "tests/stage_c_deploy_gate.mjs"],
+    ["13/14", "Stage D v7.6 Glass-Box UX Gate (6-Char Room, Rescue QR, 3-Essay Calibration & VnEdu Copy)", "tests/stage_d_ux_v76_gate.mjs"],
+    ["14/14", "Stage E v7.7 Hardening Gate (Zero-Login QR Join, Async Pool <50ms, N+1=0, LAN ES-XXXX, URL Scrub & RBAC Tabs)", "tests/stage_e_hardening_v77_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -156,5 +158,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 13/13 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 14/14 CONG KIEM DINH DAT 100% ===");
 }

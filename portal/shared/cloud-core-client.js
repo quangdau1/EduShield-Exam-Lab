@@ -72,7 +72,8 @@ export class CloudCoreClient {
   health() { return this.rawFetch(this.cloudUrl, "GET", "/v1/health", null, false); }
   listMeta(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/meta" + (q ? `?${q}` : "")); }
   importEspkg(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/import-espkg", payload); }
-  listVaults() { return this.rawFetch(this.cloudUrl, "GET", "/v1/vaults"); }
+  listVaults(includeDrills = false) { return this.rawFetch(this.cloudUrl, "GET", "/v1/vaults" + (includeDrills ? "?include_drills=1" : "")); }
+  cleanupDrills() { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/cleanup-drills", {}); }
   getVaultTimeline(vaultId) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/timeline`); }
   autoCalibrateGrading(vaultId, questionId = "") { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/auto-calibrate", { vault_id: vaultId, question_id: questionId || undefined }); }
   getVneduColumn(vaultId, classId = "", column = "GK1") {

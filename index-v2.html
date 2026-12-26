@@ -1505,29 +1505,42 @@
 
     <div id="esWatermarkLayer" class="es-wm-layer" aria-hidden="true"></div>
     <script type="module">
-      // EduShield v7.6 Student Exam Runtime (6-char Room Code + 1-Scan Rescue QR + SBD+PIN Switch + Live Countdown + Local-First Outbox + Real CAS Photo Upload)
+      // EduShield v7.7 Hardened Student Exam Runtime (Zero-Login QR Join + Canvas JPEG Compress & Blur Check + Hash Rescue URL Scrub + Server Deadline Countdown + Auto-Submit + Online Outbox Resync)
       const $ = id => document.getElementById(id);
       const qs = new URLSearchParams(location.search || "");
-      if (qs.get("v7_core") || qs.get("v7_relay") || qs.get("v7_vault") || qs.get("v7_rc") || qs.get("v7_rescue")) {
+      const hashQs = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+      const initialRescue = hashQs.get("v7_rescue") || qs.get("v7_rescue") || "";
+      const initialSchoolId = qs.get("v7_sch") || "";
+      const initialCore = qs.get("v7_core") || "";
+      const initialToken = qs.get("v7_token") || "";
+
+      if (initialCore || qs.get("v7_relay") || qs.get("v7_vault") || qs.get("v7_rc") || initialRescue) {
         $("v7ModePanel").open = true;
         if (qs.get("v7_relay")) { $("v7Transport").value = "relay"; $("v7Endpoint").value = qs.get("v7_relay"); }
-        else if (qs.get("v7_core")) { $("v7Transport").value = "cloud"; $("v7Endpoint").value = qs.get("v7_core"); }
+        else if (initialCore) { $("v7Transport").value = "cloud"; $("v7Endpoint").value = initialCore; }
         if (qs.get("v7_vault")) $("v7VaultId").value = qs.get("v7_vault");
         if (qs.get("v7_rc")) $("v7VaultId").value = qs.get("v7_rc");
         if (qs.get("v7_shift")) $("v7ShiftNo").value = qs.get("v7_shift");
-        if (qs.get("v7_token")) $("v7Token").value = qs.get("v7_token");
+        if (initialToken) $("v7Token").value = initialToken;
       }
       if ($("v7VaultId")) $("v7VaultId").placeholder = "Mã phòng 6 ký tự (vd: ES-4K9A) hoặc Vault ID";
       if ($("v7TransferSess")) $("v7TransferSess").placeholder = "Session ID (có thể để trống nếu đã nhập SBD)";
 
+      // Xoa sach tham so nhay cam (#v7_rescue / ?v7_token) khoi thanh dia chi trinh duyet (AUDIT-5)
+      if (initialRescue || initialToken) {
+        try { history.replaceState(null, "", location.pathname); } catch {}
+      }
+
       const v7State = {
-        active: false, transport: "cloud", endpoint: "", token: "",
+        active: false, transport: "cloud", endpoint: "", token: "", schoolId: initialSchoolId,
         sessionId: "", leaseId: "", phachId: "", examCode: "", roomCode: "",
-        watermark: "", durationMin: 45, remainingSec: 2700, extraTimeSec: 0,
-        questions: [], answers: {}, essayAnswers: {}, timerHandle: null
+        watermark: "", durationMin: 45, deadlineMs: 0, extraTimeSec: 0,
+        questions: [], answers: {}, essayAnswers: {}, timerHandle: null, autoSubmitted: false
       };
 
       function outboxKey() { return "es_v76_outbox_" + (v7State.sessionId || "draft"); }
+      function pendingSubmitKey() { return "es_v77_pending_submit_" + (v7State.sessionId || "none"); }
+
       function persistLocalDraft() {
         try {
           localStorage.setItem(outboxKey(), JSON.stringify({
@@ -1540,22 +1553,82 @@
         } catch {}
       }
 
+      // Nen anh bang <canvas> chuan JPEG (khong bao gio cat ngang mang byte) & tinh chi so do net Laplacian (AUDIT-2)
+      async function compressAndCheckBlur(file, maxDim = 1600, quality = 0.78) {
+        const readAsDataUrl = f => new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(String(r.result || ""));
+          r.onerror = rej;
+          r.readAsDataURL(f);
+        });
+        const dataUrl = await readAsDataUrl(file);
+        try {
+          const img = await new Promise((res, rej) => {
+            const im = new Image();
+            im.onload = () => res(im);
+            im.onerror = rej;
+            im.src = dataUrl;
+          });
+          let w = img.naturalWidth || img.width || 1;
+          let h = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          const tw = Math.max(1, Math.round(w * scale));
+          const th = Math.max(1, Math.round(h * scale));
+          const cv = document.createElement("canvas");
+          cv.width = tw; cv.height = th;
+          const ctx2d = cv.getContext("2d");
+          ctx2d.fillStyle = "#ffffff";
+          ctx2d.fillRect(0, 0, tw, th);
+          ctx2d.drawImage(img, 0, 0, tw, th);
+          const jpegUrl = cv.toDataURL("image/jpeg", quality);
+          const b64 = jpegUrl.split(",")[1] || "";
+
+          // Do do net nhanh tren anh thu nho 160px (Laplacian variance)
+          const sw = Math.min(160, tw), sh = Math.min(160, th);
+          const sm = document.createElement("canvas");
+          sm.width = sw; sm.height = sh;
+          const sctx = sm.getContext("2d");
+          sctx.drawImage(cv, 0, 0, sw, sh);
+          const px = sctx.getImageData(0, 0, sw, sh).data;
+          let sumLap = 0, cnt = 0;
+          const gray = (x, y) => { const i = (y * sw + x) * 4; return 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; };
+          for (let y = 1; y < sh - 1; y += 2) {
+            for (let x = 1; x < sw - 1; x += 2) {
+              const lap = Math.abs(4 * gray(x, y) - gray(x - 1, y) - gray(x + 1, y) - gray(x, y - 1) - gray(x, y + 1));
+              sumLap += lap; cnt++;
+            }
+          }
+          const avgLap = cnt ? (sumLap / cnt) : 20;
+          const blurScore = Number(Math.min(1, Math.max(0.1, avgLap / 22)).toFixed(2));
+          return { content_type: "image/jpeg", data_base64: b64, blur_score: blurScore, is_blurry: blurScore < 0.35 };
+        } catch {
+          const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+          return { content_type: file.type || "image/jpeg", data_base64: b64, blur_score: 0.9, is_blurry: false };
+        }
+      }
+
       function paintTimerText() {
         const el = $("hudTimer");
         if (!el) return;
-        const rem = Math.max(0, Math.floor(v7State.remainingSec));
+        const rem = Math.max(0, Math.ceil((v7State.deadlineMs - Date.now()) / 1000));
         const mm = String(Math.floor(rem / 60)).padStart(2, "0");
         const ss = String(rem % 60).padStart(2, "0");
         el.textContent = v7State.extraTimeSec > 0 ? `${mm}:${ss} (+${v7State.extraTimeSec}s bù)` : `${mm}:${ss}`;
+        if (rem <= 300 && rem > 0) el.style.color = "#dc2626";
+        if (rem === 0 && v7State.active && !v7State.autoSubmitted) {
+          v7State.autoSubmitted = true;
+          submitV7Exam().catch(() => {});
+        }
       }
 
       function startLiveCountdown() {
         if (v7State.timerHandle) clearInterval(v7State.timerHandle);
-        v7State.remainingSec = Math.max(60, Number(v7State.durationMin || 45) * 60 + Number(v7State.extraTimeSec || 0));
+        if (!v7State.deadlineMs || v7State.deadlineMs < Date.now() + 5000) {
+          v7State.deadlineMs = Date.now() + Math.max(60, Number(v7State.durationMin || 45) * 60 + Number(v7State.extraTimeSec || 0)) * 1000;
+        }
         paintTimerText();
         v7State.timerHandle = setInterval(() => {
           if (!v7State.active) { clearInterval(v7State.timerHandle); return; }
-          if (v7State.remainingSec > 0) v7State.remainingSec--;
           paintTimerText();
         }, 1000);
       }
@@ -1644,20 +1717,23 @@
           if (phInp) phInp.onchange = async () => {
             const f = phInp.files && phInp.files[0];
             if (!f) return;
+            const cntEl = card.querySelector(".js-v7-photo-cnt");
+            cntEl.textContent = "⏳ Đang nén ảnh JPEG & kiểm tra độ nét...";
+            const imgObj = await compressAndCheckBlur(f, 1600, 0.78);
             let sha = "local_" + Date.now();
             try {
-              const buf = await f.arrayBuffer();
-              const b64 = btoa(String.fromCharCode(...new Uint8Array(buf).slice(0, 180000)));
-              if (v7State.transport === "cloud" && v7State.token) {
-                const up = await v7Api("POST", "/v1/storage/assets", { content_type: f.type || "image/jpeg", category: "student_essays", data_base64: b64 });
+              if (v7State.transport === "cloud" && v7State.token && imgObj.data_base64) {
+                const up = await v7Api("POST", "/v1/storage/assets", { content_type: imgObj.content_type, category: "student_essays", data_base64: imgObj.data_base64 });
                 if (up && up.sha256) sha = up.sha256;
               }
             } catch {}
             const prev = v7State.essayAnswers[q.question_id] || {};
             const list = Array.isArray(prev.direct_photos) ? prev.direct_photos : [];
-            list.push({ asset_sha256: sha, captured_at: new Date().toISOString(), blur_score: 0.95, file_name: f.name });
+            list.push({ asset_sha256: sha, captured_at: new Date().toISOString(), blur_score: imgObj.blur_score, file_name: f.name });
             v7State.essayAnswers[q.question_id] = { ...prev, direct_photos: list };
-            card.querySelector(".js-v7-photo-cnt").textContent = "Ảnh đã đính kèm (đã tải CAS): " + list.length;
+            cntEl.textContent = imgObj.is_blurry
+              ? `⚠️ Đã đính kèm ${list.length} ảnh (ảnh hơi mờ ${Math.round(imgObj.blur_score*100)}%, em nên chụp lại rõ hơn)`
+              : `✅ Đã đính kèm ${list.length} ảnh (JPEG nét ${Math.round(imgObj.blur_score*100)}%)`;
             persistLocalDraft();
           };
           body.appendChild(card);
@@ -1670,24 +1746,36 @@
         const pathUrl = v7State.transport === "relay"
           ? `/lan/sessions/${v7State.sessionId}/submit`
           : `/v1/sessions/${v7State.sessionId}/submit`;
+        const payload = { lease_id: v7State.leaseId, answers: v7State.answers, essay_answers: v7State.essayAnswers };
         try {
-          const res = await v7Api("POST", pathUrl, {
-            lease_id: v7State.leaseId,
-            answers: v7State.answers,
-            essay_answers: v7State.essayAnswers
-          });
+          const res = await v7Api("POST", pathUrl, payload);
           v7State.active = false;
           if (v7State.timerHandle) clearInterval(v7State.timerHandle);
-          try { localStorage.removeItem(outboxKey()); } catch {}
+          try { localStorage.removeItem(outboxKey()); localStorage.removeItem(pendingSubmitKey()); } catch {}
           const sub = res.submission || res;
           $("examBody").innerHTML = `<div class="q-card" id="v7SubmitReceipt" style="text-align:center;padding:24px"><h3>✅ Đã nộp bài thành công (v7)</h3><p><b>Mã Phách:</b> ${sub.phach_id || v7State.phachId || "LAN"} • <b>Trạng thái:</b> ${sub.grading_state || "QUEUED_LAN"}</p><p><b>Điểm trắc nghiệm:</b> ${sub.objective_score ?? "--"} • <b>Tổng điểm hiện tại:</b> ${sub.total_score ?? "--"}</p></div>`;
           return res;
         } catch (err) {
           persistLocalDraft();
-          $("examBody").insertAdjacentHTML("afterbegin", `<div class="q-card" style="border:2px solid #d97706;background:#fffbeb"><b>⚠️ Mạng gián đoạn khi nộp bài!</b> Bài làm đã được khóa an toàn trong bộ nhớ máy (Local Outbox). Bấm <b>Nộp bài</b> lại khi có sóng hoặc báo Giám thị (${String(err.message).replace(/</g, "&lt;")}).</div>`);
+          try { localStorage.setItem(pendingSubmitKey(), JSON.stringify({ pathUrl, payload })); } catch {}
+          $("examBody").insertAdjacentHTML("afterbegin", `<div class="q-card" style="border:2px solid #d97706;background:#fffbeb"><b>⚠️ Mạng gián đoạn khi nộp bài!</b> Bài làm đã được khóa an toàn trong bộ nhớ máy và sẽ tự gửi lại ngay khi có mạng (${String(err.message).replace(/</g, "&lt;")}).</div>`);
           throw err;
         }
       }
+
+      // Tu dong day lai bai nop dang treo ngay khi mang hoi phuc
+      window.addEventListener("online", () => {
+        if (!v7State.sessionId) return;
+        const raw = localStorage.getItem(pendingSubmitKey());
+        if (!raw) return;
+        try {
+          const item = JSON.parse(raw);
+          v7Api("POST", item.pathUrl, item.payload).then(() => {
+            localStorage.removeItem(pendingSubmitKey());
+            if ($("hudStatus")) $("hudStatus").textContent = "✅ Đã tự động đồng bộ bài nộp sau khi có mạng!";
+          }).catch(() => {});
+        } catch {}
+      });
 
       async function startV7Exam() {
         try {
@@ -1696,21 +1784,34 @@
           v7State.token = $("v7Token").value.trim();
           const rawCode = $("v7VaultId").value.trim();
           const isShortCode = /^ES-[A-Z0-9]{4}$/i.test(rawCode);
-          const pathUrl = v7State.transport === "relay" ? "/lan/sessions/start" : "/v1/sessions/start";
+          const sbd = (($("v7Sbd") && $("v7Sbd").value) || ($("inpSBD") && $("inpSBD").value) || ($("inpSbd") && $("inpSbd").value) || "8A01").trim();
+          const classId = $("v7ClassId").value.trim() || "8A";
+
+          let pathUrl = "/v1/sessions/start";
+          if (v7State.transport === "relay") pathUrl = "/lan/sessions/start";
+          else if (!v7State.token && isShortCode) pathUrl = "/v1/sessions/join-room";
+
           const res = await v7Api("POST", pathUrl, {
+            school_id: v7State.schoolId || undefined,
             vault_id: isShortCode ? undefined : rawCode,
             room_code: isShortCode ? rawCode.toUpperCase() : undefined,
             shift_no: Number($("v7ShiftNo").value || 1),
-            student_sbd: (($("v7Sbd") && $("v7Sbd").value) || ($("inpSBD") && $("inpSBD").value) || ($("inpSbd") && $("inpSbd").value) || "8A01").trim(),
-            class_id: $("v7ClassId").value.trim() || "8A"
+            student_sbd: sbd,
+            class_id: classId
           });
+          if (res.student_token) {
+            v7State.token = res.student_token;
+            if ($("v7Token")) $("v7Token").value = res.student_token;
+          }
           v7State.active = true;
+          v7State.autoSubmitted = false;
           v7State.sessionId = res.session_id;
           v7State.leaseId = res.lease_id;
           v7State.phachId = res.phach_id || "";
           v7State.examCode = res.exam_code || "";
           v7State.roomCode = res.room_code || rawCode;
           v7State.durationMin = Number(res.duration_min || 45);
+          v7State.deadlineMs = Number(res.server_deadline_ms || (Date.now() + v7State.durationMin * 60000));
           v7State.watermark = res.watermark_code || "";
           v7State.questions = res.questions || [];
           renderV7Exam();
@@ -1751,6 +1852,7 @@
             }
           }
           v7State.active = true;
+          v7State.autoSubmitted = false;
           v7State.sessionId = res.session_id || sid;
           v7State.leaseId = res.lease_id;
           if (res.exam_code) v7State.examCode = res.exam_code;
@@ -1759,6 +1861,7 @@
           if (res.student_sbd && $("v7Sbd")) $("v7Sbd").value = res.student_sbd;
           v7State.answers = { ...(res.draft_answers || {}) };
           v7State.extraTimeSec = Number(res.extra_time_sec || 0);
+          v7State.deadlineMs = Number(res.server_deadline_ms || (Date.now() + (v7State.durationMin * 60 + v7State.extraTimeSec) * 1000));
           v7State.watermark = res.watermark_code || "";
           if (Array.isArray(res.questions) && res.questions.length) {
             v7State.questions = res.questions;
@@ -1779,14 +1882,14 @@
 
       $("btnV7Start").onclick = () => startV7Exam().catch(() => {});
       $("btnV7ClaimPin").onclick = () => claimTransferPin().catch(() => {});
-      window.__esV7Exam = { state: v7State, startV7Exam, submitV7Exam, claimTransferPin };
+      window.__esV7Exam = { state: v7State, startV7Exam, submitV7Exam, claimTransferPin, compressAndCheckBlur };
 
-      if (qs.get("v7_rescue")) {
-        const parts = qs.get("v7_rescue").split("|");
+      if (initialRescue) {
+        const parts = initialRescue.split("|");
         const [rSchool, rRoom, rSbd, rPin, rSid] = parts;
         if (rPin && rSbd) {
           claimTransferPin({
-            endpoint: qs.get("v7_core") || "http://127.0.0.1:8787",
+            endpoint: initialCore || "http://127.0.0.1:8787",
             schoolId: rSchool, roomCode: rRoom, sbd: rSbd, pin: rPin, sessionId: rSid,
             useSbdRescue: true
           }).catch(() => {});

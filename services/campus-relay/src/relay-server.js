@@ -37,7 +37,8 @@ export function createCampusRelayServer({
   cloudBaseUrl = process.env.CLOUD_CORE_URL || "http://127.0.0.1:8787"
 } = {}) {
   // Kho dem cuc bo: chi chua goi ma hoa mù (cipher_blob)
-  const cachedEnvelopes = new Map();  // `${vault_id}:${shift_no}` -> encrypted meta + envelope
+  const cachedEnvelopes = new Map();
+  const roomCodeIndex = new Map(); // ROOM_CODE (ES-XXXX) -> vault_id  // `${vault_id}:${shift_no}` -> encrypted meta + envelope
   // Chi luu ban giai ma trong RAM khi da nhan khoa DEK gio G (khong ghi plaintext ra o cung)
   const ramUnlocked = new Map();      // `${vault_id}:${shift_no}` -> { school_id, policy_snapshot, pack }
   const lanSessions = new Map();      // session_id -> session
@@ -70,10 +71,13 @@ export function createCampusRelayServer({
         const data = await resp.json();
         if (!resp.ok) return jsonRes(res, resp.status, data);
         cachedEnvelopes.set(`${body.vault_id}:${shiftNo}`, data);
+        const rc = String(data.room_code || body.room_code || "").trim().toUpperCase();
+        if (rc) roomCodeIndex.set(rc, body.vault_id);
         return jsonRes(res, 200, {
           ok: true,
           blind_cached: true,
           vault_id: body.vault_id,
+          room_code: rc || null,
           shift_no: shiftNo,
           cipher_sha256: data.envelope && data.envelope.cipher_sha256
         });
@@ -108,6 +112,7 @@ export function createCampusRelayServer({
         const decryptedPack = decryptCipherWithDek(dekB64, cached.envelope, cached.school_id);
         ramUnlocked.set(keyId, {
           school_id: cached.school_id,
+          room_code: cached.room_code || null,
           policy_snapshot: cached.policy_snapshot,
           pack: decryptedPack
         });
@@ -123,7 +128,11 @@ export function createCampusRelayServer({
       if (m === "POST" && p === "/lan/sessions/start") {
         const body = await readJsonBody(req);
         const shiftNo = Number(body.shift_no ?? 1);
-        const unlocked = ramUnlocked.get(`${body.vault_id}:${shiftNo}`);
+        let vid = String(body.vault_id || "").trim();
+        const rc = String(body.room_code || (/^ES-[A-Z0-9]{4}$/i.test(vid) ? vid : "")).trim().toUpperCase();
+        if (rc && roomCodeIndex.has(rc)) vid = roomCodeIndex.get(rc);
+        body.vault_id = vid;
+        const unlocked = ramUnlocked.get(`${vid}:${shiftNo}`);
         if (!unlocked) return jsonRes(res, 403, { error: "SHIFT_LOCKED_NO_KEY" });
 
         const codes = unlocked.pack.codes;
@@ -153,6 +162,9 @@ export function createCampusRelayServer({
           session_id: sessionId,
           lease_id: leaseId,
           exam_code: chosen.exam_code,
+          room_code: unlocked.room_code || rc || "",
+          duration_min: Number((unlocked.policy_snapshot && unlocked.policy_snapshot.duration_min) || 45),
+          server_deadline_ms: Date.now() + Number((unlocked.policy_snapshot && unlocked.policy_snapshot.duration_min) || 45) * 60000,
           watermark_code: watermark,
           questions: chosen.clean_questions
         });

@@ -135,6 +135,43 @@ function isSpecialistForSubject(ctx, subjectCode) {
     hasScope(ctx, "cohort_subject", sub);
 }
 
+function createAsyncGradingPool(concurrency = 4) {
+  const queue = [];
+  let active = 0;
+  let failed = 0;
+  let drainResolvers = [];
+  const notifyDrain = () => {
+    if (active === 0 && queue.length === 0) {
+      const list = drainResolvers;
+      drainResolvers = [];
+      for (const fn of list) fn();
+    }
+  };
+  const pump = () => {
+    while (active < concurrency && queue.length > 0) {
+      const task = queue.shift();
+      active++;
+      Promise.resolve().then(task).catch(() => { failed++; }).finally(() => {
+        active--;
+        pump();
+        notifyDrain();
+      });
+    }
+  };
+  return {
+    enqueue(taskFn) { queue.push(taskFn); setImmediate(pump); },
+    pendingCount() { return active + queue.length; },
+    failedCount() { return failed; },
+    drain(maxWaitMs = 120) {
+      if (active === 0 && queue.length === 0) return Promise.resolve();
+      return Promise.race([
+        new Promise(res => drainResolvers.push(res)),
+        new Promise(res => setTimeout(res, maxWaitMs))
+      ]);
+    }
+  };
+}
+
 export function createCloudCoreServer({
   store = new MemoryRlsStore(),
   jwtSecret = process.env.JWT_SECRET || "dev-edushield-v7-jwt-secret",
@@ -147,6 +184,7 @@ export function createCloudCoreServer({
   readinessCheck = async () => ({ ready: true })
 } = {}) {
   const objStorage = storage || createConfiguredStorage();
+  const gradingPool = createAsyncGradingPool(4);
   const server = http.createServer(async (req, res) => {
     const corsH = buildCorsHeaders(req, allowedOrigins);
     const sendJson = (st, d) => jsonRes(res, st, d, corsH);
@@ -175,6 +213,86 @@ export function createCloudCoreServer({
         const access_token = signJwt(claims, jwtSecret, 3600);
         await store.appendAudit(claims, "AUTH_EXCHANGE_FIREBASE", claims.uid, { email: claims.email, scopes_count: claims.scopes.length });
         return sendJson(200, { ok: true, token_type: "Bearer", expires_in: 3600, access_token, claims });
+      }
+
+      // ---- 0c. v7.7: VAO THI 1 QUET QR CHIEU LOP (KHONG CAN DANG NHAP JWT TRUOC) ----
+      if (m === "POST" && p === "/v1/sessions/join-room") {
+        const body = await readJsonBody(req);
+        const rc = String(body.room_code || body.vault_id || "").trim().toUpperCase();
+        const sbd = String(body.student_sbd || "").trim();
+        if (!rc || !sbd) return sendJson(400, { error: "MISSING_ROOM_CODE_OR_SBD" });
+        const vault = await (store.findVaultByRoomCodeGlobal
+          ? store.findVaultByRoomCodeGlobal(rc, body.school_id || "")
+          : null);
+        if (!vault) return sendJson(404, { error: "ROOM_NOT_FOUND" });
+        const shiftNo = Number(body.shift_no ?? 1);
+        const targetPack = shiftNo === 0 ? vault.reserve_pack : (vault.shift_packs || []).find(x => x.shift_no === shiftNo);
+        if (!targetPack || targetPack.state !== "RELEASED") {
+          return sendJson(403, { error: "SHIFT_NOT_RELEASED" });
+        }
+        const jCtx = {
+          uid: "stu_qr_" + sbd,
+          school_id: vault.school_id,
+          academic_year_id: vault.academic_year_id || "2026-2027",
+          scopes: ["student"]
+        };
+        const classId = String(body.class_id || "UNKNOWN").trim();
+        let rosterVerified = false;
+        try {
+          const roster = await (store.getRoster ? store.getRoster(jCtx, classId) : []) || [];
+          if (roster.length) {
+            rosterVerified = roster.some(st => String(st.sbd || "").trim().toUpperCase() === sbd.toUpperCase());
+            if (body.strict_roster === true && !rosterVerified) {
+              return sendJson(403, { error: "STUDENT_NOT_IN_CLASS_ROSTER" });
+            }
+          }
+        } catch {}
+
+        const dec = envelopeDecrypt(jCtx.school_id, targetPack.envelope, masterKey);
+        const codeIdx = Math.abs(parseInt(sha256Hex(sbd).slice(0, 8), 16)) % dec.codes.length;
+        const chosenCode = dec.codes[codeIdx];
+        const sessionId = crypto.randomUUID();
+        const leaseId = crypto.randomUUID();
+        const durationMin = Number((vault.policy_snapshot && vault.policy_snapshot.duration_min) || vault.duration_min || 45);
+        const serverDeadlineMs = Date.now() + durationMin * 60 * 1000;
+        const watermarkCode = buildForensicWatermark(jCtx.school_id, vault.vault_id, shiftNo, sbd, sessionId);
+        const phachId = "PH-" + sha256Hex(`${jCtx.school_id}|${sessionId}|${sbd}`).slice(0, 8).toUpperCase();
+        await store.saveSession(jCtx, {
+          session_id: sessionId,
+          vault_id: vault.vault_id,
+          shift_no: shiftNo,
+          exam_code: chosenCode.exam_code,
+          student_sbd: sbd,
+          class_id: classId,
+          active_lease_id: leaseId,
+          watermark_code: watermarkCode,
+          phach_id: phachId,
+          extra_time_sec: 0,
+          server_deadline_ms: serverDeadlineMs,
+          draft_answers: {},
+          transfer_pin_hash: null,
+          transfer_pin_exp: null,
+          status: "ACTIVE",
+          started_at: new Date().toISOString()
+        });
+        const student_token = signJwt({ ...jCtx, bound_session_id: sessionId }, jwtSecret, Math.max(3600, durationMin * 60 + 1800));
+        return sendJson(201, {
+          ok: true,
+          joined_via: "QR_ROOM_CODE",
+          roster_verified: rosterVerified,
+          student_token,
+          session_id: sessionId,
+          lease_id: leaseId,
+          vault_id: vault.vault_id,
+          room_code: vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || rc,
+          exam_code: chosenCode.exam_code,
+          watermark_code: watermarkCode,
+          phach_id: phachId,
+          duration_min: durationMin,
+          duration_sec: durationMin * 60,
+          server_deadline_ms: serverDeadlineMs,
+          questions: chosenCode.clean_questions
+        });
       }
 
       // ---- 0b. v7.6: DOI MAY 1 QUET QR / SBD + PIN 6 SO (KHONG CAN SESSION_ID HAY DANG NHAP LAI) ----
@@ -249,6 +367,7 @@ export function createCloudCoreServer({
           duration_min: durationMin,
           phach_id: phachId,
           extra_time_sec: Number(sess.extra_time_sec || 0),
+          server_deadline_ms: Number(sess.server_deadline_ms || (Date.now() + durationMin * 60000)) + Number(sess.extra_time_sec || 0) * 1000,
           draft_answers: sess.draft_answers || {},
           watermark_code: sess.watermark_code,
           questions: resumeQuestions
@@ -430,9 +549,18 @@ export function createCloudCoreServer({
 
       // ---- 4. VAULT ASSEMBLY (3 VISIBILITY MODES + MULTI-SHIFT ISOMORPHIC + ENVELOPE CRYPTO) ----
       // ---- v7.6: DANH SACH KY THI (0 BYTE DE) & DONG THOI GIAN MINH BACH TIENG VIET ----
+      if (m === "POST" && p === "/v1/vaults/cleanup-drills") {
+        const deleted = await (store.deleteDrillVaults ? store.deleteDrillVaults(ctx) : 0);
+        return sendJson(200, { ok: true, deleted_drills: deleted });
+      }
+
       if (m === "GET" && p === "/v1/vaults") {
-        const list = await store.listVaults(ctx);
+        const includeDrills = url.searchParams.get("include_drills") === "1";
+        const allList = await store.listVaults(ctx);
+        const drillCount = allList.filter(v => v.is_drill === true || (v.seal_manifest && v.seal_manifest.is_drill === true)).length;
+        const list = includeDrills ? allList : allList.filter(v => !(v.is_drill === true || (v.seal_manifest && v.seal_manifest.is_drill === true)));
         const items = list.map(v => ({
+          is_drill: Boolean(v.is_drill || (v.seal_manifest && v.seal_manifest.is_drill)),
           vault_id: v.vault_id,
           school_id: v.school_id,
           title: v.title || (v.seal_manifest && v.seal_manifest.title) || v.vault_id,
@@ -445,7 +573,7 @@ export function createCloudCoreServer({
           shifts: (v.shift_packs || []).map(sp => ({ shift_no: sp.shift_no, state: sp.state })),
           has_reserve: Boolean(v.reserve_pack)
         }));
-        return sendJson(200, { ok: true, count: items.length, items });
+        return sendJson(200, { ok: true, count: items.length, drill_count: drillCount, items });
       }
 
       const mTimeline = p.match(/^\/v1\/vaults\/([^/]+)\/timeline$/);
@@ -453,8 +581,7 @@ export function createCloudCoreServer({
         const vid = mTimeline[1];
         const v = await store.getVault(ctx, vid);
         if (!v) return sendJson(404, { error: "VAULT_NOT_FOUND" });
-        const allLogs = await store.listAuditLogs(ctx);
-        const logs = (allLogs || []).filter(l => !l.target_id || l.target_id === vid || (l.detail && l.detail.vault_id === vid));
+        const logs = await store.listAuditLogs(ctx, vid);
         const sessions = await store.listSessions(ctx, { vault_id: vid });
         const subs = await store.listSubmissions(ctx, { vault_id: vid });
         const jobs = await store.listGradingJobs(ctx, { vault_id: vid });
@@ -546,6 +673,7 @@ export function createCloudCoreServer({
         const roomCode = makeRoomCode(vaultId);
         const visualSeal = makeVisualSeal({ vault_id: vaultId });
         const autoStreamGrading = body.auto_stream_grading === true;
+        const isDrill = body.is_drill === true;
         const vault = await store.saveVault(ctx, {
           vault_id: vaultId,
           academic_year_id: ctx.academic_year_id || "2026-2027",
@@ -556,6 +684,7 @@ export function createCloudCoreServer({
           duration_min: Number(body.duration_min || 45),
           scheduled_start_at: body.scheduled_start_at || null,
           auto_stream_grading: autoStreamGrading,
+          is_drill: isDrill,
           visibility_mode: visMode,
           authorized_reviewer_uid: body.authorized_reviewer_uid || null,
           seal_manifest: {
@@ -566,6 +695,7 @@ export function createCloudCoreServer({
             duration_min: Number(body.duration_min || 45),
             scheduled_start_at: body.scheduled_start_at || null,
             auto_stream_grading: autoStreamGrading,
+            is_drill: isDrill,
             zero_preview_verified: visMode === "STRICT_BLIND",
             preview_audit: [],
             pool_depth_ratio: assembled.pool_depth_ratio,
@@ -587,7 +717,7 @@ export function createCloudCoreServer({
         });
 
         // Tra ve BIEN LAI MA TRAN — 0 BYTE noi dung cau hoi hay dap an
-        return sendJson(201, { room_code: roomCode, visual_seal: visualSeal, title: vault.title, duration_min: Number(body.duration_min || 45), school_id: ctx.school_id,
+        return sendJson(201, { room_code: roomCode, visual_seal: visualSeal, title: vault.title, duration_min: Number(body.duration_min || 45), school_id: ctx.school_id, is_drill: isDrill,
           ok: true,
           vault_id: vault.vault_id,
           visibility_mode: vault.visibility_mode,
@@ -759,6 +889,7 @@ export function createCloudCoreServer({
           room_code: vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || makeRoomCode(vault.vault_id),
           duration_min: Number(vault.policy_snapshot.duration_min || 45),
           duration_sec: Number(vault.policy_snapshot.duration_min || 45) * 60,
+          server_deadline_ms: Date.now() + Number(vault.policy_snapshot.duration_min || 45) * 60000,
           questions: chosenCode.clean_questions
         });
       }
@@ -889,30 +1020,34 @@ export function createCloudCoreServer({
           }
         }
         await store.appendAudit(ctx, "SESSION_SUBMITTED", sub.submission_id, { phach_id: phachId, total_score: sub.total_score });
-        let __streamGraded = 0;
+        let __streamQueued = 0;
         try {
           const __autoStream = Boolean(vault && (vault.auto_stream_grading || (vault.seal_manifest && vault.seal_manifest.auto_stream_grading)));
           if (__autoStream && sub.grading_state === "AWAITING_ESSAY_GRADING") {
             const __ansList = (await store.listEssayAnswersByVault(ctx, sess.vault_id)).filter(a => a.phach_id === phachId);
             const __gMode = (vault.policy_snapshot && vault.policy_snapshot.essay_grading_mode) || "AI_DRAFT_HUMAN_APPROVE";
+            const __bgCtx = { ...ctx };
+            const __bgVid = sess.vault_id;
             for (const __ea of __ansList) {
-              const __qb = await store.getInternalQuestionBundle(ctx, __ea.question_id);
-              const __anc = await store.getGradingAnchors(ctx, sess.vault_id, __ea.question_id);
-              const __ev = await evaluateEssayJobAsync({
-                phachId: __ea.phach_id,
-                questionId: __ea.question_id,
-                compositeAnswer: __ea.composite_answer,
-                keyRow: __qb ? __qb.keys : null,
-                anchors: __anc,
-                gradingMode: __gMode,
-                aiProvider
+              __streamQueued++;
+              gradingPool.enqueue(async () => {
+                const __qb = await store.getInternalQuestionBundle(__bgCtx, __ea.question_id);
+                const __anc = await store.getGradingAnchors(__bgCtx, __bgVid, __ea.question_id);
+                const __ev = await evaluateEssayJobAsync({
+                  phachId: __ea.phach_id,
+                  questionId: __ea.question_id,
+                  compositeAnswer: __ea.composite_answer,
+                  keyRow: __qb ? __qb.keys : null,
+                  anchors: __anc,
+                  gradingMode: __gMode,
+                  aiProvider
+                });
+                await store.saveGradingJob(__bgCtx, { vault_id: __bgVid, ...__ev });
               });
-              await store.saveGradingJob(ctx, { vault_id: sess.vault_id, ...__ev });
-              __streamGraded++;
             }
           }
         } catch {}
-        return sendJson(200, { ok: true, submission: sub, stream_graded_count: __streamGraded });
+        return sendJson(200, { ok: true, submission: sub, stream_queued_count: __streamQueued, stream_graded_count: __streamQueued, async_grading: true });
       }
 
       // ---- 6. INTEROP (VNEDU / SMAS) & HOMEROOM ANALYTICS ----
@@ -1220,12 +1355,24 @@ export function createCloudCoreServer({
           return sendJson(403, { error: "FORBIDDEN_GRADING_QUEUE" });
         }
         const vaultId = url.searchParams.get("vault_id") || "";
+        if (gradingPool.pendingCount() > 0) await gradingPool.drain(120);
         const jobs = await store.listGradingJobs(ctx, { vault_id: vaultId || undefined });
         jobs.sort((a, b) => (a.priority_rank - b.priority_rank) || (a.confidence - b.confidence));
+        // Khu N+1 DB: tai lo bai tu luan 1 lan + cache question bundle theo question_id
+        const ansMap = new Map();
+        if (vaultId) {
+          const batchAns = await store.listEssayAnswersByVault(ctx, vaultId);
+          for (const a of (batchAns || [])) ansMap.set(`${a.phach_id}:${a.question_id}`, a);
+        }
+        const qbCache = new Map();
+        const uniqueQids = [...new Set(jobs.map(j => j.question_id).filter(Boolean))];
+        await Promise.all(uniqueQids.map(async qid => {
+          qbCache.set(qid, await store.getInternalQuestionBundle(ctx, qid));
+        }));
         // Roc phach tuyet doi: 0 BYTE student_sbd / full_name / class_id trong hang doi cham
         const blindItems = await Promise.all(jobs.map(async j => {
-          const ans = await store.getEssayAnswer(ctx, j.phach_id, j.question_id);
-          const qb = await store.getInternalQuestionBundle(ctx, j.question_id);
+          const ans = ansMap.get(`${j.phach_id}:${j.question_id}`) || (vaultId ? null : await store.getEssayAnswer(ctx, j.phach_id, j.question_id));
+          const qb = qbCache.get(j.question_id) || null;
           const bodyTxt = ans && ans.composite_answer && ans.composite_answer.typed_content ? ans.composite_answer.typed_content.body : "";
           const evaluation = buildExplainableEvaluation(j, bodyTxt, qb ? qb.keys : null);
           return {
@@ -1243,7 +1390,7 @@ export function createCloudCoreServer({
             composite_answer: ans ? ans.composite_answer : null
           };
         }));
-        return sendJson(200, { ok: true, count: blindItems.length, items: blindItems });
+        return sendJson(200, { ok: true, count: blindItems.length, grading_in_flight: gradingPool.pendingCount(), items: blindItems });
       }
 
       if (m === "POST" && /^\/v1\/grading\/reviews\/[^/]+$/.test(p)) {
@@ -1304,7 +1451,7 @@ export function createCloudCoreServer({
         const pack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
         if (!pack) return sendJson(404, { error: "SHIFT_NOT_FOUND" });
         // Chi gui goi da ma hoa (0 BYTE ban ro de bai / dap an)
-        return sendJson(200, {
+        return sendJson(200, { room_code: vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || makeRoomCode(vault.vault_id),
           ok: true,
           school_id: ctx.school_id,
           vault_id: vaultId,
@@ -1410,6 +1557,7 @@ export function createCloudCoreServer({
     }
   });
 
+  server.__gradingPool = gradingPool;
   return server;
 }
 
