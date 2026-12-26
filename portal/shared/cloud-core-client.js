@@ -72,6 +72,14 @@ export class CloudCoreClient {
   health() { return this.rawFetch(this.cloudUrl, "GET", "/v1/health", null, false); }
   listMeta(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/meta" + (q ? `?${q}` : "")); }
   importEspkg(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/import-espkg", payload); }
+  listVaults() { return this.rawFetch(this.cloudUrl, "GET", "/v1/vaults"); }
+  getVaultTimeline(vaultId) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/timeline`); }
+  autoCalibrateGrading(vaultId, questionId = "") { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/auto-calibrate", { vault_id: vaultId, question_id: questionId || undefined }); }
+  getVneduColumn(vaultId, classId = "", column = "GK1") {
+    const q = new URLSearchParams({ vault_id: vaultId, column });
+    if (classId) q.set("class_id", classId);
+    return this.rawFetch(this.cloudUrl, "GET", `/v1/interop/grades/column?${q.toString()}`);
+  }
   assembleVault(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/assemble", payload); }
   previewVault(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/preview?shift_no=${shiftNo}`); }
   releaseShift(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/release-shift`, { shift_no: Number(shiftNo) }); }

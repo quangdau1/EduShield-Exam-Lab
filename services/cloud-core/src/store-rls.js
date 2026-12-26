@@ -209,6 +209,61 @@ export class MemoryRlsStore {
     return this._clone(rec);
   }
 
+  _iterMapValues(mapObj, school_id = "") {
+    if (!mapObj || typeof mapObj.entries !== "function") return [];
+    const out = [];
+    for (const [k, v] of mapObj.entries()) {
+      if (v instanceof Map) {
+        if (school_id && k !== school_id) continue;
+        for (const item of v.values()) {
+          if (item && typeof item === "object") out.push(item.school_id ? item : { ...item, school_id: k });
+        }
+      } else if (v && typeof v === "object") {
+        const keyStr = String(k || "");
+        const inferredSchool = v.school_id || (keyStr.includes(":") ? keyStr.split(":")[0] : "");
+        if (!school_id || inferredSchool === school_id) {
+          out.push(v.school_id ? v : { ...v, school_id: inferredSchool });
+        }
+      }
+    }
+    return out;
+  }
+
+  listVaults(ctx) {
+    const school_id = this._requireSchool(ctx);
+    return this._iterMapValues(this.vaults, school_id).map(v => this._clone(v));
+  }
+
+  findVaultByRoomCode(ctx, code) {
+    const school_id = this._requireSchool(ctx);
+    const target = String(code || "").trim().toUpperCase();
+    const all = this._iterMapValues(this.vaults, school_id);
+    for (const v of all) {
+      const rc = String(v.room_code || (v.seal_manifest && v.seal_manifest.room_code) || "").trim().toUpperCase();
+      if (rc && rc === target) return this._clone(v);
+    }
+    return null;
+  }
+
+  findSessionForPinTransfer({ school_id, vault_id, room_code, student_sbd }) {
+    const sbd = String(student_sbd || "").trim().toUpperCase();
+    const rcTarget = String(room_code || "").trim().toUpperCase();
+    const allSess = this._iterMapValues(this.sessions, school_id || "");
+    for (const sess of allSess) {
+      if (String(sess.student_sbd || "").trim().toUpperCase() !== sbd) continue;
+      if (sess.status !== "ACTIVE" && sess.status !== "IN_PROGRESS") continue;
+      if (vault_id && sess.vault_id === vault_id) return this._clone(sess);
+      if (rcTarget) {
+        const allV = this._iterMapValues(this.vaults, sess.school_id || school_id || "");
+        const v = allV.find(x => x.vault_id === sess.vault_id);
+        const vRc = String((v && (v.room_code || (v.seal_manifest && v.seal_manifest.room_code))) || "").trim().toUpperCase();
+        if (vRc && vRc === rcTarget) return this._clone(sess);
+      }
+      if (!vault_id && !rcTarget) return this._clone(sess);
+    }
+    return null;
+  }
+
   getVault(ctx, vaultId) {
     const school_id = this._requireSchool(ctx);
     const v = this.vaults.get(vaultId);
@@ -511,6 +566,42 @@ export class PostgresRlsStore {
       );
       return { ...vault, school_id: sid };
     });
+  }
+
+  async listVaults(ctx) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM exam_vaults ORDER BY created_at DESC");
+      return (r.rows || []).map(row => ({
+        ...row,
+        room_code: row.seal_manifest && row.seal_manifest.room_code,
+        visual_seal: row.seal_manifest && row.seal_manifest.visual_seal,
+        title: (row.seal_manifest && row.seal_manifest.title) || row.vault_id,
+        duration_min: (row.seal_manifest && row.seal_manifest.duration_min) || 45,
+        auto_stream_grading: Boolean(row.seal_manifest && row.seal_manifest.auto_stream_grading),
+        shift_packs: row.shift_packs_json,
+        reserve_pack: row.reserve_pack_json,
+        break_glass_approvals: row.break_glass_approvals || []
+      }));
+    });
+  }
+
+  async findVaultByRoomCode(ctx, code) {
+    const all = await this.listVaults(ctx);
+    const target = String(code || "").trim().toUpperCase();
+    return all.find(v => String(v.room_code || "").trim().toUpperCase() === target) || null;
+  }
+
+  async findSessionForPinTransfer({ school_id, vault_id, room_code, student_sbd }) {
+    if (!school_id) return null;
+    const ctx = { school_id, uid: "system_pin_lookup" };
+    let vid = vault_id || "";
+    if (!vid && room_code) {
+      const v = await this.findVaultByRoomCode(ctx, room_code);
+      if (v) vid = v.vault_id;
+    }
+    const list = await this.listSessions(ctx, { vault_id: vid || undefined, status: "ACTIVE" });
+    const sbd = String(student_sbd || "").trim().toUpperCase();
+    return list.find(x => String(x.student_sbd || "").trim().toUpperCase() === sbd) || null;
   }
 
   async getVault(ctx, vaultId) {
