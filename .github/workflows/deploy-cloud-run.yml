@@ -1,0 +1,63 @@
+name: Deploy EduShield Cloud Core (Google Cloud Run asia-southeast1)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v7.*"
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Cloud Core Automated Verification Gates
+        run: |
+          node tests/golden_gate.mjs
+          node tests/phase3_gate.mjs
+          node tests/variant_draw_gate.mjs
+          node tests/security_isolation_gate.mjs
+          node tests/essay_grading_gate.mjs
+          node tests/scale_resilience_gate.mjs
+          node tests/stage_a_adapters_gate.mjs
+          node tests/stage_c_deploy_gate.mjs
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Deploy Cloud Core to Cloud Run (asia-southeast1)
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          service: edushield-cloud-core
+          region: asia-southeast1
+          source: .
+          flags: >-
+            --allow-unauthenticated
+            --port=8787
+            --memory=512Mi
+            --cpu=1
+            --min-instances=0
+            --max-instances=10
+            --set-env-vars=NODE_ENV=production,AUTO_MIGRATE=true,DATABASE_SSL=require,FIREBASE_PROJECT_ID=edushield-lab,FIREBASE_RTDB_URL=https://edushield-lab-default-rtdb.asia-southeast1.firebasedatabase.app,DEFAULT_SCHOOL_ID=00000000-0000-4000-8000-000000000001,GEMINI_MODEL=gemini-2.5-flash,ALLOWED_ORIGINS=https://edushield-exam-edu.web.app^:^https://edushield-exam-edu.firebaseapp.com
+          secrets: >-
+            DATABASE_URL=EDUSHIELD_DATABASE_URL:latest,
+            JWT_SECRET=EDUSHIELD_JWT_SECRET:latest,
+            KMS_MASTER_KEY=EDUSHIELD_KMS_MASTER_KEY:latest,
+            GEMINI_API_KEY=EDUSHIELD_GEMINI_API_KEY:latest
+
+      - name: Smoke Test /v1/health & /v1/ready
+        run: |
+          curl -fsS "${{ steps.deploy.outputs.url }}/v1/health"
+          echo ""
+          curl -fsS "${{ steps.deploy.outputs.url }}/v1/ready"
+          echo ""

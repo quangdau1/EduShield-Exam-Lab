@@ -1,0 +1,48 @@
+# EduShield v7.5 — 1-Click Managed Cloud Blueprint for Render.com (Singapore)
+services:
+  - type: web
+    name: edushield-cloud-core
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./services/cloud-core/Dockerfile
+    dockerContext: .
+    healthCheckPath: /v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8787"
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: DATABASE_SSL
+        value: "require"
+      - key: FIREBASE_PROJECT_ID
+        value: edushield-lab
+      - key: FIREBASE_RTDB_URL
+        value: https://edushield-lab-default-rtdb.asia-southeast1.firebasedatabase.app
+      - key: DEFAULT_SCHOOL_ID
+        value: 00000000-0000-4000-8000-000000000001
+      - key: ALLOWED_ORIGINS
+        value: https://edushield-exam-edu.web.app,https://edushield-exam-edu.firebaseapp.com,http://127.0.0.1:8080
+      - key: JWT_SECRET
+        generateValue: true
+      - key: KMS_MASTER_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false

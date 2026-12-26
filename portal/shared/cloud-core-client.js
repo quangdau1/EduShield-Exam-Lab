@@ -1,3 +1,4 @@
+import { DEFAULT_V7_CLOUD_URL, DEFAULT_V7_RELAY_URL } from "./v7-config.js";
 // EduShield v7.4 — Shared Cloud Core & Campus Relay Browser Client
 // Ho tro tu dong doi Firebase ID Token -> Cloud Core JWT va che do Local Dev JWT
 
@@ -7,8 +8,8 @@ const LS_MANUAL_JWT = "es_v7_manual_jwt";
 
 export function getCloudCoreConfig() {
   const qs = new URLSearchParams(location.search || "");
-  const cloudUrl = (qs.get("v7_core") || localStorage.getItem(LS_CLOUD_URL) || "http://127.0.0.1:8787").replace(/\/+$/, "");
-  const relayUrl = (qs.get("v7_relay") || localStorage.getItem(LS_RELAY_URL) || "http://127.0.0.1:8790").replace(/\/+$/, "");
+  const cloudUrl = (qs.get("v7_core") || localStorage.getItem(LS_CLOUD_URL) || DEFAULT_V7_CLOUD_URL || "http://127.0.0.1:8787").replace(/\/+$/, "");
+  const relayUrl = (qs.get("v7_relay") || localStorage.getItem(LS_RELAY_URL) || DEFAULT_V7_RELAY_URL || "http://127.0.0.1:8790").replace(/\/+$/, "");
   const manualJwt = qs.get("v7_token") || localStorage.getItem(LS_MANUAL_JWT) || "";
   return { cloudUrl, relayUrl, manualJwt };
 }

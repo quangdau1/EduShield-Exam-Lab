@@ -31,15 +31,23 @@ const DEFAULT_SCORING_POLICY = {
   essay_pts: 1.0
 };
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type"
-};
+function buildCorsHeaders(req, allowedOrigins = ["*"]) {
+  const reqOrigin = String((req && req.headers && req.headers.origin) || "").replace(/\/+$/, "");
+  let allow = "*";
+  if (Array.isArray(allowedOrigins) && !(allowedOrigins.length === 1 && allowedOrigins[0] === "*")) {
+    allow = reqOrigin && allowedOrigins.includes(reqOrigin) ? reqOrigin : allowedOrigins[0] || "null";
+  }
+  return {
+    "Access-Control-Allow-Origin": allow,
+    "Vary": "Origin",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type"
+  };
+}
 
-function jsonRes(res, status, data) {
+function jsonRes(res, status, data, corsHeaders = {}) {
   const body = JSON.stringify(data);
-  res.writeHead(status, { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(status, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
   res.end(body);
 }
 
@@ -75,18 +83,31 @@ export function createCloudCoreServer({
   masterKey = process.env.KMS_MASTER_KEY || "dev-edushield-v7-master-kms-key-32b",
   aiProvider = undefined,
   storage = null,
-  firebaseAuth = new FirebaseAuthBridge()
+  firebaseAuth = new FirebaseAuthBridge(),
+  allowedOrigins = ["*"],
+  runtimeInfo = { store_mode: "memory_rls", storage_mode: "local_disk_cas", ai_provider: "local_deterministic_rubric" },
+  readinessCheck = async () => ({ ready: true })
 } = {}) {
   const objStorage = storage || createConfiguredStorage();
   const server = http.createServer(async (req, res) => {
+    const corsH = buildCorsHeaders(req, allowedOrigins);
+    const sendJson = (st, d) => jsonRes(res, st, d, corsH);
     try {
       const url = new URL(req.url || "/", "http://127.0.0.1");
       const p = url.pathname;
       const m = req.method || "GET";
-      if (m === "OPTIONS") { res.writeHead(204, CORS_HEADERS); return res.end(); }
+      if (m === "OPTIONS") { res.writeHead(204, corsH); return res.end(); }
 
       if (m === "GET" && p === "/v1/health") {
-        return jsonRes(res, 200, { ok: true, service: "edushield-cloud-core", version: "7.0.0-core" });
+        return sendJson(200, { ok: true, service: "edushield-cloud-core", version: "7.5.0", ...runtimeInfo });
+      }
+      if (m === "GET" && p === "/v1/ready") {
+        try {
+          const chk = await readinessCheck();
+          return sendJson(200, { ok: true, ...chk });
+        } catch (err) {
+          return sendJson(503, { ok: false, ready: false, error: err.message || "NOT_READY" });
+        }
       }
 
       // ---- 0. CAU NOI FIREBASE AUTH -> CLOUD CORE JWT (KHONG CAN DANG NHAP 2 LAN) ----
@@ -95,25 +116,25 @@ export function createCloudCoreServer({
         const claims = await firebaseAuth.exchangeToCloudClaims(body.firebase_id_token);
         const access_token = signJwt(claims, jwtSecret, 3600);
         await store.appendAudit(claims, "AUTH_EXCHANGE_FIREBASE", claims.uid, { email: claims.email, scopes_count: claims.scopes.length });
-        return jsonRes(res, 200, { ok: true, token_type: "Bearer", expires_in: 3600, access_token, claims });
+        return sendJson(200, { ok: true, token_type: "Bearer", expires_in: 3600, access_token, claims });
       }
 
       // Zero-Trust JWT Auth: chi lay school_id/uid/scopes tu Token da ky, bo qua moi school_id tu client
       const auth = String(req.headers.authorization || "");
       const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       const ctx = verifyJwt(token, jwtSecret);
-      if (!ctx) return jsonRes(res, 401, { error: "UNAUTHORIZED" });
+      if (!ctx) return sendJson(401, { error: "UNAUTHORIZED" });
 
       // ---- 1. POLICIES ----
       if (m === "GET" && p === "/v1/policies/bundle") {
         const scope = url.searchParams.get("scope_id") || "school";
-        return jsonRes(res, 200, { school_id: ctx.school_id, policies: await store.getLatestPolicies(ctx, scope) });
+        return sendJson(200, { school_id: ctx.school_id, policies: await store.getLatestPolicies(ctx, scope) });
       }
 
       if (m === "POST" && p.startsWith("/v1/policies/")) {
         const policyType = p.split("/")[3];
         if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "cohort_lead")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_POLICY_WRITE" });
+          return sendJson(403, { error: "FORBIDDEN_POLICY_WRITE" });
         }
         const body = await readJsonBody(req);
         const saved = await store.savePolicy(ctx, {
@@ -123,14 +144,14 @@ export function createCloudCoreServer({
           payload: body.payload || {}
         });
         await store.appendAudit(ctx, "POLICY_SAVE", saved.id, { policy_type: policyType, version: saved.policy_version });
-        return jsonRes(res, 201, saved);
+        return sendJson(201, saved);
       }
 
       if (m === "GET" && p === "/v1/policies/offline-export") {
         const bundle = await store.getLatestPolicies(ctx, "school");
         const customSubs = (bundle.curriculum_pack && bundle.curriculum_pack.payload && bundle.curriculum_pack.payload.subjects) || null;
         const pol = buildSchoolPolicyJson(customSubs, null, { school_name: ctx.school_name || ctx.school_id });
-        return jsonRes(res, 200, pol);
+        return sendJson(200, pol);
       }
 
       // ---- 2. QBANK (ZERO-TRUST IMPORT + SPLIT-NODE + MANUAL VARIANT LOCK) ----
@@ -139,7 +160,7 @@ export function createCloudCoreServer({
         const pkg = body.espkg;
         const ver = await verifyEspkg(pkg);
         if (!ver.ok || !ver.audit_passed) {
-          return jsonRes(res, 400, { error: "ESPKG_ZERO_TRUST_REJECTED", details: ver });
+          return sendJson(400, { error: "ESPKG_ZERO_TRUST_REJECTED", details: ver });
         }
         const approvalMode = body.approval_mode || "two_eyes";
         const poolVis = body.pool_visibility === "open_practice" ? "open_practice" : "exam_restricted";
@@ -202,7 +223,7 @@ export function createCloudCoreServer({
           imported.push(meta);
         }
         await store.appendAudit(ctx, "QBANK_IMPORT_ESPKG", pkg.integrity_sha256, { count: imported.length, status, pool_visibility: poolVis });
-        return jsonRes(res, 201, { ok: true, status, imported_count: imported.length, meta_items: imported });
+        return sendJson(201, { ok: true, status, imported_count: imported.length, meta_items: imported });
       }
 
       if (m === "GET" && p === "/v1/qbank/meta") {
@@ -220,20 +241,20 @@ export function createCloudCoreServer({
           only_auto_gradable: isHomeroomOnly
         };
         const items = await store.listQbankMeta(ctx, filters);
-        return jsonRes(res, 200, { ok: true, blind_filtered: isHomeroomOnly, count: items.length, items });
+        return sendJson(200, { ok: true, blind_filtered: isHomeroomOnly, count: items.length, items });
       }
 
       if (m === "POST" && p === "/v1/qbank/variants/lock") {
         const body = await readJsonBody(req);
         const updated = await store.updateVariantLock(ctx, body.question_ids || [], body.variant_group_id || null);
         await store.appendAudit(ctx, "QBANK_VARIANT_LOCK", body.variant_group_id || "split", { count: updated.length });
-        return jsonRes(res, 200, { ok: true, updated });
+        return sendJson(200, { ok: true, updated });
       }
 
       // ---- 3. HOMEROOM DUAL-FLOW CAMPAIGNS ----
       if (m === "POST" && p === "/v1/homeroom/campaigns") {
         if (!hasScope(ctx, "homeroom") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_HOMEROOM" });
+          return sendJson(403, { error: "FORBIDDEN_HOMEROOM" });
         }
         const body = await readJsonBody(req);
         const camp = await store.saveCampaign(ctx, {
@@ -245,16 +266,16 @@ export function createCloudCoreServer({
           slots: Array.isArray(body.slots) ? body.slots : []
         });
         await store.appendAudit(ctx, "HOMEROOM_CAMPAIGN_CREATE", camp.campaign_id, { class_id: camp.class_id });
-        return jsonRes(res, 201, camp);
+        return sendJson(201, camp);
       }
 
       if (m === "POST" && /^\/v1\/homeroom\/campaigns\/[^/]+\/attach$/.test(p)) {
         const campId = p.split("/")[4];
         const camp = await store.getCampaign(ctx, campId);
-        if (!camp) return jsonRes(res, 404, { error: "CAMPAIGN_NOT_FOUND" });
+        if (!camp) return sendJson(404, { error: "CAMPAIGN_NOT_FOUND" });
         const body = await readJsonBody(req);
         const vault = await store.getVault(ctx, body.vault_id);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         camp.slots.push({
           subject_code: String(body.subject_code || "").toUpperCase(),
           mode: body.mode || "GVBM_ATTACHED",
@@ -264,7 +285,7 @@ export function createCloudCoreServer({
         });
         const saved = await store.saveCampaign(ctx, camp);
         await store.appendAudit(ctx, "HOMEROOM_SLOT_ATTACH", campId, { subject_code: body.subject_code, vault_id: vault.vault_id });
-        return jsonRes(res, 200, saved);
+        return sendJson(200, saved);
       }
 
       // ---- 4. VAULT ASSEMBLY (3 VISIBILITY MODES + MULTI-SHIFT ISOMORPHIC + ENVELOPE CRYPTO) ----
@@ -297,7 +318,7 @@ export function createCloudCoreServer({
           targetDurationSec: Number(body.duration_min || 45) * 60,
           seed: body.seed || Date.now()
         });
-        if (!assembled.ok) return jsonRes(res, 409, assembled);
+        if (!assembled.ok) return sendJson(409, assembled);
 
         // Dong bang Policy Snapshot tai giay phut niem phong
         const livePolicies = await store.getLatestPolicies(ctx, scopeId);
@@ -358,7 +379,7 @@ export function createCloudCoreServer({
         });
 
         // Tra ve BIEN LAI MA TRAN — 0 BYTE noi dung cau hoi hay dap an
-        return jsonRes(res, 201, {
+        return sendJson(201, {
           ok: true,
           vault_id: vault.vault_id,
           visibility_mode: vault.visibility_mode,
@@ -373,18 +394,18 @@ export function createCloudCoreServer({
       if (m === "GET" && /^\/v1\/vaults\/[^/]+\/preview$/.test(p)) {
         const vaultId = p.split("/")[3];
         const vault = await store.getVault(ctx, vaultId);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         if (vault.visibility_mode === "STRICT_BLIND") {
           await store.appendAudit(ctx, "VAULT_PREVIEW_DENIED_BLIND", vaultId, { actor_uid: ctx.uid });
-          return jsonRes(res, 403, { error: "STRICT_BLIND_NO_PREVIEW" });
+          return sendJson(403, { error: "STRICT_BLIND_NO_PREVIEW" });
         }
         if (vault.visibility_mode === "AUDITED_PREVIEW") {
           const allowed = vault.authorized_reviewer_uid === ctx.uid || hasScope(ctx, "dept_lead");
-          if (!allowed) return jsonRes(res, 403, { error: "NOT_AUTHORIZED_REVIEWER" });
+          if (!allowed) return sendJson(403, { error: "NOT_AUTHORIZED_REVIEWER" });
         }
         const shiftNo = Number(url.searchParams.get("shift_no") || 1);
         const sp = vault.shift_packs.find(x => x.shift_no === shiftNo);
-        if (!sp) return jsonRes(res, 404, { error: "SHIFT_NOT_FOUND" });
+        if (!sp) return sendJson(404, { error: "SHIFT_NOT_FOUND" });
 
         vault.seal_manifest.zero_preview_verified = false;
         vault.seal_manifest.preview_audit.push({ uid: ctx.uid, at: new Date().toISOString(), shift_no: shiftNo });
@@ -392,7 +413,7 @@ export function createCloudCoreServer({
         await store.appendAudit(ctx, "VAULT_PREVIEW_AUDITED", vaultId, { shift_no: shiftNo });
 
         const dec = envelopeDecrypt(ctx.school_id, sp.envelope, masterKey);
-        return jsonRes(res, 200, {
+        return sendJson(200, {
           ok: true,
           visibility_mode: vault.visibility_mode,
           zero_preview_verified: vault.seal_manifest.zero_preview_verified,
@@ -406,39 +427,39 @@ export function createCloudCoreServer({
       if (m === "POST" && /^\/v1\/vaults\/[^/]+\/release-shift$/.test(p)) {
         const vaultId = p.split("/")[3];
         const vault = await store.getVault(ctx, vaultId);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "homeroom") && !hasScope(ctx, "school_admin") && vault.created_by !== ctx.uid) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_RELEASE" });
+          return sendJson(403, { error: "FORBIDDEN_RELEASE" });
         }
         const body = await readJsonBody(req);
         const shiftNo = Number(body.shift_no ?? 1);
         const targetPack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
-        if (!targetPack) return jsonRes(res, 404, { error: "SHIFT_NOT_FOUND" });
+        if (!targetPack) return sendJson(404, { error: "SHIFT_NOT_FOUND" });
         targetPack.state = "RELEASED";
         targetPack.released_at = new Date().toISOString();
         targetPack.released_by = ctx.uid;
         await store.saveVault(ctx, vault);
         await store.appendAudit(ctx, "VAULT_SHIFT_RELEASED", vaultId, { shift_no: shiftNo });
         // Giam thi bam phat de VAN MU NOI DUNG — chi nhan bien lai trang thai
-        return jsonRes(res, 200, { ok: true, vault_id: vaultId, shift_no: shiftNo, state: "RELEASED" });
+        return sendJson(200, { ok: true, vault_id: vaultId, shift_no: shiftNo, state: "RELEASED" });
       }
 
       // Dap kinh 2 chia khan cap (Break-Glass): CHI hoat dong SAU khi da Phat de, can 2 tai khoan khac nhau
       if (m === "POST" && /^\/v1\/vaults\/[^/]+\/break-glass$/.test(p)) {
         const vaultId = p.split("/")[3];
         const vault = await store.getVault(ctx, vaultId);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_BREAK_GLASS" });
+          return sendJson(403, { error: "FORBIDDEN_BREAK_GLASS" });
         }
         const body = await readJsonBody(req);
         const shiftNo = Number(body.shift_no ?? 1);
         const reason = String(body.reason || "").trim();
-        if (reason.length < 6) return jsonRes(res, 400, { error: "REASON_REQUIRED" });
+        if (reason.length < 6) return sendJson(400, { error: "REASON_REQUIRED" });
 
         const targetPack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
         if (!targetPack || targetPack.state !== "RELEASED") {
-          return jsonRes(res, 409, { error: "BREAK_GLASS_ONLY_AFTER_RELEASE" });
+          return sendJson(409, { error: "BREAK_GLASS_ONLY_AFTER_RELEASE" });
         }
 
         const existing = vault.break_glass_approvals.filter(x => x.shift_no === shiftNo);
@@ -450,23 +471,23 @@ export function createCloudCoreServer({
 
         const distinctSigners = [...new Set(vault.break_glass_approvals.filter(x => x.shift_no === shiftNo).map(x => x.uid))];
         if (distinctSigners.length < 2) {
-          return jsonRes(res, 202, { ok: true, status: "AWAITING_SECOND_KEY", signers: distinctSigners.length });
+          return sendJson(202, { ok: true, status: "AWAITING_SECOND_KEY", signers: distinctSigners.length });
         }
 
         const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
         await store.appendAudit(ctx, "BREAK_GLASS_UNLOCKED", vaultId, { shift_no: shiftNo, signers: distinctSigners, reason });
-        return jsonRes(res, 200, { ok: true, status: "UNLOCKED_WITH_2_KEYS", signers: distinctSigners, codes: dec.codes });
+        return sendJson(200, { ok: true, status: "UNLOCKED_WITH_2_KEYS", signers: distinctSigners, codes: dec.codes });
       }
 
       // ---- 5. EXAM SESSIONS (SINGLE LEASE + TRANSFER PIN 6 SO + WATERMARK + SERVER GRADING) ----
       if (m === "POST" && p === "/v1/sessions/start") {
         const body = await readJsonBody(req);
         const vault = await store.getVault(ctx, body.vault_id);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         const shiftNo = Number(body.shift_no ?? 1);
         const targetPack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
         if (!targetPack || targetPack.state !== "RELEASED") {
-          return jsonRes(res, 403, { error: "SHIFT_NOT_RELEASED" });
+          return sendJson(403, { error: "SHIFT_NOT_RELEASED" });
         }
         const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
         const codeIdx = Math.abs(parseInt(sha256Hex(body.student_sbd || ctx.uid).slice(0, 8), 16)) % dec.codes.length;
@@ -495,7 +516,7 @@ export function createCloudCoreServer({
         });
 
         // Chi gui noi dung sach (0 BYTE dap an / HDG) xuong may thi sinh
-        return jsonRes(res, 201, {
+        return sendJson(201, {
           ok: true,
           session_id: sess.session_id,
           lease_id: leaseId,
@@ -510,23 +531,23 @@ export function createCloudCoreServer({
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/heartbeat$/.test(p)) {
         const sessionId = p.split("/")[3];
         const sess = await store.getSession(ctx, sessionId);
-        if (!sess) return jsonRes(res, 404, { error: "SESSION_NOT_FOUND" });
+        if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
         const body = await readJsonBody(req);
         if (sess.active_lease_id !== body.lease_id) {
-          return jsonRes(res, 409, { error: "SESSION_LEASE_REVOKED" });
+          return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
         }
         sess.draft_answers = { ...sess.draft_answers, ...(body.draft_answers || {}) };
         await store.saveSession(ctx, sess);
-        return jsonRes(res, 200, { ok: true, extra_time_sec: sess.extra_time_sec });
+        return sendJson(200, { ok: true, extra_time_sec: sess.extra_time_sec });
       }
 
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/transfer-pin$/.test(p)) {
         if (!hasScope(ctx, "proctor") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_TRANSFER_PIN" });
+          return sendJson(403, { error: "FORBIDDEN_TRANSFER_PIN" });
         }
         const sessionId = p.split("/")[3];
         const sess = await store.getSession(ctx, sessionId);
-        if (!sess) return jsonRes(res, 404, { error: "SESSION_NOT_FOUND" });
+        if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
         const body = await readJsonBody(req);
         const pin = String(100000 + crypto.randomInt(900000));
         sess.transfer_pin_hash = sha256Hex(pin);
@@ -535,19 +556,19 @@ export function createCloudCoreServer({
         sess.extra_time_sec = Number(sess.extra_time_sec || 0) + addSec;
         await store.saveSession(ctx, sess);
         await store.appendAudit(ctx, "SESSION_TRANSFER_PIN_ISSUED", sessionId, { compensate_sec: addSec });
-        return jsonRes(res, 200, { ok: true, pin, expires_in_sec: 60, extra_time_sec: sess.extra_time_sec });
+        return sendJson(200, { ok: true, pin, expires_in_sec: 60, extra_time_sec: sess.extra_time_sec });
       }
 
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/claim-transfer$/.test(p)) {
         const sessionId = p.split("/")[3];
         const sess = await store.getSession(ctx, sessionId);
-        if (!sess) return jsonRes(res, 404, { error: "SESSION_NOT_FOUND" });
+        if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
         const body = await readJsonBody(req);
         if (!sess.transfer_pin_hash || Date.now() > Number(sess.transfer_pin_exp || 0)) {
-          return jsonRes(res, 410, { error: "TRANSFER_PIN_EXPIRED" });
+          return sendJson(410, { error: "TRANSFER_PIN_EXPIRED" });
         }
         if (sha256Hex(String(body.pin || "")) !== sess.transfer_pin_hash) {
-          return jsonRes(res, 403, { error: "INVALID_TRANSFER_PIN" });
+          return sendJson(403, { error: "INVALID_TRANSFER_PIN" });
         }
         const newLeaseId = crypto.randomUUID();
         sess.active_lease_id = newLeaseId;
@@ -555,7 +576,7 @@ export function createCloudCoreServer({
         sess.transfer_pin_exp = null;
         await store.saveSession(ctx, sess);
         await store.appendAudit(ctx, "SESSION_TRANSFERRED", sessionId, { student_sbd: sess.student_sbd });
-        return jsonRes(res, 200, {
+        return sendJson(200, {
           ok: true,
           lease_id: newLeaseId,
           draft_answers: sess.draft_answers,
@@ -567,10 +588,10 @@ export function createCloudCoreServer({
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/submit$/.test(p)) {
         const sessionId = p.split("/")[3];
         const sess = await store.getSession(ctx, sessionId);
-        if (!sess) return jsonRes(res, 404, { error: "SESSION_NOT_FOUND" });
+        if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
         const body = await readJsonBody(req);
         if (sess.active_lease_id !== body.lease_id) {
-          return jsonRes(res, 409, { error: "SESSION_LEASE_REVOKED" });
+          return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
         }
         const vault = await store.getVault(ctx, sess.vault_id);
         const targetPack = sess.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === sess.shift_no);
@@ -613,7 +634,7 @@ export function createCloudCoreServer({
           }
         }
         await store.appendAudit(ctx, "SESSION_SUBMITTED", sub.submission_id, { phach_id: phachId, total_score: sub.total_score });
-        return jsonRes(res, 200, { ok: true, submission: sub });
+        return sendJson(200, { ok: true, submission: sub });
       }
 
       // ---- 6. INTEROP (VNEDU / SMAS) & HOMEROOM ANALYTICS ----
@@ -627,7 +648,7 @@ export function createCloudCoreServer({
           byClass.get(cid).push(st);
         }
         for (const [cid, list] of byClass.entries()) await store.saveRoster(ctx, cid, list);
-        return jsonRes(res, 201, { ok: true, imported_students: students.length, classes: [...byClass.keys()] });
+        return sendJson(201, { ok: true, imported_students: students.length, classes: [...byClass.keys()] });
       }
 
       if (m === "GET" && p === "/v1/interop/grades/export") {
@@ -639,7 +660,7 @@ export function createCloudCoreServer({
         const nameMap = Object.fromEntries(roster.map(r => [r.sbd, r.full_name]));
         const rows = subs.map(s => ({ ...s, full_name: nameMap[s.student_sbd] || s.student_sbd }));
         const csv = exportGradesVnEduCsv({ rows, examTitle: vaultId || "EduShield", columnType });
-        res.writeHead(200, { ...CORS_HEADERS, "Content-Type": "text/csv; charset=utf-8" });
+        res.writeHead(200, { ...corsH, "Content-Type": "text/csv; charset=utf-8" });
         return res.end(csv);
       }
 
@@ -662,7 +683,7 @@ export function createCloudCoreServer({
           }
         }
         // Chi tra thong ke diem & muc do dat don vi kien thuc — 0 BYTE noi dung de
-        return jsonRes(res, 200, {
+        return sendJson(200, {
           ok: true,
           class_id: classId,
           submission_count: subs.length,
@@ -676,7 +697,7 @@ export function createCloudCoreServer({
 
       if (m === "GET" && p === "/v1/audit-logs") {
         const targetId = url.searchParams.get("target_id") || null;
-        return jsonRes(res, 200, { ok: true, logs: await store.listAuditLogs(ctx, targetId) });
+        return sendJson(200, { ok: true, logs: await store.listAuditLogs(ctx, targetId) });
       }
 
 
@@ -684,29 +705,29 @@ export function createCloudCoreServer({
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/essay-upload$/.test(p)) {
         const sessionId = p.split("/")[3];
         const sess = await store.getSession(ctx, sessionId);
-        if (!sess) return jsonRes(res, 404, { error: "SESSION_NOT_FOUND" });
+        if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
         const body = await readJsonBody(req);
         if (sess.active_lease_id !== body.lease_id) {
-          return jsonRes(res, 409, { error: "SESSION_LEASE_REVOKED" });
+          return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
         }
         const vault = await store.getVault(ctx, sess.vault_id);
         const strictNoPhone = Boolean(vault && vault.policy_snapshot && vault.policy_snapshot.strict_exam_no_phone);
         const channel = String(body.source_channel || "typed");
         if (strictNoPhone && channel === "student_phone_qr") {
           await store.appendAudit(ctx, "ESSAY_UPLOAD_BLOCKED_PHONE", sessionId, { question_id: body.question_id });
-          return jsonRes(res, 403, { error: "STRICT_EXAM_NO_PHONE_ALLOWED" });
+          return sendJson(403, { error: "STRICT_EXAM_NO_PHONE_ALLOWED" });
         }
 
         const graceSec = Number((vault && vault.policy_snapshot && vault.policy_snapshot.grace_sync_sec) ?? 120);
         let graceSynced = false;
         if (sess.status === "SUBMITTED") {
           // Chi cho phep Grace Sync anh da ky thoi gian truoc thoi diem nop & nam trong cua so grace_sync_sec
-          if (body.typed_content) return jsonRes(res, 409, { error: "SESSION_ALREADY_SUBMITTED" });
+          if (body.typed_content) return sendJson(409, { error: "SESSION_ALREADY_SUBMITTED" });
           const subMs = new Date(sess.submitted_at).getTime();
-          if (Date.now() - subMs > graceSec * 1000) return jsonRes(res, 409, { error: "GRACE_SYNC_EXPIRED" });
+          if (Date.now() - subMs > graceSec * 1000) return sendJson(409, { error: "GRACE_SYNC_EXPIRED" });
           const photos = Array.isArray(body.direct_photos) ? body.direct_photos : [];
           if (!photos.length || photos.some(ph => !ph.asset_sha256 || !ph.captured_at || new Date(ph.captured_at).getTime() > subMs)) {
-            return jsonRes(res, 409, { error: "GRACE_SYNC_INVALID_TIMESTAMP" });
+            return sendJson(409, { error: "GRACE_SYNC_INVALID_TIMESTAMP" });
           }
           graceSynced = true;
         }
@@ -726,12 +747,12 @@ export function createCloudCoreServer({
           composite_answer: merged,
           grace_synced: graceSynced || Boolean(prev && prev.grace_synced)
         });
-        return jsonRes(res, 200, { ok: true, grace_synced: graceSynced, essay_answer: saved });
+        return sendJson(200, { ok: true, grace_synced: graceSynced, essay_answer: saved });
       }
 
       if (m === "POST" && p === "/v1/grading/scan-batches") {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_SCAN_UPLOAD" });
+          return sendJson(403, { error: "FORBIDDEN_SCAN_UPLOAD" });
         }
         const body = await readJsonBody(req);
         const result = processScanBatch({
@@ -772,7 +793,7 @@ export function createCloudCoreServer({
           auto_rotated: result.auto_rotated_pages
         });
         // Tra bao cao lo scan (0 BYTE PII hoc sinh)
-        return jsonRes(res, 201, {
+        return sendJson(201, {
           ok: true,
           batch_id: result.batch_id,
           total_pages: result.total_pages,
@@ -784,21 +805,21 @@ export function createCloudCoreServer({
 
       if (m === "POST" && p === "/v1/grading/anchors") {
         if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_ANCHOR_CALIBRATION" });
+          return sendJson(403, { error: "FORBIDDEN_ANCHOR_CALIBRATION" });
         }
         const body = await readJsonBody(req);
         const saved = await store.saveGradingAnchors(ctx, body.vault_id, body.question_id, body.anchors || []);
         await store.appendAudit(ctx, "GRADING_ANCHORS_SAVED", body.vault_id, { question_id: body.question_id, count: saved.length });
-        return jsonRes(res, 201, { ok: true, count: saved.length });
+        return sendJson(201, { ok: true, count: saved.length });
       }
 
       if (m === "POST" && p === "/v1/grading/run-queue") {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_RUN_QUEUE" });
+          return sendJson(403, { error: "FORBIDDEN_RUN_QUEUE" });
         }
         const body = await readJsonBody(req);
         const vault = await store.getVault(ctx, body.vault_id);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         const gradingMode = (vault.policy_snapshot && vault.policy_snapshot.essay_grading_mode) || "AI_DRAFT_HUMAN_APPROVE";
         const answers = await store.listEssayAnswersByVault(ctx, body.vault_id);
         const processed = [];
@@ -834,12 +855,12 @@ export function createCloudCoreServer({
             }
           }
         }
-        return jsonRes(res, 200, { ok: true, processed_count: processed.length });
+        return sendJson(200, { ok: true, processed_count: processed.length });
       }
 
       if (m === "GET" && p === "/v1/grading/queue") {
         if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "examiner") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_GRADING_QUEUE" });
+          return sendJson(403, { error: "FORBIDDEN_GRADING_QUEUE" });
         }
         const vaultId = url.searchParams.get("vault_id") || "";
         const jobs = await store.listGradingJobs(ctx, { vault_id: vaultId || undefined });
@@ -861,17 +882,17 @@ export function createCloudCoreServer({
             composite_answer: ans ? ans.composite_answer : null
           };
         }));
-        return jsonRes(res, 200, { ok: true, count: blindItems.length, items: blindItems });
+        return sendJson(200, { ok: true, count: blindItems.length, items: blindItems });
       }
 
       if (m === "POST" && /^\/v1\/grading\/reviews\/[^/]+$/.test(p)) {
         if (!hasScope(ctx, "dept_lead") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "examiner") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_REVIEW" });
+          return sendJson(403, { error: "FORBIDDEN_REVIEW" });
         }
         const phachId = decodeURIComponent(p.split("/")[4]);
         const body = await readJsonBody(req);
         const job = await store.getGradingJob(ctx, phachId, body.question_id);
-        if (!job) return jsonRes(res, 404, { error: "GRADING_JOB_NOT_FOUND" });
+        if (!job) return sendJson(404, { error: "GRADING_JOB_NOT_FOUND" });
 
         const approvedScore = body.approve_ai_draft ? Number(job.ai_score ?? 0) : Number(body.override_score ?? 0);
         job.final_score = Number(approvedScore.toFixed(2));
@@ -897,32 +918,32 @@ export function createCloudCoreServer({
           approve_ai_draft: Boolean(body.approve_ai_draft),
           final_score: job.final_score
         });
-        return jsonRes(res, 200, { ok: true, job, submission: updatedSub });
+        return sendJson(200, { ok: true, job, submission: updatedSub });
       }
 
 
       // ---- 8. VONG 4 (v7.2-SCALE): ITEM ANALYTICS (p, D) & CAMPUS RELAY SYNC ----
       if (m === "POST" && p === "/v1/analytics/items/recompute") {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_ANALYTICS" });
+          return sendJson(403, { error: "FORBIDDEN_ANALYTICS" });
         }
         const body = await readJsonBody(req);
         const rep = await recomputeVaultItemAnalytics({ store, ctx, vaultId: body.vault_id });
-        return jsonRes(res, 200, { ok: true, ...rep });
+        return sendJson(200, { ok: true, ...rep });
       }
 
       if (m === "GET" && /^\/v1\/relay\/vaults\/[^/]+\/encrypted-pack$/.test(p)) {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_RELAY_PREFETCH" });
+          return sendJson(403, { error: "FORBIDDEN_RELAY_PREFETCH" });
         }
         const vaultId = p.split("/")[4];
         const vault = await store.getVault(ctx, vaultId);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         const shiftNo = Number(url.searchParams.get("shift_no") || 1);
         const pack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
-        if (!pack) return jsonRes(res, 404, { error: "SHIFT_NOT_FOUND" });
+        if (!pack) return sendJson(404, { error: "SHIFT_NOT_FOUND" });
         // Chi gui goi da ma hoa (0 BYTE ban ro de bai / dap an)
-        return jsonRes(res, 200, {
+        return sendJson(200, {
           ok: true,
           school_id: ctx.school_id,
           vault_id: vaultId,
@@ -934,24 +955,24 @@ export function createCloudCoreServer({
 
       if (m === "POST" && /^\/v1\/relay\/vaults\/[^/]+\/release-key$/.test(p)) {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_RELAY_KEY" });
+          return sendJson(403, { error: "FORBIDDEN_RELAY_KEY" });
         }
         const vaultId = p.split("/")[4];
         const vault = await store.getVault(ctx, vaultId);
-        if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         const body = await readJsonBody(req);
         const shiftNo = Number(body.shift_no ?? 1);
         const pack = shiftNo === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === shiftNo);
-        if (!pack || pack.state !== "RELEASED") return jsonRes(res, 403, { error: "SHIFT_NOT_RELEASED" });
+        if (!pack || pack.state !== "RELEASED") return sendJson(403, { error: "SHIFT_NOT_RELEASED" });
         const dekB64 = unwrapShiftDek(ctx.school_id, pack.envelope, masterKey);
         await store.appendAudit(ctx, "RELAY_DEK_RELEASED", vaultId, { shift_no: shiftNo, relay_id: body.relay_id || "unknown" });
         // Chuoi khoa cuc nho (~44B base64) — gui qua 4G trong 0.1s, khong lo School KEK
-        return jsonRes(res, 200, { ok: true, shift_no: shiftNo, dek_b64: dekB64 });
+        return sendJson(200, { ok: true, shift_no: shiftNo, dek_b64: dekB64 });
       }
 
       if (m === "POST" && p === "/v1/relay/sync-submissions") {
         if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin")) {
-          return jsonRes(res, 403, { error: "FORBIDDEN_RELAY_SYNC" });
+          return sendJson(403, { error: "FORBIDDEN_RELAY_SYNC" });
         }
         const body = await readJsonBody(req);
         const records = Array.isArray(body.records) ? body.records : [];
@@ -960,11 +981,11 @@ export function createCloudCoreServer({
         for (const rec of records) {
           const expectedHash = sha256Hex(canonicalJson(rec.payload));
           if (expectedHash !== rec.relay_receipt_sha256) {
-            return jsonRes(res, 400, { error: "RELAY_RECEIPT_TAMPERED", session_id: rec.payload && rec.payload.session_id });
+            return sendJson(400, { error: "RELAY_RECEIPT_TAMPERED", session_id: rec.payload && rec.payload.session_id });
           }
           const pl = rec.payload;
           const vault = await store.getVault(ctx, pl.vault_id);
-          if (!vault) return jsonRes(res, 404, { error: "VAULT_NOT_FOUND" });
+          if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
           const targetPack = pl.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === pl.shift_no);
           const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
           const codePack = dec.codes.find(c => c.exam_code === pl.exam_code);
@@ -995,7 +1016,7 @@ export function createCloudCoreServer({
           synced.push(sub);
         }
         await store.appendAudit(ctx, "RELAY_BATCH_SYNCED", body.vault_id || "multi", { relay_id: body.relay_id, count: synced.length });
-        return jsonRes(res, 200, { ok: true, synced_count: synced.length, submissions: synced });
+        return sendJson(200, { ok: true, synced_count: synced.length, submissions: synced });
       }
 
 
@@ -1003,7 +1024,7 @@ export function createCloudCoreServer({
       if (m === "POST" && p === "/v1/storage/assets") {
         const body = await readJsonBody(req);
         const rawB64 = String(body.data_base64 || "");
-        if (!rawB64) return jsonRes(res, 400, { error: "MISSING_DATA_BASE64" });
+        if (!rawB64) return sendJson(400, { error: "MISSING_DATA_BASE64" });
         const content = Buffer.from(rawB64, "base64");
         const saved = await objStorage.putObject({
           schoolId: ctx.school_id,
@@ -1011,20 +1032,20 @@ export function createCloudCoreServer({
           contentType: body.content_type || "application/octet-stream",
           category: body.category || "assets"
         });
-        return jsonRes(res, 201, { ok: true, ...saved });
+        return sendJson(201, { ok: true, ...saved });
       }
 
       if (m === "GET" && p.startsWith("/v1/storage/assets/")) {
         const key = decodeURIComponent(p.slice("/v1/storage/assets/".length));
         const obj = await objStorage.getObject({ schoolId: ctx.school_id, key });
-        if (!obj) return jsonRes(res, 404, { error: "ASSET_NOT_FOUND" });
-        res.writeHead(200, { ...CORS_HEADERS, "Content-Type": obj.contentType, "Cache-Control": "private, max-age=31536000, immutable" });
+        if (!obj) return sendJson(404, { error: "ASSET_NOT_FOUND" });
+        res.writeHead(200, { ...corsH, "Content-Type": obj.contentType, "Cache-Control": "private, max-age=31536000, immutable" });
         return res.end(obj.content);
       }
 
-      return jsonRes(res, 404, { error: "NOT_FOUND" });
+      return sendJson(404, { error: "NOT_FOUND" });
     } catch (err) {
-      return jsonRes(res, err.status || 500, { error: err.message || "INTERNAL_ERROR" });
+      return sendJson(err.status || 500, { error: err.message || "INTERNAL_ERROR" });
     }
   });
 
@@ -1033,9 +1054,17 @@ export function createCloudCoreServer({
 
 const isDirect = process.argv[1] && process.argv[1].endsWith("server.js");
 if (isDirect) {
+  const { bootstrapCloudCore } = await import("./bootstrap.js");
   const port = Number(process.env.PORT || 8787);
-  const srv = createCloudCoreServer();
-  srv.listen(port, "0.0.0.0", () => {
-    console.log(`[EduShield Cloud Core v7.0] Listening on http://0.0.0.0:${port}`);
+  const app = await bootstrapCloudCore(process.env);
+  app.server.listen(port, "0.0.0.0", () => {
+    console.log(`[EduShield Cloud Core v7.5] Listening on http://0.0.0.0:${port} |`, JSON.stringify(app.runtimeInfo));
   });
+  const shutdown = async () => {
+    console.log("[EduShield Cloud Core] Graceful shutdown...");
+    await app.close();
+    process.exit(0);
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }

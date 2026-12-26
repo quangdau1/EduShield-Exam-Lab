@@ -1,16 +1,27 @@
-// EduShield v7.3 — Auto Store & Storage Factory (PostgreSQL RLS khi co DATABASE_URL, mac dinh MemoryRlsStore cuc bo)
+// EduShield v7.5 — Auto Store & Storage Factory (PostgreSQL RLS + SSL cho Neon/Supabase, mac dinh MemoryRlsStore cuc bo)
 import path from "node:path";
+import os from "node:os";
 import { MemoryRlsStore, PostgresRlsStore } from "./store-rls.js";
 import { LocalCasStorage, S3CompatibleStorage } from "./storage-adapter.js";
 import { runSqlMigrations } from "./migrate.js";
 
-export async function createConfiguredStore({ databaseUrl = process.env.DATABASE_URL || "", autoMigrate = false } = {}) {
+export async function createConfiguredStore({
+  databaseUrl = process.env.DATABASE_URL || "",
+  autoMigrate = false,
+  sslMode = process.env.DATABASE_SSL || "auto"
+} = {}) {
   if (!databaseUrl) {
     return { mode: "memory_rls", store: new MemoryRlsStore(), close: async () => {} };
   }
   const pgMod = await import("pg");
   const Pool = pgMod.Pool || (pgMod.default && pgMod.default.Pool);
-  const pool = new Pool({ connectionString: databaseUrl });
+  const isLocal = /@(?:localhost|127\.0\.0\.1|postgres)(?::|\/)/i.test(databaseUrl);
+  const useSsl = sslMode === "require" || sslMode === "true" || (sslMode === "auto" && !isLocal);
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    ssl: useSsl ? { rejectUnauthorized: false } : false,
+    max: Number(process.env.PG_POOL_MAX || 15)
+  });
   if (autoMigrate) await runSqlMigrations(pool);
   return {
     mode: "postgres_rls",
@@ -30,6 +41,6 @@ export function createConfiguredStorage(env = process.env) {
       secretAccessKey: env.S3_SECRET_ACCESS_KEY
     });
   }
-  const dir = env.LOCAL_STORAGE_DIR || path.resolve(process.cwd(), "_data/cas_storage");
+  const dir = env.LOCAL_STORAGE_DIR || path.join(os.tmpdir(), "edushield_cas_storage");
   return new LocalCasStorage(dir);
 }
