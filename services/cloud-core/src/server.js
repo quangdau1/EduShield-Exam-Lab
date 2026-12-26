@@ -1671,17 +1671,25 @@ export function createCloudCoreServer({
 
 const isDirect = process.argv[1] && process.argv[1].endsWith("server.js");
 if (isDirect) {
-  const { bootstrapCloudCore } = await import("./bootstrap.js");
-  const port = Number(process.env.PORT || 8787);
-  const app = await bootstrapCloudCore(process.env);
-  app.server.listen(port, "0.0.0.0", () => {
-    console.log(`[EduShield Cloud Core v7.5] Listening on http://0.0.0.0:${port} |`, JSON.stringify(app.runtimeInfo));
+  // Defer bootstrap import until server.js ESM evaluation completes (avoids Node 22 circular top-level await exit 13)
+  setImmediate(async () => {
+    try {
+      const { bootstrapCloudCore } = await import("./bootstrap.js");
+      const port = Number(process.env.PORT || 8787);
+      const app = await bootstrapCloudCore(process.env);
+      app.server.listen(port, "0.0.0.0", () => {
+        console.log(`[EduShield Cloud Core v8.5] Listening on http://0.0.0.0:${port} |`, JSON.stringify(app.runtimeInfo));
+      });
+      const shutdown = async () => {
+        console.log("[EduShield Cloud Core] Graceful shutdown...");
+        await app.close();
+        process.exit(0);
+      };
+      process.on("SIGTERM", shutdown);
+      process.on("SIGINT", shutdown);
+    } catch (err) {
+      console.error("[EduShield Cloud Core] Fatal startup error:", err);
+      process.exit(1);
+    }
   });
-  const shutdown = async () => {
-    console.log("[EduShield Cloud Core] Graceful shutdown...");
-    await app.close();
-    process.exit(0);
-  };
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
 }
