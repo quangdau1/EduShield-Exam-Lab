@@ -141,6 +141,7 @@ export function createCampusRelayServer({
         const sessionId = crypto.randomUUID();
         const leaseId = crypto.randomUUID();
         const watermark = buildForensicWatermark(unlocked.school_id, body.vault_id, shiftNo, body.student_sbd, sessionId);
+        const phachId = "PH-" + sha256Hex(`${unlocked.school_id}|${sessionId}|${body.student_sbd}`).slice(0, 8).toUpperCase();
 
         lanSessions.set(sessionId, {
           session_id: sessionId,
@@ -151,7 +152,9 @@ export function createCampusRelayServer({
           class_id: body.class_id || "LAN",
           lease_id: leaseId,
           watermark_code: watermark,
+          phach_id: phachId,
           draft_answers: {},
+          draft_essay_answers: {},
           status: "ACTIVE",
           started_at: new Date().toISOString()
         });
@@ -165,6 +168,7 @@ export function createCampusRelayServer({
           room_code: unlocked.room_code || rc || "",
           duration_min: Number((unlocked.policy_snapshot && unlocked.policy_snapshot.duration_min) || 45),
           server_deadline_ms: Date.now() + Number((unlocked.policy_snapshot && unlocked.policy_snapshot.duration_min) || 45) * 60000,
+          phach_id: phachId,
           watermark_code: watermark,
           questions: chosen.clean_questions
         });
@@ -177,6 +181,7 @@ export function createCampusRelayServer({
         const body = await readJsonBody(req);
         if (sess.lease_id !== body.lease_id) return jsonRes(res, 409, { error: "LEASE_MISMATCH" });
         sess.draft_answers = { ...sess.draft_answers, ...(body.draft_answers || {}) };
+        if (body.draft_essay_answers && typeof body.draft_essay_answers === "object") sess.draft_essay_answers = { ...(sess.draft_essay_answers || {}), ...body.draft_essay_answers };
         return jsonRes(res, 200, { ok: true, saved_offline: true });
       }
 
@@ -187,7 +192,11 @@ export function createCampusRelayServer({
         const body = await readJsonBody(req);
         if (sess.lease_id !== body.lease_id) return jsonRes(res, 409, { error: "LEASE_MISMATCH" });
 
+        if (sess.status === "SUBMITTED_OFFLINE" && sess.last_receipt) {
+          return jsonRes(res, 200, { ok: true, idempotent: true, queued_for_cloud_sync: true, phach_id: sess.phach_id, relay_receipt_sha256: sess.last_receipt, submitted_at: sess.submitted_at });
+        }
         const finalAnswers = { ...sess.draft_answers, ...(body.answers || {}) };
+        const finalEssays = { ...(sess.draft_essay_answers || {}), ...(body.essay_answers || {}) };
         const submittedAt = new Date().toISOString();
         sess.status = "SUBMITTED_OFFLINE";
         sess.submitted_at = submittedAt;
@@ -203,12 +212,15 @@ export function createCampusRelayServer({
           answers: finalAnswers,
           submitted_at: submittedAt
         };
+        if (Object.keys(finalEssays).length > 0) recordPayload.essay_answers = finalEssays;
         const relay_receipt_sha256 = sha256Hex(canonicalJson(recordPayload));
+        sess.last_receipt = relay_receipt_sha256;
         syncQueue.push({ payload: recordPayload, relay_receipt_sha256, synced: false });
 
         return jsonRes(res, 200, {
           ok: true,
           queued_for_cloud_sync: true,
+          phach_id: sess.phach_id,
           relay_receipt_sha256,
           submitted_at: submittedAt
         });

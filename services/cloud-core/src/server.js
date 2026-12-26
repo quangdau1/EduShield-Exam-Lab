@@ -135,10 +135,40 @@ function isSpecialistForSubject(ctx, subjectCode) {
     hasScope(ctx, "cohort_subject", sub);
 }
 
-function createAsyncGradingPool(concurrency = 4) {
+function createSlidingRateLimiter({ windowMs = 60000, maxFailures = 12 } = {}) {
+  const buckets = new Map();
+  const prune = (key, now) => {
+    const arr = (buckets.get(key) || []).filter(ts => now - ts < windowMs);
+    if (arr.length) buckets.set(key, arr);
+    else buckets.delete(key);
+    return arr;
+  };
+  return {
+    isBlocked(key) {
+      const now = Date.now();
+      const arr = prune(key, now);
+      if (arr.length >= maxFailures) {
+        const retrySec = Math.max(1, Math.ceil((windowMs - (now - arr[0])) / 1000));
+        return { blocked: true, retryAfterSec: retrySec, count: arr.length };
+      }
+      return { blocked: false, retryAfterSec: 0, count: arr.length };
+    },
+    recordFailure(key) {
+      const now = Date.now();
+      const arr = prune(key, now);
+      arr.push(now);
+      buckets.set(key, arr);
+      return arr.length;
+    }
+  };
+}
+
+function createAsyncGradingPool(concurrency = 4, { maxRetries = 3, baseBackoffMs = 50 } = {}) {
   const queue = [];
+  const deadLetters = [];
   let active = 0;
   let failed = 0;
+  let retried = 0;
   let drainResolvers = [];
   const notifyDrain = () => {
     if (active === 0 && queue.length === 0) {
@@ -147,11 +177,28 @@ function createAsyncGradingPool(concurrency = 4) {
       for (const fn of list) fn();
     }
   };
+  const runWithRetry = async (entry) => {
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        await entry.taskFn();
+        return;
+      } catch (err) {
+        if (attempt < maxRetries) {
+          retried++;
+          const backoffMs = baseBackoffMs * Math.pow(2, attempt - 1);
+          await new Promise(r => setTimeout(r, backoffMs));
+        } else {
+          failed++;
+          deadLetters.push({ meta: entry.meta || null, error: String(err && err.message || err), ts: new Date().toISOString() });
+        }
+      }
+    }
+  };
   const pump = () => {
     while (active < concurrency && queue.length > 0) {
-      const task = queue.shift();
+      const entry = queue.shift();
       active++;
-      Promise.resolve().then(task).catch(() => { failed++; }).finally(() => {
+      runWithRetry(entry).finally(() => {
         active--;
         pump();
         notifyDrain();
@@ -159,9 +206,12 @@ function createAsyncGradingPool(concurrency = 4) {
     }
   };
   return {
-    enqueue(taskFn) { queue.push(taskFn); setImmediate(pump); },
+    enqueue(taskFn, meta = null) { queue.push({ taskFn, meta }); setImmediate(pump); },
     pendingCount() { return active + queue.length; },
     failedCount() { return failed; },
+    retriedCount() { return retried; },
+    deadLetters() { return [...deadLetters]; },
+    stats() { return { pending: active + queue.length, retried, failed, dead_letters: deadLetters.length, maxRetries }; },
     drain(maxWaitMs = 120) {
       if (active === 0 && queue.length === 0) return Promise.resolve();
       return Promise.race([
@@ -184,7 +234,9 @@ export function createCloudCoreServer({
   readinessCheck = async () => ({ ready: true })
 } = {}) {
   const objStorage = storage || createConfiguredStorage();
-  const gradingPool = createAsyncGradingPool(4);
+  const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
+  const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
+  const submittingLocks = new Map();
   const server = http.createServer(async (req, res) => {
     const corsH = buildCorsHeaders(req, allowedOrigins);
     const sendJson = (st, d) => jsonRes(res, st, d, corsH);
@@ -217,14 +269,35 @@ export function createCloudCoreServer({
 
       // ---- 0c. v7.7: VAO THI 1 QUET QR CHIEU LOP (KHONG CAN DANG NHAP JWT TRUOC) ----
       if (m === "POST" && p === "/v1/sessions/join-room") {
+        const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "local").split(",")[0].trim();
+        const rlKey = "join:" + clientIp;
+        let rl = failLimiter.isBlocked(rlKey);
+        if (rl.blocked) {
+          res.setHeader("Retry-After", String(rl.retryAfterSec));
+          return sendJson(429, { error: "RATE_LIMITED_TOO_MANY_FAILED_ATTEMPTS", retry_after_sec: rl.retryAfterSec });
+        }
         const body = await readJsonBody(req);
+        rl = failLimiter.isBlocked(rlKey);
+        if (rl.blocked) {
+          res.setHeader("Retry-After", String(rl.retryAfterSec));
+          return sendJson(429, { error: "RATE_LIMITED_TOO_MANY_FAILED_ATTEMPTS", retry_after_sec: rl.retryAfterSec });
+        }
         const rc = String(body.room_code || body.vault_id || "").trim().toUpperCase();
         const sbd = String(body.student_sbd || "").trim();
-        if (!rc || !sbd) return sendJson(400, { error: "MISSING_ROOM_CODE_OR_SBD" });
-        const vault = await (store.findVaultByRoomCodeGlobal
+        if (!rc || !sbd) {
+          failLimiter.recordFailure(rlKey);
+          return sendJson(400, { error: "MISSING_ROOM_CODE_OR_SBD" });
+        }
+        let vault = await (store.findVaultByRoomCodeGlobal
           ? store.findVaultByRoomCodeGlobal(rc, body.school_id || "")
           : null);
-        if (!vault) return sendJson(404, { error: "ROOM_NOT_FOUND" });
+        if (!vault && body.school_id && store.findVaultByRoomCodeGlobal) {
+          vault = await store.findVaultByRoomCodeGlobal(rc, "");
+        }
+        if (!vault) {
+          failLimiter.recordFailure(rlKey);
+          return sendJson(404, { error: "ROOM_NOT_FOUND" });
+        }
         const shiftNo = Number(body.shift_no ?? 1);
         const targetPack = shiftNo === 0 ? vault.reserve_pack : (vault.shift_packs || []).find(x => x.shift_no === shiftNo);
         if (!targetPack || targetPack.state !== "RELEASED") {
@@ -237,12 +310,22 @@ export function createCloudCoreServer({
           scopes: ["student"]
         };
         const classId = String(body.class_id || "UNKNOWN").trim();
+        const existingSessions = await store.listSessions(jCtx, { vault_id: vault.vault_id });
+        const sbdUp = sbd.toUpperCase();
+        const sameSbd = (existingSessions || []).filter(x => String(x.student_sbd || "").trim().toUpperCase() === sbdUp);
+        if (sameSbd.some(x => x.status === "SUBMITTED")) {
+          return sendJson(409, { error: "ALREADY_SUBMITTED" });
+        }
+        const activePrev = sameSbd.find(x => x.status === "ACTIVE" || x.status === "IN_PROGRESS");
+        if (activePrev) {
+          return sendJson(409, { error: "SESSION_ALREADY_ACTIVE_REQUIRE_PROCTOR_RESCUE", session_id: activePrev.session_id });
+        }
         let rosterVerified = false;
         try {
           const roster = await (store.getRoster ? store.getRoster(jCtx, classId) : []) || [];
           if (roster.length) {
             rosterVerified = roster.some(st => String(st.sbd || "").trim().toUpperCase() === sbd.toUpperCase());
-            if (body.strict_roster === true && !rosterVerified) {
+            if ((vault.require_roster === true || (vault.seal_manifest && vault.seal_manifest.require_roster === true) || body.strict_roster === true) && !rosterVerified) {
               return sendJson(403, { error: "STUDENT_NOT_IN_CLASS_ROSTER" });
             }
           }
@@ -269,7 +352,10 @@ export function createCloudCoreServer({
           phach_id: phachId,
           extra_time_sec: 0,
           server_deadline_ms: serverDeadlineMs,
+          last_heartbeat_at: new Date().toISOString(),
+          answered_count: 0,
           draft_answers: {},
+          draft_essay_answers: {},
           transfer_pin_hash: null,
           transfer_pin_exp: null,
           status: "ACTIVE",
@@ -297,7 +383,19 @@ export function createCloudCoreServer({
 
       // ---- 0b. v7.6: DOI MAY 1 QUET QR / SBD + PIN 6 SO (KHONG CAN SESSION_ID HAY DANG NHAP LAI) ----
       if (m === "POST" && p === "/v1/sessions/claim-by-sbd") {
+        const cIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "local").split(",")[0].trim();
+        const cKey = "claim:" + cIp;
+        let cRl = failLimiter.isBlocked(cKey);
+        if (cRl.blocked) {
+          res.setHeader("Retry-After", String(cRl.retryAfterSec));
+          return sendJson(429, { error: "RATE_LIMITED_TOO_MANY_FAILED_ATTEMPTS", retry_after_sec: cRl.retryAfterSec });
+        }
         const body = await readJsonBody(req);
+        cRl = failLimiter.isBlocked(cKey);
+        if (cRl.blocked) {
+          res.setHeader("Retry-After", String(cRl.retryAfterSec));
+          return sendJson(429, { error: "RATE_LIMITED_TOO_MANY_FAILED_ATTEMPTS", retry_after_sec: cRl.retryAfterSec });
+        }
         let authSchool = body.school_id || "";
         const authHdr = String(req.headers.authorization || "");
         if (authHdr.startsWith("Bearer ")) {
@@ -325,6 +423,7 @@ export function createCloudCoreServer({
             sess.transfer_pin_exp = null;
           }
           await store.saveSession(rCtx, sess);
+          failLimiter.recordFailure(cKey);
           return sendJson(403, { error: "INVALID_TRANSFER_PIN", locked: sess.transfer_pin_attempts >= 5 });
         }
         const newLease = crypto.randomUUID();
@@ -379,6 +478,15 @@ export function createCloudCoreServer({
       const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       const ctx = verifyJwt(token, jwtSecret);
       if (!ctx) return sendJson(401, { error: "UNAUTHORIZED" });
+      if (ctx.bound_session_id) {
+        if (m === "POST" && p === "/v1/sessions/start") {
+          return sendJson(403, { error: "TOKEN_BOUND_TO_SINGLE_SESSION" });
+        }
+        const mBound = p.match(/^\/v1\/sessions\/([^/]+)\//);
+        if (mBound && mBound[1] !== ctx.bound_session_id) {
+          return sendJson(403, { error: "TOKEN_SESSION_MISMATCH" });
+        }
+      }
 
       // ---- 1. POLICIES ----
       if (m === "GET" && p === "/v1/policies/bundle") {
@@ -674,6 +782,7 @@ export function createCloudCoreServer({
         const visualSeal = makeVisualSeal({ vault_id: vaultId });
         const autoStreamGrading = body.auto_stream_grading === true;
         const isDrill = body.is_drill === true;
+        const requireRoster = body.require_roster === true;
         const vault = await store.saveVault(ctx, {
           vault_id: vaultId,
           academic_year_id: ctx.academic_year_id || "2026-2027",
@@ -685,6 +794,7 @@ export function createCloudCoreServer({
           scheduled_start_at: body.scheduled_start_at || null,
           auto_stream_grading: autoStreamGrading,
           is_drill: isDrill,
+          require_roster: requireRoster,
           visibility_mode: visMode,
           authorized_reviewer_uid: body.authorized_reviewer_uid || null,
           seal_manifest: {
@@ -834,7 +944,13 @@ export function createCloudCoreServer({
           class_id: r.class_id,
           status: r.status,
           extra_time_sec: Number(r.extra_time_sec || 0),
-          started_at: r.started_at || null
+          started_at: r.started_at || null,
+          last_heartbeat_at: r.last_heartbeat_at || r.started_at || null,
+          answered_count: Number(r.answered_count ?? (Object.keys(r.draft_answers || {}).length + Object.keys(r.draft_essay_answers || {}).length)),
+          server_deadline_ms: r.server_deadline_ms || null,
+          connection_state: r.status === "SUBMITTED"
+            ? "SUBMITTED"
+            : ((Date.now() - new Date(r.last_heartbeat_at || r.started_at || Date.now()).getTime()) > 45000 ? "STALE" : "ONLINE")
         }));
         return sendJson(200, { ok: true, count: items.length, items });
       }
@@ -871,7 +987,11 @@ export function createCloudCoreServer({
           watermark_code: watermarkCode,
           phach_id: phachId,
           extra_time_sec: 0,
+          server_deadline_ms: Date.now() + Number(vault.policy_snapshot.duration_min || 45) * 60000,
+          last_heartbeat_at: new Date().toISOString(),
+          answered_count: 0,
           draft_answers: {},
+          draft_essay_answers: {},
           transfer_pin_hash: null,
           transfer_pin_exp: null,
           status: "ACTIVE",
@@ -889,7 +1009,7 @@ export function createCloudCoreServer({
           room_code: vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || makeRoomCode(vault.vault_id),
           duration_min: Number(vault.policy_snapshot.duration_min || 45),
           duration_sec: Number(vault.policy_snapshot.duration_min || 45) * 60,
-          server_deadline_ms: Date.now() + Number(vault.policy_snapshot.duration_min || 45) * 60000,
+          server_deadline_ms: sess.server_deadline_ms,
           questions: chosenCode.clean_questions
         });
       }
@@ -902,9 +1022,53 @@ export function createCloudCoreServer({
         if (sess.active_lease_id !== body.lease_id) {
           return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
         }
-        sess.draft_answers = { ...sess.draft_answers, ...(body.draft_answers || {}) };
+        sess.draft_answers = { ...(sess.draft_answers || {}), ...(body.draft_answers || {}) };
+        if (body.draft_essay_answers && typeof body.draft_essay_answers === "object") {
+          sess.draft_essay_answers = { ...(sess.draft_essay_answers || {}), ...body.draft_essay_answers };
+        }
+        sess.last_heartbeat_at = new Date().toISOString();
+        sess.answered_count = Object.keys(sess.draft_answers || {}).length + Object.keys(sess.draft_essay_answers || {}).length;
         await store.saveSession(ctx, sess);
-        return sendJson(200, { ok: true, extra_time_sec: sess.extra_time_sec });
+        return sendJson(200, { ok: true, extra_time_sec: sess.extra_time_sec, server_deadline_ms: sess.server_deadline_ms || null, answered_count: sess.answered_count });
+      }
+
+      // ---- v7.8: KHOI PHUC PHIEN SAU KHI F5 (CHI KHI KHOP ACTIVE LEASE_ID) ----
+      if (m === "POST" && /^\/v1\/sessions\/[^/]+\/resume$/.test(p)) {
+        const sessionId = p.split("/")[3];
+        const sess = await store.getSession(ctx, sessionId);
+        if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
+        if (sess.status === "SUBMITTED") return sendJson(409, { error: "ALREADY_SUBMITTED" });
+        const body = await readJsonBody(req);
+        if (sess.active_lease_id !== body.lease_id) {
+          return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
+        }
+        const vault = await store.getVault(ctx, sess.vault_id);
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
+        const targetPack = sess.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === sess.shift_no);
+        const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
+        const codePack = dec.codes.find(c => c.exam_code === sess.exam_code);
+        sess.last_heartbeat_at = new Date().toISOString();
+        await store.saveSession(ctx, sess);
+        return sendJson(200, {
+          ok: true,
+          resumed: true,
+          session_id: sess.session_id,
+          lease_id: sess.active_lease_id,
+          vault_id: sess.vault_id,
+          room_code: vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || makeRoomCode(vault.vault_id),
+          shift_no: sess.shift_no,
+          exam_code: sess.exam_code,
+          student_sbd: sess.student_sbd,
+          class_id: sess.class_id,
+          phach_id: sess.phach_id,
+          watermark_code: sess.watermark_code,
+          duration_min: Number((vault.policy_snapshot && vault.policy_snapshot.duration_min) || 45),
+          extra_time_sec: Number(sess.extra_time_sec || 0),
+          server_deadline_ms: Number(sess.server_deadline_ms || (Date.now() + 45 * 60000)),
+          draft_answers: sess.draft_answers || {},
+          draft_essay_answers: sess.draft_essay_answers || {},
+          questions: (codePack && codePack.clean_questions) || []
+        });
       }
 
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/transfer-pin$/.test(p)) {
@@ -920,6 +1084,7 @@ export function createCloudCoreServer({
         sess.transfer_pin_exp = Date.now() + 60 * 1000;
         const addSec = Math.max(0, Number(body.compensate_sec || 0));
         sess.extra_time_sec = Number(sess.extra_time_sec || 0) + addSec;
+        if (sess.server_deadline_ms) sess.server_deadline_ms = Number(sess.server_deadline_ms) + addSec * 1000;
         await store.saveSession(ctx, sess);
         await store.appendAudit(ctx, "SESSION_TRANSFER_PIN_ISSUED", sessionId, { compensate_sec: addSec });
         return sendJson(200, { ok: true, pin, expires_in_sec: 60, extra_time_sec: sess.extra_time_sec });
@@ -973,18 +1138,31 @@ export function createCloudCoreServer({
 
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/submit$/.test(p)) {
         const sessionId = p.split("/")[3];
+        const body = await readJsonBody(req);
+        if (submittingLocks.has(sessionId)) {
+          try { await submittingLocks.get(sessionId); } catch {}
+        }
         const sess = await store.getSession(ctx, sessionId);
         if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
-        const body = await readJsonBody(req);
         if (sess.active_lease_id !== body.lease_id) {
           return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
         }
+        if (sess.status === "SUBMITTED") {
+          const prevSub = (sess.phach_id && await store.getSubmissionByPhach(ctx, sess.phach_id)) ||
+            ((await store.listSubmissions(ctx, { vault_id: sess.vault_id })).find(x => x.session_id === sessionId)) || null;
+          return sendJson(200, { ok: true, idempotent: true, submission: prevSub });
+        }
+        let __unlockSub = () => {};
+        submittingLocks.set(sessionId, new Promise(res => { __unlockSub = res; }));
+        try {
         const vault = await store.getVault(ctx, sess.vault_id);
         const targetPack = sess.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === sess.shift_no);
         const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
         const codePack = dec.codes.find(c => c.exam_code === sess.exam_code);
 
-        const finalAnswers = { ...sess.draft_answers, ...(body.answers || {}) };
+        const NETWORK_GRACE_MS = 15000;
+        const lateSubmission = Boolean(sess.server_deadline_ms && Date.now() > Number(sess.server_deadline_ms) + NETWORK_GRACE_MS);
+        const finalAnswers = lateSubmission ? { ...(sess.draft_answers || {}) } : { ...(sess.draft_answers || {}), ...(body.answers || {}) };
         const keysByQid = {};
         for (const qid of codePack.question_ids) {
           const b = await store.getInternalQuestionBundle(ctx, qid);
@@ -1010,10 +1188,12 @@ export function createCloudCoreServer({
           class_id: sess.class_id,
           phach_id: phachId,
           ...graded,
+          late_submission: lateSubmission,
           submitted_at: sess.submitted_at
         });
-        if (body.essay_answers && typeof body.essay_answers === "object") {
-          for (const [qid, comp] of Object.entries(body.essay_answers)) {
+        const __effEssays = lateSubmission ? (sess.draft_essay_answers || {}) : { ...(sess.draft_essay_answers || {}), ...(body.essay_answers && typeof body.essay_answers === "object" ? body.essay_answers : {}) };
+        if (Object.keys(__effEssays).length > 0) {
+          for (const [qid, comp] of Object.entries(__effEssays)) {
             const prev = await store.getEssayAnswer(ctx, phachId, qid);
             const merged = mergeCompositeAnswer(prev && prev.composite_answer, comp || {});
             await store.saveEssayAnswer(ctx, { vault_id: sess.vault_id, submission_id: sub.submission_id, phach_id: phachId, question_id: qid, composite_answer: merged, grace_synced: false });
@@ -1047,7 +1227,8 @@ export function createCloudCoreServer({
             }
           }
         } catch {}
-        return sendJson(200, { ok: true, submission: sub, stream_queued_count: __streamQueued, stream_graded_count: __streamQueued, async_grading: true });
+        return sendJson(200, { ok: true, idempotent: false, late_submission: lateSubmission, submission: sub, stream_queued_count: __streamQueued, stream_graded_count: __streamQueued, async_grading: true });
+        } finally { submittingLocks.delete(sessionId); __unlockSub(); }
       }
 
       // ---- 6. INTEROP (VNEDU / SMAS) & HOMEROOM ANALYTICS ----
@@ -1521,6 +1702,27 @@ export function createCloudCoreServer({
             ...graded,
             submitted_at: pl.submitted_at
           });
+          if (pl.essay_answers && typeof pl.essay_answers === "object") {
+            const __gMode = (vault.policy_snapshot && vault.policy_snapshot.essay_grading_mode) || "AI_DRAFT_HUMAN_APPROVE";
+            const __autoStream = Boolean(vault.auto_stream_grading || (vault.seal_manifest && vault.seal_manifest.auto_stream_grading));
+            for (const [qid, comp] of Object.entries(pl.essay_answers)) {
+              const prev = await store.getEssayAnswer(ctx, phachId, qid);
+              const merged = mergeCompositeAnswer(prev && prev.composite_answer, comp || {});
+              await store.saveEssayAnswer(ctx, { vault_id: pl.vault_id, submission_id: sub.submission_id, phach_id: phachId, question_id: qid, composite_answer: merged, grace_synced: false });
+              if (__autoStream && sub.grading_state === "AWAITING_ESSAY_GRADING") {
+                const __bgCtx = { ...ctx };
+                gradingPool.enqueue(async () => {
+                  const __qb = await store.getInternalQuestionBundle(__bgCtx, qid);
+                  const __anc = await store.getGradingAnchors(__bgCtx, pl.vault_id, qid);
+                  const __ev = await evaluateEssayJobAsync({
+                    phachId, questionId: qid, compositeAnswer: merged,
+                    keyRow: __qb ? __qb.keys : null, anchors: __anc, gradingMode: __gMode, aiProvider
+                  });
+                  await store.saveGradingJob(__bgCtx, { vault_id: pl.vault_id, ...__ev });
+                }, { phachId, qid, source: "LAN_SYNC" });
+              }
+            }
+          }
           synced.push(sub);
         }
         await store.appendAudit(ctx, "RELAY_BATCH_SYNCED", body.vault_id || "multi", { relay_id: body.relay_id, count: synced.length });

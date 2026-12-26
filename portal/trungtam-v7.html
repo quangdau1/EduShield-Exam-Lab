@@ -272,6 +272,7 @@
           <h3 style="margin-top:0">🆘 Đổi máy 1 Quét QR (Scan-to-Rescue) & PIN 6 số</h3>
           <div class="v7-row">
             <button id="btnLoadSessions" class="btn btn-primary btn-sm">🔄 Tải DS thí sinh đang thi</button>
+            <label style="margin:0;font-size:12.5px"><input id="chkRadarAuto" type="checkbox" style="width:auto" /> 📡 Radar 5s</label>
             <label style="margin:0;font-size:12.5px">Bù giờ (giây):</label>
             <input id="prCompSec" type="number" value="120" style="width:75px" />
           </div>
@@ -822,8 +823,9 @@
           wrap.textContent = "Chưa có thí sinh nào vào phòng thi.";
           return;
         }
-        const rows = r.items.map(it => `<tr><td><b>${escHtml(it.student_sbd)}</b> (${escHtml(it.class_id)})</td><td>${escHtml(it.status)}</td><td><code>${escHtml(it.session_id.slice(0,8))}</code></td><td><button type="button" class="btn btn-outline btn-sm js-pick-sess" data-sid="${escHtml(it.session_id)}" data-sbd="${escHtml(it.student_sbd)}">Chọn</button></td></tr>`).join("");
-        wrap.innerHTML = `<table class="v7-tbl"><thead><tr><th>SBD / Lớp</th><th>Trạng thái</th><th>Phiên</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table>`;
+        const badgeOf = cs => cs === "SUBMITTED" ? '<span class="v7-pill blue">✅ Đã nộp</span>' : (cs === "STALE" ? '<span class="v7-pill err">🟠 Mất tín hiệu</span>' : '<span class="v7-pill ok">🟢 Trực tuyến</span>');
+        const rows = r.items.map(it => `<tr><td><b>${escHtml(it.student_sbd)}</b> (${escHtml(it.class_id)})</td><td>${badgeOf(it.connection_state)}</td><td>${Number(it.answered_count || 0)} câu</td><td><button type="button" class="btn btn-outline btn-sm js-pick-sess" data-sid="${escHtml(it.session_id)}" data-sbd="${escHtml(it.student_sbd)}">Chọn</button></td></tr>`).join("");
+        wrap.innerHTML = `<table class="v7-tbl"><thead><tr><th>SBD / Lớp</th><th>Tín hiệu Radar</th><th>Đã làm</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table>`;
         wrap.querySelectorAll(".js-pick-sess").forEach(b => {
           b.onclick = () => {
             $("prSessionId").value = b.dataset.sid;
@@ -831,6 +833,15 @@
           };
         });
       } catch (e) { $("prOut").textContent = "LỖI: " + e.message; }
+    };
+
+    let radarTimer = null;
+    $("chkRadarAuto").onchange = () => {
+      if (radarTimer) { clearInterval(radarTimer); radarTimer = null; }
+      if ($("chkRadarAuto").checked) {
+        $("btnLoadSessions").click();
+        radarTimer = setInterval(() => { if ($("paneProctor").classList.contains("active")) $("btnLoadSessions").click(); }, 5000);
+      }
     };
 
     $("btnIssuePin").onclick = async () => {

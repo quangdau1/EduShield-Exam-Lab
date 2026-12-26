@@ -1538,7 +1538,24 @@
         questions: [], answers: {}, essayAnswers: {}, timerHandle: null, autoSubmitted: false
       };
 
+      const ACTIVE_SESSION_KEY = "es_v78_active_session";
       function outboxKey() { return "es_v76_outbox_" + (v7State.sessionId || "draft"); }
+      function saveActiveSessionMeta() {
+        try {
+          if (!v7State.active || !v7State.sessionId) return;
+          localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify({
+            transport: v7State.transport, endpoint: v7State.endpoint, token: v7State.token,
+            sessionId: v7State.sessionId, leaseId: v7State.leaseId,
+            sbd: ($("v7Sbd") && $("v7Sbd").value) || "", classId: ($("v7ClassId") && $("v7ClassId").value) || "",
+            roomCode: v7State.roomCode, phachId: v7State.phachId, examCode: v7State.examCode,
+            watermark: v7State.watermark, durationMin: v7State.durationMin,
+            deadlineMs: v7State.deadlineMs, extraTimeSec: v7State.extraTimeSec
+          }));
+        } catch {}
+      }
+      function clearActiveSessionMeta() {
+        try { localStorage.removeItem(ACTIVE_SESSION_KEY); } catch {}
+      }
       function pendingSubmitKey() { return "es_v77_pending_submit_" + (v7State.sessionId || "none"); }
 
       function persistLocalDraft() {
@@ -1709,9 +1726,15 @@
           const shInp = card.querySelector(".js-v7-short");
           if (shInp) shInp.oninput = () => { v7State.answers[q.question_id] = shInp.value; persistLocalDraft(); };
           const esTa = card.querySelector(".js-v7-essay-txt");
+          let esTimer = null;
           if (esTa) esTa.oninput = () => {
             v7State.essayAnswers[q.question_id] = { ...(v7State.essayAnswers[q.question_id] || {}), typed_content: { format: "richtext", body: esTa.value } };
             persistLocalDraft();
+            if (esTimer) clearTimeout(esTimer);
+            esTimer = setTimeout(() => {
+              const hbUrl = v7State.transport === "relay" ? `/lan/sessions/${v7State.sessionId}/heartbeat` : `/v1/sessions/${v7State.sessionId}/heartbeat`;
+              v7Api("POST", hbUrl, { lease_id: v7State.leaseId, draft_answers: v7State.answers, draft_essay_answers: v7State.essayAnswers }).catch(() => {});
+            }, 400);
           };
           const phInp = card.querySelector(".js-v7-photo");
           if (phInp) phInp.onchange = async () => {
@@ -1751,6 +1774,7 @@
           const res = await v7Api("POST", pathUrl, payload);
           v7State.active = false;
           if (v7State.timerHandle) clearInterval(v7State.timerHandle);
+          clearActiveSessionMeta();
           try { localStorage.removeItem(outboxKey()); localStorage.removeItem(pendingSubmitKey()); } catch {}
           const sub = res.submission || res;
           $("examBody").innerHTML = `<div class="q-card" id="v7SubmitReceipt" style="text-align:center;padding:24px"><h3>✅ Đã nộp bài thành công (v7)</h3><p><b>Mã Phách:</b> ${sub.phach_id || v7State.phachId || "LAN"} • <b>Trạng thái:</b> ${sub.grading_state || "QUEUED_LAN"}</p><p><b>Điểm trắc nghiệm:</b> ${sub.objective_score ?? "--"} • <b>Tổng điểm hiện tại:</b> ${sub.total_score ?? "--"}</p></div>`;
@@ -1814,6 +1838,8 @@
           v7State.deadlineMs = Number(res.server_deadline_ms || (Date.now() + v7State.durationMin * 60000));
           v7State.watermark = res.watermark_code || "";
           v7State.questions = res.questions || [];
+          saveActiveSessionMeta();
+          persistLocalDraft();
           renderV7Exam();
           return res;
         } catch (e) {
@@ -1865,6 +1891,8 @@
           v7State.watermark = res.watermark_code || "";
           if (Array.isArray(res.questions) && res.questions.length) {
             v7State.questions = res.questions;
+            saveActiveSessionMeta();
+            persistLocalDraft();
             renderV7Exam();
           } else {
             paintWatermark(v7State.watermark);
@@ -1884,6 +1912,53 @@
       $("btnV7ClaimPin").onclick = () => claimTransferPin().catch(() => {});
       window.__esV7Exam = { state: v7State, startV7Exam, submitV7Exam, claimTransferPin, compressAndCheckBlur };
 
+      async function tryAutoResumeF5() {
+        try {
+          const raw = localStorage.getItem(ACTIVE_SESSION_KEY);
+          if (!raw) return false;
+          const saved = JSON.parse(raw);
+          if (!saved || !saved.sessionId || !saved.leaseId || saved.transport !== "cloud") return false;
+          if (saved.deadlineMs && Date.now() > saved.deadlineMs + 60000) { clearActiveSessionMeta(); return false; }
+          v7State.transport = "cloud";
+          v7State.endpoint = saved.endpoint || initialCore || "http://127.0.0.1:8787";
+          v7State.token = saved.token || "";
+          const res = await v7Api("POST", `/v1/sessions/${encodeURIComponent(saved.sessionId)}/resume`, { lease_id: saved.leaseId });
+          if (!res || !res.ok || !Array.isArray(res.questions)) return false;
+
+          let localDraft = { answers: {}, essayAnswers: {} };
+          try {
+            const oRaw = localStorage.getItem("es_v76_outbox_" + saved.sessionId);
+            if (oRaw) localDraft = JSON.parse(oRaw) || localDraft;
+          } catch {}
+
+          v7State.active = true;
+          v7State.autoSubmitted = false;
+          v7State.sessionId = res.session_id;
+          v7State.leaseId = res.lease_id;
+          v7State.phachId = res.phach_id || saved.phachId || "";
+          v7State.examCode = res.exam_code || saved.examCode || "";
+          v7State.roomCode = res.room_code || saved.roomCode || "";
+          v7State.durationMin = Number(res.duration_min || saved.durationMin || 45);
+          v7State.extraTimeSec = Number(res.extra_time_sec || 0);
+          v7State.deadlineMs = Number(res.server_deadline_ms || saved.deadlineMs || (Date.now() + 45 * 60000));
+          v7State.watermark = res.watermark_code || saved.watermark || "";
+          if ($("v7Sbd") && (res.student_sbd || saved.sbd)) $("v7Sbd").value = res.student_sbd || saved.sbd;
+          if ($("v7ClassId") && (res.class_id || saved.classId)) $("v7ClassId").value = res.class_id || saved.classId;
+          v7State.answers = { ...(res.draft_answers || {}), ...(localDraft.answers || {}) };
+          v7State.essayAnswers = { ...(res.draft_essay_answers || {}), ...(localDraft.essayAnswers || {}) };
+          v7State.questions = res.questions;
+          saveActiveSessionMeta();
+          renderV7Exam();
+          if ($("hudStatus")) $("hudStatus").textContent = "🔐 Đã tự động khôi phục phiên thi sau tải lại trang!";
+          return true;
+        } catch (err) {
+          if (String(err && err.message || "").includes("ALREADY_SUBMITTED") || String(err && err.message || "").includes("REVOKED")) {
+            clearActiveSessionMeta();
+          }
+          return false;
+        }
+      }
+
       if (initialRescue) {
         const parts = initialRescue.split("|");
         const [rSchool, rRoom, rSbd, rPin, rSid] = parts;
@@ -1894,6 +1969,8 @@
             useSbdRescue: true
           }).catch(() => {});
         }
+      } else {
+        tryAutoResumeF5();
       }
     </script>
 </body>
