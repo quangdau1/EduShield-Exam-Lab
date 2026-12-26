@@ -19,3 +19,18 @@ CREATE TABLE IF NOT EXISTS room_code_directory (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_room_code_dir_vault ON room_code_directory (vault_id);
+
+-- Danh sach lop hoc sinh (phuc vu nhap/xuat diem VnEdu/SMAS tren PostgreSQL da truong)
+CREATE TABLE IF NOT EXISTS class_rosters (
+  school_id UUID NOT NULL,
+  class_id TEXT NOT NULL,
+  students_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  PRIMARY KEY (school_id, class_id)
+);
+ALTER TABLE class_rosters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE class_rosters FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_class_rosters ON class_rosters;
+CREATE POLICY tenant_isolation_class_rosters ON class_rosters
+  USING (school_id = current_setting('app.current_school_id', true)::uuid)
+  WITH CHECK (school_id = current_setting('app.current_school_id', true)::uuid);

@@ -228,7 +228,7 @@ try {
       blurScore: out.blur_score
     };
   })()`);
-  const idxHtml = fs.readFileSync(path.join(root, "hosting_public/index-v2.html"), "utf8");
+  const idxHtml = fs.readFileSync(path.join(root, "hosting_public/index-v2.html"), "utf8") + "\n" + fs.readFileSync(path.join(root, "hosting_public/portal/shared/exam-runtime-v7.js"), "utf8");
   const hasOnlineReceipt = idxHtml.includes("renderSubmitReceipt(res && (res.submission || res))");
   check(
     "P6: Chrome that nen anh 2400x1800 -> JPEG chuan (1600x1200, SOI=FFD8, EOI=FFD9, <300KB) & Online Outbox tu dung Bien lai",

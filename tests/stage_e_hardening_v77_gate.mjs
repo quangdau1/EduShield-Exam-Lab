@@ -176,7 +176,7 @@ check(
 );
 
 // H6: Chrome that (Zero-login QR join tren index-v2.html, xoa sach #v7_rescue khoi URL, khong con .slice(0,180000), RBAC an Tab cho Proctor)
-const idxSrc = fs.readFileSync(path.join(root, "index-v2.html"), "utf8");
+const idxSrc = fs.readFileSync(path.join(root, "index-v2.html"), "utf8") + "\n" + fs.readFileSync(path.join(root, "portal/shared/exam-runtime-v7.js"), "utf8");
 const noSliceBug = !idxSrc.includes(".slice(0, 180000)") && idxSrc.includes("compressAndCheckBlur");
 
 const rJoinLive = await jfetch(cloudUrl, "POST", "/v1/sessions/join-room", "", { room_code: rc, shift_no: 1, student_sbd: "8A55", class_id: "8A" });

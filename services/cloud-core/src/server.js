@@ -1,4 +1,6 @@
 import http from "node:http";
+import { buildCorsHeaders, jsonRes, readJsonBody, sanitizeCsvCell, hasScope, isSpecialistForSubject, createSlidingRateLimiter } from "./middleware/guards.js";
+import { createAsyncGradingPool, createEssayReconciler } from "./workers/grading-pool.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -15,7 +17,7 @@ import {
 import { MemoryRlsStore } from "./store-rls.js";
 import { assembleMultiShiftVaults } from "./assembler.js";
 import { gradeObjectiveSubmission } from "./grader.js";
-import { parseRosterCsv, exportGradesVnEduCsv } from "./interop.js";
+import { INTEROP_PROFILES, parseRosterCsv, exportGradesVnEduCsv, exportGradesByProfileCsv, formatScoreDecimal } from "./interop.js";
 import { parseStructuredRubricFromHdg } from "../../../packages/core/rubric-parser.js";
 import { mergeCompositeAnswer, processScanBatch, evaluateEssayJobAsync } from "./essay-engine.js";
 import { FirebaseAuthBridge } from "./firebase-auth.js";
@@ -30,91 +32,6 @@ const DEFAULT_SCORING_POLICY = {
   short_pts: 0.5,
   essay_pts: 1.0
 };
-
-function buildCorsHeaders(req, allowedOrigins = ["*"]) {
-  const reqOrigin = String((req && req.headers && req.headers.origin) || "").replace(/\/+$/, "");
-  let allow = "*";
-  if (Array.isArray(allowedOrigins) && !(allowedOrigins.length === 1 && allowedOrigins[0] === "*")) {
-    allow = reqOrigin && allowedOrigins.includes(reqOrigin) ? reqOrigin : allowedOrigins[0] || "null";
-  }
-  return {
-    "Access-Control-Allow-Origin": allow,
-    "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type"
-  };
-}
-
-function jsonRes(res, status, data, corsHeaders = {}) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, { ...corsHeaders, "Content-Type": "application/json; charset=utf-8" });
-  res.end(body);
-}
-
-function readJsonBody(req, maxBytes = 512 * 1024) {
-  return new Promise((resolve, reject) => {
-    const cl = Number(req.headers && req.headers["content-length"]);
-    let exceeded = Number.isFinite(cl) && cl > maxBytes;
-    const chunks = [];
-    let totalBytes = 0;
-    let settled = false;
-    let drainTimer = null;
-
-    const fail413 = () => {
-      if (settled) return;
-      settled = true;
-      if (drainTimer) clearTimeout(drainTimer);
-      reject(Object.assign(new Error("PAYLOAD_TOO_LARGE"), { status: 413, max_bytes: maxBytes }));
-    };
-
-    if (exceeded) {
-      drainTimer = setTimeout(fail413, 150);
-    }
-
-    req.on("data", (ch) => {
-      totalBytes += ch.length;
-      if (exceeded) {
-        if (totalBytes > 16 * 1024 * 1024) fail413();
-        return; // Xa bo luong thua o muc O(1) RAM, khong giu byte nao
-      }
-      if (totalBytes > maxBytes) {
-        exceeded = true;
-        chunks.length = 0;
-        drainTimer = setTimeout(fail413, 150);
-        return;
-      }
-      chunks.push(ch);
-    });
-
-    req.on("end", () => {
-      if (settled) return;
-      if (exceeded) return fail413();
-      settled = true;
-      const raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) return resolve({});
-      try {
-        resolve(JSON.parse(raw));
-      } catch {
-        reject(Object.assign(new Error("INVALID_JSON_BODY"), { status: 400 }));
-      }
-    });
-
-    req.on("error", (err) => {
-      if (settled) return;
-      settled = true;
-      if (drainTimer) clearTimeout(drainTimer);
-      reject(err);
-    });
-  });
-}
-
-function sanitizeCsvCell(v) {
-  const s = String(v ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? ("'" + s) : s;
-  return (safe.includes(",") || safe.includes('"') || safe.includes("\n"))
-    ? '"' + safe.replace(/"/g, '""') + '"'
-    : safe;
-}
 
 function makeRoomCode(vaultId) {
   const h = sha256Hex("RC|" + String(vaultId)).toUpperCase();
@@ -174,111 +91,6 @@ function buildExplainableEvaluation(job, ansBody, keyRow) {
   return { criteria_scores };
 }
 
-function hasScope(ctx, type, target = null) {
-  const scopes = Array.isArray(ctx && ctx.scopes) ? ctx.scopes : [];
-  return scopes.some(s => {
-    if (typeof s === "string") return s === type || (target && s === `${type}:${target}`);
-    if (s && s.type === type) return !target || !s.target || s.target === target;
-    return false;
-  });
-}
-
-function isSpecialistForSubject(ctx, subjectCode) {
-  const sub = String(subjectCode || "").toUpperCase();
-  return hasScope(ctx, "school_admin") ||
-    hasScope(ctx, "exam_board") ||
-    hasScope(ctx, "dept", sub) ||
-    hasScope(ctx, "subject", sub) ||
-    hasScope(ctx, "cohort_subject", sub);
-}
-
-function createSlidingRateLimiter({ windowMs = 60000, maxFailures = 12 } = {}) {
-  const buckets = new Map();
-  const prune = (key, now) => {
-    const arr = (buckets.get(key) || []).filter(ts => now - ts < windowMs);
-    if (arr.length) buckets.set(key, arr);
-    else buckets.delete(key);
-    return arr;
-  };
-  return {
-    isBlocked(key) {
-      const now = Date.now();
-      const arr = prune(key, now);
-      if (arr.length >= maxFailures) {
-        const retrySec = Math.max(1, Math.ceil((windowMs - (now - arr[0])) / 1000));
-        return { blocked: true, retryAfterSec: retrySec, count: arr.length };
-      }
-      return { blocked: false, retryAfterSec: 0, count: arr.length };
-    },
-    recordFailure(key) {
-      const now = Date.now();
-      const arr = prune(key, now);
-      arr.push(now);
-      buckets.set(key, arr);
-      return arr.length;
-    }
-  };
-}
-
-function createAsyncGradingPool(concurrency = 4, { maxRetries = 3, baseBackoffMs = 50 } = {}) {
-  const queue = [];
-  const deadLetters = [];
-  let active = 0;
-  let failed = 0;
-  let retried = 0;
-  let drainResolvers = [];
-  const notifyDrain = () => {
-    if (active === 0 && queue.length === 0) {
-      const list = drainResolvers;
-      drainResolvers = [];
-      for (const fn of list) fn();
-    }
-  };
-  const runWithRetry = async (entry) => {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        await entry.taskFn();
-        return;
-      } catch (err) {
-        if (attempt < maxRetries) {
-          retried++;
-          const backoffMs = baseBackoffMs * Math.pow(2, attempt - 1);
-          await new Promise(r => setTimeout(r, backoffMs));
-        } else {
-          failed++;
-          deadLetters.push({ meta: entry.meta || null, error: String(err && err.message || err), ts: new Date().toISOString() });
-        }
-      }
-    }
-  };
-  const pump = () => {
-    while (active < concurrency && queue.length > 0) {
-      const entry = queue.shift();
-      active++;
-      runWithRetry(entry).finally(() => {
-        active--;
-        pump();
-        notifyDrain();
-      });
-    }
-  };
-  return {
-    enqueue(taskFn, meta = null) { queue.push({ taskFn, meta }); setImmediate(pump); },
-    pendingCount() { return active + queue.length; },
-    failedCount() { return failed; },
-    retriedCount() { return retried; },
-    deadLetters() { return [...deadLetters]; },
-    stats() { return { pending: active + queue.length, retried, failed, dead_letters: deadLetters.length, maxRetries }; },
-    drain(maxWaitMs = 120) {
-      if (active === 0 && queue.length === 0) return Promise.resolve();
-      return Promise.race([
-        new Promise(res => drainResolvers.push(res)),
-        new Promise(res => setTimeout(res, maxWaitMs))
-      ]);
-    }
-  };
-}
-
 export function createCloudCoreServer({
   store = new MemoryRlsStore(),
   jwtSecret = process.env.JWT_SECRET || "dev-edushield-v7-jwt-secret",
@@ -294,45 +106,7 @@ export function createCloudCoreServer({
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
   const submittingLocks = new Map();
-  async function reconcilePendingEssays(ctx, vaultId = "") {
-    const subs = await store.listSubmissions(ctx, vaultId ? { vault_id: vaultId } : {});
-    const pendingSubs = (subs || []).filter(sub => sub.grading_state === "AWAITING_ESSAY_GRADING");
-    const existingJobs = await store.listGradingJobs(ctx, vaultId ? { vault_id: vaultId } : {});
-    const doneKeys = new Set((existingJobs || []).map(j => `${j.phach_id}:${j.question_id}`));
-    const vaultsSeen = new Map();
-    let requeued = 0;
-
-    for (const sub of pendingSubs) {
-      if (!vaultsSeen.has(sub.vault_id)) {
-        const v = await store.getVault(ctx, sub.vault_id);
-        const ans = await store.listEssayAnswersByVault(ctx, sub.vault_id);
-        vaultsSeen.set(sub.vault_id, { vault: v, ans: ans || [] });
-      }
-      const pack = vaultsSeen.get(sub.vault_id);
-      if (!pack || !pack.vault) continue;
-      const gMode = (pack.vault.policy_snapshot && pack.vault.policy_snapshot.essay_grading_mode) || "AI_DRAFT_HUMAN_APPROVE";
-      const myEssays = pack.ans.filter(a => a.phach_id === sub.phach_id);
-      for (const ea of myEssays) {
-        const key = `${ea.phach_id}:${ea.question_id}`;
-        if (doneKeys.has(key)) continue;
-        doneKeys.add(key);
-        requeued++;
-        const bgCtx = { ...ctx };
-        const bgVid = sub.vault_id;
-        gradingPool.enqueue(async () => {
-          const qb = await store.getInternalQuestionBundle(bgCtx, ea.question_id);
-          const anc = await store.getGradingAnchors(bgCtx, bgVid, ea.question_id);
-          const ev = await evaluateEssayJobAsync({
-            phachId: ea.phach_id, questionId: ea.question_id,
-            compositeAnswer: ea.composite_answer,
-            keyRow: qb ? qb.keys : null, anchors: anc, gradingMode: gMode, aiProvider
-          });
-          await store.saveGradingJob(bgCtx, { vault_id: bgVid, ...ev });
-        }, { phachId: ea.phach_id, qid: ea.question_id, source: "RECONCILE" });
-      }
-    }
-    return { ok: true, requeued_count: requeued, pending_in_pool: gradingPool.pendingCount() };
-  }
+  const reconcilePendingEssays = createEssayReconciler({ store, gradingPool, evaluateEssayJobAsync, aiProvider });
 
   const server = http.createServer(async (req, res) => {
     const corsH = buildCorsHeaders(req, allowedOrigins);
@@ -1342,15 +1116,36 @@ export function createCloudCoreServer({
         return sendJson(201, { ok: true, imported_students: students.length, classes: [...byClass.keys()] });
       }
 
+      if (m === "GET" && p === "/v1/interop/profiles") {
+        return sendJson(200, { ok: true, profiles: Object.values(INTEROP_PROFILES) });
+      }
+
       if (m === "GET" && p === "/v1/interop/grades/export") {
         const vaultId = url.searchParams.get("vault_id") || "";
         const classId = url.searchParams.get("class_id") || "";
         const columnType = url.searchParams.get("column") || "GK1";
+        const profile = url.searchParams.get("profile") || "vnedu";
+        const decimal = url.searchParams.get("decimal") || "dot";
+        const customColsRaw = url.searchParams.get("columns") || "";
+        const customColumns = customColsRaw ? customColsRaw.split(",").map(x => x.trim()).filter(Boolean) : null;
         const subs = await store.listSubmissions(ctx, { vault_id: vaultId || undefined, class_id: classId || undefined });
         const roster = classId ? await store.getRoster(ctx, classId) : [];
-        const nameMap = Object.fromEntries(roster.map(r => [r.sbd, r.full_name]));
-        const rows = subs.map(s => ({ ...s, full_name: nameMap[s.student_sbd] || s.student_sbd }));
-        const csv = exportGradesVnEduCsv({ rows, examTitle: vaultId || "EduShield", columnType });
+        const rosterByKey = new Map();
+        for (const r of roster) {
+          if (r.sbd) rosterByKey.set(String(r.sbd).trim().toUpperCase(), r);
+          if (r.moet_id) rosterByKey.set(String(r.moet_id).trim().toUpperCase(), r);
+        }
+        const rows = subs.map(s => {
+          const info = rosterByKey.get(String(s.student_sbd || "").trim().toUpperCase()) || {};
+          return {
+            ...s,
+            full_name: info.full_name || s.student_sbd,
+            moet_id: info.moet_id || "",
+            dob: info.dob || "",
+            gender: info.gender || ""
+          };
+        });
+        const csv = exportGradesByProfileCsv({ rows, profile, examTitle: vaultId || "EduShield", columnType, decimal, customColumns });
         res.writeHead(200, { ...corsH, "Content-Type": "text/csv; charset=utf-8" });
         return res.end(csv);
       }
@@ -1561,6 +1356,8 @@ export function createCloudCoreServer({
         const vid = url.searchParams.get("vault_id") || "";
         const classId = (url.searchParams.get("class_id") || "").trim().toUpperCase();
         const col = url.searchParams.get("column") || "GK1";
+        const profile = url.searchParams.get("profile") || "vnedu";
+        const decimal = url.searchParams.get("decimal") || "dot";
         const subs = await store.listSubmissions(ctx, { vault_id: vid || undefined, class_id: classId || undefined });
         const subBySbd = new Map();
         for (const sb of subs) subBySbd.set(String(sb.student_sbd || "").trim().toUpperCase(), sb);
@@ -1568,19 +1365,20 @@ export function createCloudCoreServer({
         const rows = [];
         if (roster.length) {
           roster.forEach((st, idx) => {
-            const key = String(st.sbd || "").trim().toUpperCase();
-            const sb = subBySbd.get(key);
-            const sc = sb && sb.total_score != null ? Number(sb.total_score).toFixed(2) : "";
-            rows.push({ stt: idx + 1, sbd: st.sbd, full_name: st.full_name || "", class_id: st.class_id || classId, score: sc, status: sb ? sb.grading_state : "ABSENT" });
+            const k1 = String(st.sbd || "").trim().toUpperCase();
+            const k2 = String(st.moet_id || "").trim().toUpperCase();
+            const sb = subBySbd.get(k1) || (k2 ? subBySbd.get(k2) : null);
+            const sc = sb && sb.total_score != null ? formatScoreDecimal(sb.total_score, decimal) : "";
+            rows.push({ stt: idx + 1, sbd: st.sbd, moet_id: st.moet_id || "", full_name: st.full_name || "", dob: st.dob || "", class_id: st.class_id || classId, score: sc, status: sb ? sb.grading_state : "ABSENT" });
           });
         } else {
           subs.forEach((sb, idx) => {
-            const sc = sb.total_score != null ? Number(sb.total_score).toFixed(2) : "";
-            rows.push({ stt: idx + 1, sbd: sb.student_sbd, full_name: "", class_id: sb.class_id || "", score: sc, status: sb.grading_state });
+            const sc = sb.total_score != null ? formatScoreDecimal(sb.total_score, decimal) : "";
+            rows.push({ stt: idx + 1, sbd: sb.student_sbd, moet_id: "", full_name: "", dob: "", class_id: sb.class_id || "", score: sc, status: sb.grading_state });
           });
         }
         const clipboard_text = rows.map(r => r.score).join("\n");
-        return sendJson(200, { ok: true, vault_id: vid, class_id: classId, column: col, count: rows.length, rows, clipboard_text });
+        return sendJson(200, { ok: true, vault_id: vid, class_id: classId, column: col, profile, decimal, count: rows.length, rows, clipboard_text });
       }
 
       if (m === "POST" && p === "/v1/grading/reconcile") {

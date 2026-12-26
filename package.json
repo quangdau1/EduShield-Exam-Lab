@@ -1,0 +1,13 @@
+{
+  "name": "edushield-platform",
+  "version": "8.0.0-clean-shell",
+  "type": "module",
+  "private": true,
+  "description": "EduShield Exam & Assessment Platform — Clean Shell Architecture",
+  "scripts": {
+    "check": "node tools/check-static.mjs",
+    "test:core": "node tools/test-core.mjs",
+    "test:chaos": "node tools/test-v78-specialty-chaos-audit.mjs",
+    "release": "node tools/build-release.mjs --verify"
+  }
+}

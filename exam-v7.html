@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>EduShield v8.0 — Phòng Thi Trực Tuyến & LAN Độc Lập</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" media="print" onload="this.media='all'">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <link rel="stylesheet" href="./portal/shared/question-view.css">
+  <style>
+    :root { --primary:#0f766e; --bg:#f1f5f9; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#cbd5e1; --danger:#dc2626; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    .join-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px; }
+    .join-card { width:100%; max-width:520px; background:var(--card); border-radius:16px; padding:24px; box-shadow:0 12px 32px rgba(15,23,42,.1); border:1px solid #e2e8f0; }
+    .join-card h1 { margin:0 0 4px; font-size:22px; color:#0f172a; }
+    .join-card .sub { margin:0 0 14px; font-size:13px; color:var(--muted); }
+    .v7-panel { background:#f8fafc; border:1px solid #cbd5e1; border-radius:12px; padding:12px; }
+    .v7-grid { display:grid; gap:8px; margin-top:10px; }
+    .v7-row { display:flex; gap:6px; flex-wrap:wrap; }
+    input, select { padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-size:14px; background:#fff; }
+    .btn-main { width:100%; padding:11px; border:none; border-radius:10px; background:var(--primary); color:#fff; font-weight:700; font-size:15px; cursor:pointer; }
+    .btn-warn { padding:8px 12px; border:none; border-radius:8px; background:#b45309; color:#fff; font-weight:700; cursor:pointer; }
+    #examScreen { display:none; max-width:920px; margin:0 auto; padding-bottom:48px; }
+    .top-hud { position:sticky; top:0; z-index:40; background:#0f172a; color:#f8fafc; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; box-shadow:0 2px 10px rgba(0,0,0,.15); }
+    .hud-badge { background:#1e293b; border:1px solid #334155; padding:4px 10px; border-radius:999px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .btn-submit { background:#059669; color:#fff; border:none; border-radius:8px; padding:7px 14px; font-weight:700; cursor:pointer; }
+    .exam-body { padding:16px; display:grid; gap:14px; }
+    .q-card { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:16px; box-shadow:0 1px 3px rgba(15,23,42,.05); }
+    .q-title { font-size:15.5px; line-height:1.6; margin-bottom:10px; }
+    .opt-item { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border:1px solid #e2e8f0; border-radius:8px; margin:6px 0; cursor:pointer; }
+    .opt-item:hover { background:#f8fafc; border-color:#94a3b8; }
+    .opt-btn { display:block; width:100%; text-align:left; padding:10px 12px; margin:6px 0; border:1px solid #cbd5e1; border-radius:9px; background:#fff; cursor:pointer; font-size:15px; }
+    .opt-btn:hover { background:#f8fafc; border-color:#64748b; }
+    .opt-btn.selected { background:#ccfbf1; border-color:#0f766e; color:#134e4a; font-weight:700; }
+    .es-wm-layer { position:fixed; inset:0; pointer-events:none; z-index:30; opacity:.14; display:grid; grid-template-columns:repeat(3,1fr); align-content:space-around; justify-items:center; font-weight:800; color:#334155; font-size:15px; transform:rotate(-24deg); user-select:none; }
+    .katex { font-size:1.04em !important; }
+    .katex-display .katex { font-size:1.12em !important; }
+  </style>
+</head>
+<body>
+  <div id="loginScreen" class="join-wrap">
+    <div id="joinScreen" class="join-card">
+      <h1>🛡️ EDUSHIELD EXAM v8</h1>
+      <p class="sub">Phòng Thi Độc Lập — Khởi tạo tức thì (0% phụ thuộc CDN ngoài • Sẵn sàng Cloud &amp; LAN)</p>
+      <details id="v7ModePanel" class="v7-panel" open>
+        <summary style="cursor:pointer;font-weight:700;color:#0f766e">🔐 Vào Phòng Thi / Đổi Máy PIN 6 Số</summary>
+        <div class="v7-grid">
+          <select id="v7Transport">
+            <option value="cloud">☁️ Cloud Core (Mù đề &amp; Chấm máy chủ)</option>
+            <option value="relay">📡 Trạm Đệm LAN (Campus Relay — chịu mất mạng WAN)</option>
+          </select>
+          <input id="v7Endpoint" placeholder="URL Cloud Core hoặc Trạm Đệm LAN" />
+          <input id="v7VaultId" placeholder="Mã phòng 6 ký tự (vd: ES-4K9A) hoặc Vault ID" />
+          <div class="v7-row">
+            <input id="v7ShiftNo" type="number" value="1" min="0" placeholder="Ca" style="width:72px" />
+            <input id="v7Sbd" value="" placeholder="SBD / Mã HS" style="width:120px" />
+            <input id="v7ClassId" value="" placeholder="Lớp (vd: 8A)" style="width:105px" />
+            <input id="v7Token" type="password" placeholder="JWT (không bắt buộc khi dùng QR)" style="flex:1;min-width:130px" />
+          </div>
+          <button type="button" id="btnV7Start" class="btn-main">🚀 VÀO PHÒNG THI NGAY</button>
+          <div class="v7-row" style="border-top:1px solid #e2e8f0;padding-top:8px;margin-top:2px">
+            <input id="v7TransferSess" placeholder="Session ID cũ (có thể bỏ trống nếu đã nhập SBD)" style="flex:1;min-width:160px" />
+            <input id="v7TransferPin" placeholder="PIN 6 số" maxlength="6" style="width:100px" />
+            <button type="button" id="btnV7ClaimPin" class="btn-warn">🔄 Đổi máy</button>
+          </div>
+          <div id="v7JoinMsg" style="font-size:12.5px;color:#334155"></div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div id="examScreen">
+    <div class="top-hud">
+      <div><strong id="hudStudent"></strong> • <span id="hudStatus">⏳ Đang kết nối phòng thi...</span></div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span id="hudTimer" class="hud-badge">--:--</span>
+        <button id="btnSubmit" class="btn-submit" type="button">Nộp bài</button>
+      </div>
+    </div>
+    <div id="examBody" class="exam-body">
+      <div class="q-card" style="text-align:center;padding:36px 20px">
+        <h3>🟡 Đang ở Phòng chờ</h3>
+        <p>Giữ nguyên màn hình này — đề thi sẽ hiển thị ngay khi kết nối thành công.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="esWatermarkLayer" class="es-wm-layer" aria-hidden="true"></div>
+  <script src="./portal/shared/exam-runtime-v7.js"></script>
+</body>
+</html>

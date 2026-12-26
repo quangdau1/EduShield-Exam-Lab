@@ -295,7 +295,7 @@ try {
   recAudit("AUDIT-1", "CAO", "Quet QR chieu lop (?v7_rc=ES-XXXX) tren may HS chua co JWT", rNoAuth.status !== 201 || !rNoAuth.json.student_token, `POST /v1/sessions/join-room (0 JWT) tra HTTP ${rNoAuth.status}, tu cap student_token=${Boolean(rNoAuth.json.student_token)}`);
 
   // AUDIT-2: Upload anh > 180KB trong index-v2.html bi cat ngang mang byte lam hong anh JPEG
-  const idxSrc = fs.readFileSync(path.join(root, "index-v2.html"), "utf8");
+  const idxSrc = fs.readFileSync(path.join(root, "index-v2.html"), "utf8") + "\n" + fs.readFileSync(path.join(root, "portal/shared/exam-runtime-v7.js"), "utf8");
   const hasRawSliceBug = idxSrc.includes(".slice(0, 180000)");
   recAudit("AUDIT-2", "CAO", "Cat ngang nhi phan anh chup tu luan (.slice(0, 180000)) lam hong tep JPEG", hasRawSliceBug, hasRawSliceBug ? "Phat hien new Uint8Array(buf).slice(0, 180000) trong index-v2.html (se cat mat duoi file JPEG > 180KB)" : "Da nen bang Canvas hop le");
 

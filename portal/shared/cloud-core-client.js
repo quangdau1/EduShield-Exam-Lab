@@ -76,9 +76,14 @@ export class CloudCoreClient {
   cleanupDrills() { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/cleanup-drills", {}); }
   getVaultTimeline(vaultId) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/timeline`); }
   autoCalibrateGrading(vaultId, questionId = "") { return this.rawFetch(this.cloudUrl, "POST", "/v1/grading/auto-calibrate", { vault_id: vaultId, question_id: questionId || undefined }); }
-  getVneduColumn(vaultId, classId = "", column = "GK1") {
-    const q = new URLSearchParams({ vault_id: vaultId, column });
-    if (classId) q.set("class_id", classId);
+  listInteropProfiles() {
+    return this.rawFetch(this.cloudUrl, "GET", "/v1/interop/profiles");
+  }
+  getVneduColumn(vaultId, classId = "", column = "GK1", opts = {}) {
+    const q = new URLSearchParams({
+      vault_id: vaultId || "", class_id: classId || "", column: column || "GK1",
+      profile: opts.profile || "vnedu", decimal: opts.decimal || "dot"
+    });
     return this.rawFetch(this.cloudUrl, "GET", `/v1/interop/grades/column?${q.toString()}`);
   }
   assembleVault(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/assemble", payload); }
@@ -99,9 +104,12 @@ export class CloudCoreClient {
   reviewEssay(phachId, payload) { return this.rawFetch(this.cloudUrl, "POST", `/v1/grading/reviews/${encodeURIComponent(phachId)}`, payload); }
 
   importRosterCsv(csv) { return this.rawFetch(this.cloudUrl, "POST", "/v1/interop/rosters/import", { csv }); }
-  exportGradesCsv(vaultId, classId = "", column = "GK1") {
-    const q = new URLSearchParams({ vault_id: vaultId, column });
-    if (classId) q.set("class_id", classId);
+  exportGradesCsv(vaultId, classId = "", column = "GK1", opts = {}) {
+    const q = new URLSearchParams({
+      vault_id: vaultId || "", class_id: classId || "", column: column || "GK1",
+      profile: opts.profile || "vnedu", decimal: opts.decimal || "dot"
+    });
+    if (opts.columns) q.set("columns", opts.columns);
     return this.rawFetch(this.cloudUrl, "GET", `/v1/interop/grades/export?${q.toString()}`);
   }
   recomputeItemAnalytics(vaultId) { return this.rawFetch(this.cloudUrl, "POST", "/v1/analytics/items/recompute", { vault_id: vaultId }); }

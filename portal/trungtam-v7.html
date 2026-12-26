@@ -312,19 +312,30 @@
     <section id="paneAnalytics" class="v7-pane">
       <div class="v7-grid2">
         <div class="card">
-          <h3 style="margin-top:0">📥 Danh sách lớp & 📋 Dán thẳng VnEdu / SMAS</h3>
-          <textarea id="rosterCsv" rows="3" style="width:100%;font-family:Consolas,monospace;font-size:12px">SBD,Họ và tên,Lớp,Ngày sinh
-8A01,Nguyễn Văn An,8A,12/05/2013
-8A02,Trần Thị Bình,8A,20/08/2013</textarea>
-          <div class="v7-row" style="margin-top:8px">
+          <h3 style="margin-top:0">📥 Danh sách lớp & 📋 Liên thông Đa Cổng (CSDL Ngành Bộ GD&ĐT / VnEdu / SMAS / K12)</h3>
+          <textarea id="rosterCsv" rows="3" style="width:100%;font-family:Consolas,monospace;font-size:12px">SBD,Mã định danh Bộ GD&ĐT,Họ và tên,Lớp,Ngày sinh
+8A01,030113000101,Nguyễn Văn An,8A,12/05/2013
+8A02,030113000102,Trần Thị Bình,8A,20/08/2013</textarea>
+          <div class="v7-row" style="margin-top:8px;flex-wrap:wrap">
             <button id="btnImportRoster" class="btn btn-primary btn-sm">📥 Nạp Danh sách lớp</button>
-            <input id="expClassId" value="8A" style="width:70px" />
-            <input id="expCol" value="GK1" style="width:70px" />
+            <select id="expPortalProfile" style="padding:5px 8px;border-radius:6px;border:1px solid #cbd5e1;font-size:12.5px">
+              <option value="csdl_bo_gddt">🏛️ CSDL Ngành Bộ GD&ĐT VN</option>
+              <option value="vnedu" selected>📘 VnEdu (VNPT)</option>
+              <option value="smas">📗 SMAS (Viettel — Họ đệm/Tên)</option>
+              <option value="k12online">📙 K12Online</option>
+              <option value="custom">⚙️ Tùy biến cột (Mọi cổng)</option>
+            </select>
+            <select id="expDecimalSep" style="padding:5px 6px;border-radius:6px;border:1px solid #cbd5e1;font-size:12.5px" title="Dấu thập phân điểm">
+              <option value="dot" selected>Điểm: 8.50 (.)</option>
+              <option value="comma">Điểm: 8,50 (,)</option>
+            </select>
+            <input id="expClassId" value="8A" style="width:65px" />
+            <input id="expCol" value="GK1" style="width:65px" />
             <button id="btnExportVnedu" class="btn btn-ok btn-sm">📊 Xem & Xuất bảng điểm</button>
           </div>
           <div class="v7-row">
-            <button id="btnCopyVneduCol" type="button" class="btn btn-primary btn-sm" style="background:#0f766e">📋 Chép cột điểm (Dán thẳng VnEdu/SMAS)</button>
-            <button id="btnDownloadCsvBom" type="button" class="btn btn-outline btn-sm">⬇️ Tải tệp .CSV (Excel UTF-8)</button>
+            <button id="btnCopyVneduCol" type="button" class="btn btn-primary btn-sm" style="background:#0f766e">📋 Chép cột điểm (Dán thẳng CSDL Ngành / VnEdu / SMAS)</button>
+            <button id="btnDownloadCsvBom" type="button" class="btn btn-outline btn-sm">⬇️ Tải tệp .CSV theo hồ sơ đã chọn</button>
           </div>
           <div id="vneduTableWrap" style="margin-top:6px;font-size:12.5px;color:#475569">Bấm <b>Xem & Xuất bảng điểm</b> để kiểm tra và sao chép 1 chạm.</div>
           <details class="v7-tech-raw"><summary>🔍 Xem nội dung CSV thô</summary><div id="vneduOut" class="v7-out">Chưa xuất bảng điểm.</div></details>
@@ -389,7 +400,7 @@
       currentRoomCode = roomCode;
       $("badgeRoomCode").textContent = "Mã phòng: " + roomCode;
       if (visualSeal) $("badgeVisualSeal").textContent = visualSeal;
-      const baseExam = new URL("../index-v2.html", location.href).href;
+      const baseExam = new URL("../exam-v7.html", location.href).href;
       const qrUrl = `${baseExam}?v7_core=${encodeURIComponent(client.cloudUrl)}&v7_rc=${encodeURIComponent(roomCode)}` + (currentSchoolId ? `&v7_sch=${encodeURIComponent(currentSchoolId)}` : "");
       $("roomQrWrap").style.display = "flex";
       $("roomCodeBig").textContent = roomCode;
@@ -850,7 +861,7 @@
         const r = await client.issueTransferPin(sid, Number($("prCompSec").value || 120));
         $("pinDisplayBox").textContent = r.pin;
         $("prOut").textContent = JSON.stringify(r, null, 2);
-        const baseExam = new URL("../index-v2.html", location.href).href;
+        const baseExam = new URL("../exam-v7.html", location.href).href;
         const payload = [currentSchoolId || "", currentRoomCode || "", selectedSessionSbd || "", r.pin, sid].join("|");
         lastRescueUrl = `${baseExam}?v7_core=${encodeURIComponent(client.cloudUrl)}#v7_rescue=${encodeURIComponent(payload)}`;
         $("rescueQrSvg").innerHTML = renderQrSvg(lastRescueUrl, 136);
@@ -907,15 +918,18 @@
         const vid = $("actVaultId").value.trim() || currentVaultId;
         const cls = $("expClassId").value.trim();
         const col = $("expCol").value.trim();
+        const profile = ($("expPortalProfile") && $("expPortalProfile").value) || "vnedu";
+        const decimal = ($("expDecimalSep") && $("expDecimalSep").value) || "dot";
         const [csv, colData] = await Promise.all([
-          client.exportGradesCsv(vid, cls, col),
-          client.getVneduColumn(vid, cls, col)
+          client.exportGradesCsv(vid, cls, col, { profile, decimal }),
+          client.getVneduColumn(vid, cls, col, { profile, decimal })
         ]);
         lastCsvText = csv;
         lastVneduClipboard = colData.clipboard_text || "";
         $("vneduOut").textContent = csv;
-        const rowsHtml = (colData.rows || []).map(r => `<tr><td>${r.stt}</td><td><b>${escHtml(r.sbd)}</b></td><td>${escHtml(r.full_name)}</td><td><b>${escHtml(r.score || "--")}</b></td><td>${escHtml(r.status)}</td></tr>`).join("");
-        $("vneduTableWrap").innerHTML = `<table class="v7-tbl"><thead><tr><th>STT</th><th>SBD</th><th>Họ và tên</th><th>Điểm ${escHtml(col)}</th><th>Trạng thái</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+        const showMoet = profile === "csdl_bo_gddt";
+        const rowsHtml = (colData.rows || []).map(r => `<tr><td>${r.stt}</td>${showMoet ? `<td>${escHtml(r.moet_id || r.sbd)}</td>` : ""}<td><b>${escHtml(r.sbd)}</b></td><td>${escHtml(r.full_name)}</td><td><b>${escHtml(r.score || "--")}</b></td><td>${escHtml(r.status)}</td></tr>`).join("");
+        $("vneduTableWrap").innerHTML = `<table class="v7-tbl"><thead><tr><th>STT</th>${showMoet ? "<th>Mã ĐD Bộ GD&ĐT</th>" : ""}<th>SBD</th><th>Họ và tên</th><th>Điểm ${escHtml(col)}</th><th>Trạng thái</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
       } catch (e) { $("vneduOut").textContent = "LỖI: " + e.message; }
     };
     $("btnCopyVneduCol").onclick = async () => {

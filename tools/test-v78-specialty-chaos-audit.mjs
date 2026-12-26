@@ -212,7 +212,7 @@ try {
   // CHAOS-3: Cloud Core thieu tu quet cham lai (reconcile) sau Restart & Online Outbox chua doi giao dien Bien lai
   // --------------------------------------------------------------------------
   const srvSrc = fs.readFileSync(path.join(root, "services/cloud-core/src/server.js"), "utf8");
-  const idxSrc = fs.readFileSync(path.join(root, "index-v2.html"), "utf8");
+  const idxSrc = fs.readFileSync(path.join(root, "index-v2.html"), "utf8") + "\n" + fs.readFileSync(path.join(root, "portal/shared/exam-runtime-v7.js"), "utf8");
   const hasReconcile = srvSrc.includes("reconcilePendingEssays") || srvSrc.includes("/v1/grading/reconcile");
   const onlineSection = idxSrc.slice(idxSrc.indexOf('addEventListener("online"'), idxSrc.indexOf('addEventListener("online"') + 600);
   const onlineUpdatesReceipt = onlineSection.includes("v7SubmitReceipt") || onlineSection.includes("renderSubmitReceipt");

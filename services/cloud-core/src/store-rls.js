@@ -1,3 +1,4 @@
+import { buildUpsertSql } from "./schema-registry.js";
 import crypto from "node:crypto";
 import { sha256Hex, canonicalJson } from "./crypto.js";
 
@@ -581,16 +582,13 @@ export class PostgresRlsStore {
   async saveVault(ctx, vault) {
     return this.withTenantTx(ctx, async (c, sid) => {
       await c.query(
-        `INSERT INTO exam_vaults (vault_id, school_id, academic_year_id, scope_id, visibility_mode, seal_manifest, policy_snapshot, shift_packs_json, reserve_pack_json, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         ON CONFLICT (vault_id) DO UPDATE SET seal_manifest = EXCLUDED.seal_manifest, shift_packs_json = EXCLUDED.shift_packs_json, reserve_pack_json = EXCLUDED.reserve_pack_json`,
+        buildUpsertSql("exam_vaults"),
         [vault.vault_id, sid, vault.academic_year_id, vault.scope_id, vault.visibility_mode, JSON.stringify(vault.seal_manifest), JSON.stringify(vault.policy_snapshot), JSON.stringify(vault.shift_packs), vault.reserve_pack ? JSON.stringify(vault.reserve_pack) : null, vault.created_by || ctx.uid]
       );
       const rc = String(vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || "").trim().toUpperCase();
       if (rc) {
         await c.query(
-          `INSERT INTO room_code_directory (room_code, school_id, vault_id) VALUES ($1,$2,$3)
-           ON CONFLICT (room_code) DO UPDATE SET school_id = EXCLUDED.school_id, vault_id = EXCLUDED.vault_id`,
+          buildUpsertSql("room_code_directory"),
           [rc, sid, vault.vault_id]
         );
       }
@@ -701,9 +699,7 @@ export class PostgresRlsStore {
   async saveSession(ctx, sess) {
     return this.withTenantTx(ctx, async (c, sid) => {
       await c.query(
-        `INSERT INTO exam_sessions (session_id, school_id, vault_id, shift_no, exam_code, student_sbd, class_id, active_lease_id, watermark_code, phach_id, extra_time_sec, server_deadline_ms, last_heartbeat_at, answered_count, draft_answers_json, draft_essay_answers_json, transfer_pin_hash, transfer_pin_exp, status, submitted_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-         ON CONFLICT (session_id) DO UPDATE SET active_lease_id = EXCLUDED.active_lease_id, phach_id = EXCLUDED.phach_id, extra_time_sec = EXCLUDED.extra_time_sec, server_deadline_ms = EXCLUDED.server_deadline_ms, last_heartbeat_at = EXCLUDED.last_heartbeat_at, answered_count = EXCLUDED.answered_count, draft_answers_json = EXCLUDED.draft_answers_json, draft_essay_answers_json = EXCLUDED.draft_essay_answers_json, transfer_pin_hash = EXCLUDED.transfer_pin_hash, transfer_pin_exp = EXCLUDED.transfer_pin_exp, status = EXCLUDED.status, submitted_at = EXCLUDED.submitted_at`,
+        buildUpsertSql("exam_sessions"),
         [
           sess.session_id, sid, sess.vault_id, sess.shift_no, sess.exam_code, sess.student_sbd, sess.class_id,
           sess.active_lease_id, sess.watermark_code, sess.phach_id || null,
@@ -739,12 +735,28 @@ export class PostgresRlsStore {
   async saveSubmission(ctx, sub) {
     return this.withTenantTx(ctx, async (c, sid) => {
       await c.query(
-        `INSERT INTO submissions (submission_id, school_id, session_id, vault_id, student_sbd, class_id, phach_id, objective_score, essay_score, total_score, grading_state, late_submission, breakdown_json)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-         ON CONFLICT (submission_id) DO UPDATE SET essay_score = EXCLUDED.essay_score, total_score = EXCLUDED.total_score, grading_state = EXCLUDED.grading_state, late_submission = EXCLUDED.late_submission`,
+        buildUpsertSql("submissions"),
         [sub.submission_id, sid, sub.session_id, sub.vault_id, sub.student_sbd, sub.class_id, sub.phach_id, sub.objective_score, sub.essay_score, sub.total_score, sub.grading_state, Boolean(sub.late_submission), JSON.stringify(sub.breakdown || [])]
       );
       return { ...sub, school_id: sid };
+    });
+  }
+
+  async saveRoster(ctx, classId, students) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const list = Array.isArray(students) ? students : [];
+      await c.query(
+        buildUpsertSql("class_rosters"),
+        [sid, String(classId || "").trim(), JSON.stringify(list)]
+      );
+      return list;
+    });
+  }
+
+  async getRoster(ctx, classId) {
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT students_json FROM class_rosters WHERE class_id = $1 LIMIT 1", [String(classId || "").trim()]);
+      return (r.rows && r.rows[0] && Array.isArray(r.rows[0].students_json)) ? r.rows[0].students_json : [];
     });
   }
 
