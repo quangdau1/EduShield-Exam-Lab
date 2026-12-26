@@ -15,10 +15,11 @@ export async function createConfiguredStore({
   }
   const pgMod = await import("pg");
   const Pool = pgMod.Pool || (pgMod.default && pgMod.default.Pool);
-  const isLocal = /@(?:localhost|127\.0\.0\.1|postgres)(?::|\/)/i.test(databaseUrl);
+  const cleanUrl = String(databaseUrl).trim().replace(/([?&])channel_binding=[^&]*&?/i, "$1").replace(/[?&]$/, "");
+  const isLocal = /@(?:localhost|127\.0\.0\.1|postgres)(?::|\/)/i.test(cleanUrl);
   const useSsl = sslMode === "require" || sslMode === "true" || (sslMode === "auto" && !isLocal);
   const pool = new Pool({
-    connectionString: databaseUrl,
+    connectionString: cleanUrl,
     ssl: useSsl ? { rejectUnauthorized: false } : false,
     max: Number(process.env.PG_POOL_MAX || 15)
   });
