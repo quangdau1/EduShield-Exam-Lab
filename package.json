@@ -1,18 +1,19 @@
 {
-  "name": "edushield-platform",
-  "version": "8.0.0-clean-shell",
-  "type": "module",
-  "private": true,
-  "description": "EduShield Exam & Assessment Platform — Clean Shell Architecture",
-  "scripts": {
-    "check": "node tools/check-static.mjs",
-    "test:core": "node tools/test-core.mjs",
-    "test:chaos": "node tools/test-v78-specialty-chaos-audit.mjs",
-    "release": "node tools/build-release.mjs --verify",
-    "test:pg": "node tests/stage_i_real_postgres_v85_gate.mjs"
-  },
-  "dependencies": {
-    "embedded-postgres": "^19.0.0-beta.20",
-    "pg": "^8.23.1"
-  }
+    "name":  "edushield-platform",
+    "version":  "8.0.0-clean-shell",
+    "type":  "module",
+    "private":  true,
+    "description":  "EduShield Exam \u0026 Assessment Platform — Clean Shell Architecture",
+    "scripts":  {
+                    "check":  "node tools/check-static.mjs",
+                    "test:core":  "node tools/test-core.mjs",
+                    "test:chaos":  "node tools/test-v78-specialty-chaos-audit.mjs",
+                    "release":  "node tools/build-release.mjs --verify",
+                    "test:pg":  "node tests/stage_i_real_postgres_v85_gate.mjs",
+                    "test:live":  "node tests/stage_live_prod_e2e_v85.mjs"
+                },
+    "dependencies":  {
+                         "embedded-postgres":  "^19.0.0-beta.20",
+                         "pg":  "^8.23.1"
+                     }
 }
