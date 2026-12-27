@@ -148,6 +148,20 @@
             <input id="vDur" type="number" value="45" style="width:60px" />
             <label style="margin:0;font-size:12.5px"><input id="vAutoStream" type="checkbox" checked style="width:auto" /> ⚡ Chấm cuốn chiếu</label>
           </div>
+          <div class="v7-row" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:8px 10px">
+            <label style="margin:0;font-size:12.5px;color:#0369a1">⏱️ Hàng đợi chống nghẽn:</label>
+            <select id="vQueuePreset" style="width:auto;padding:5px 8px;font-size:12.5px" onchange="(function(el){const m={instant:[0,0],fast_1m:[60,60],medium_3m:[180,180],large_5m:[300,300]};if(m[el.value]){document.getElementById('vJoinWinSec').value=m[el.value][0];document.getElementById('vSubmitWinSec').value=m[el.value][1];}})(this)">
+              <option value="instant">⚡ Tức thì 0s (≤ 135 HS)</option>
+              <option value="fast_1m">🚀 1 phút / 60s (≤ 850 HS)</option>
+              <option value="medium_3m">🏫 3 phút / 180s (≤ 2.500 HS)</option>
+              <option value="large_5m">🏟️ 5 phút / 300s (≤ 4.200 HS)</option>
+              <option value="custom">🎛️ Tùy chỉnh số giây...</option>
+            </select>
+            <label style="margin:0;font-size:12px">Phát đề (s):</label>
+            <input id="vJoinWinSec" type="number" value="0" min="0" max="600" style="width:66px;padding:5px 7px" onchange="document.getElementById('vQueuePreset').value='custom'" />
+            <label style="margin:0;font-size:12px">Nộp bài (s):</label>
+            <input id="vSubmitWinSec" type="number" value="0" min="0" max="600" style="width:66px;padding:5px 7px" onchange="document.getElementById('vQueuePreset').value='custom'" />
+          </div>
           <div class="v7-row">
             <button id="btnAssembleVault" class="btn btn-primary btn-sm">🔐 Lập & Niêm phong Két sắt</button>
             <button id="btnCheckMeta" class="btn btn-outline btn-sm">📋 Kiểm tra kho câu hỏi</button>
@@ -276,6 +290,10 @@
             <label style="margin:0;font-size:12.5px"><input id="chkRadarAuto" type="checkbox" style="width:auto" /> 📡 Radar 5s</label>
             <label style="margin:0;font-size:12.5px">Bù giờ (giây):</label>
             <input id="prCompSec" type="number" value="120" style="width:75px" />
+          </div>
+          <div id="proctorQueueMonitor" class="v7-glass-card" style="margin-bottom:8px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <span id="proctorQueueSummary">⏱️ Hàng đợi phát đề & nộp bài: Bấm <b>Tải DS thí sinh</b> để cập nhật trực tiếp.</span>
+            <button id="btnRefreshQueueStatus" type="button" class="btn btn-outline btn-sm">📊 Xem hàng đợi</button>
           </div>
           <div id="activeSessionsWrap" style="margin-bottom:8px;font-size:12.5px">Bấm <b>Tải DS thí sinh đang thi</b> rồi chọn 1 chạm vào thí sinh gặp sự cố máy.</div>
           <div class="v7-row">
@@ -409,6 +427,22 @@
       $("roomQrSvg").innerHTML = renderQrSvg(qrUrl, 136);
       $("btnCopyRoomLink").onclick = async () => {
         try { await navigator.clipboard.writeText(qrUrl); showAlert("Đã sao chép đường dẫn Phòng thi (" + roomCode + ")!", "ok"); } catch {}
+      };
+    }
+
+    const __btnQStat = document.getElementById("btnRefreshQueueStatus");
+    if (__btnQStat) {
+      __btnQStat.onclick = async () => {
+        if (!currentVaultId) return;
+        try {
+          const qs = await client.getQueueStatus(currentVaultId, Number($("actShiftNo")?.value || 1));
+          const jp = qs.join_queue || {};
+          const sp = qs.submit_queue || {};
+          const qp = qs.queue_policy || {};
+          $("proctorQueueSummary").innerHTML = `⏱️ <b>Hàng đợi (${qp.join_window_sec || 0}s/${qp.submit_window_sec || 0}s):</b> Nhận đề đang chờ <b>${jp.waiting || 0}</b> (đã vào ${jp.admitted || 0}) • Nộp bài đang chờ <b>${sp.waiting || 0}</b> (đã nộp ${sp.admitted || 0})`;
+        } catch (e) {
+          $("proctorQueueSummary").textContent = "Chưa tải được trạng thái hàng đợi: " + e.message;
+        }
       };
     }
 

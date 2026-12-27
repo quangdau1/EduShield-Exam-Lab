@@ -670,6 +670,7 @@ export class PostgresRlsStore {
         ...sm,
         require_roster: Boolean(vault.require_roster ?? sm.require_roster),
         authorized_reviewer_uid: vault.authorized_reviewer_uid !== undefined ? vault.authorized_reviewer_uid : (sm.authorized_reviewer_uid ?? null),
+        queue_policy: vault.queue_policy !== undefined ? vault.queue_policy : (sm.queue_policy || null),
         break_glass_approvals: Array.isArray(vault.break_glass_approvals)
           ? vault.break_glass_approvals
           : (Array.isArray(sm.break_glass_approvals) ? sm.break_glass_approvals : [])
@@ -702,6 +703,7 @@ export class PostgresRlsStore {
       is_drill: Boolean(sm.is_drill),
       require_roster: Boolean(sm.require_roster),
       authorized_reviewer_uid: sm.authorized_reviewer_uid || null,
+      queue_policy: sm.queue_policy || null,
       shift_packs: row.shift_packs_json,
       reserve_pack: row.reserve_pack_json,
       break_glass_approvals: Array.isArray(row.break_glass_approvals)

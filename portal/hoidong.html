@@ -256,6 +256,20 @@
               <span>⏰ Tự động kết thúc & xóa đề phòng nào hết giờ (00:00)</span>
             </label>
           </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#eff6ff;border:1px solid #bfdbfe;border-radius:9px;padding:5px 9px">
+            <label style="margin:0;font-size:12.5px;color:#1e40af">⏱️ Hàng đợi phát/nộp:</label>
+            <select id="ctrlQueuePreset" style="width:auto;padding:4px 8px;font-size:12.5px" onchange="(function(el){const m={instant:[0,0],fast_1m:[60,60],medium_3m:[180,180],large_5m:[300,300]};if(m[el.value]){document.getElementById('ctrlJoinQSec').value=m[el.value][0];document.getElementById('ctrlSubmitQSec').value=m[el.value][1];}})(this)">
+              <option value="instant">⚡ Tức thì 0s</option>
+              <option value="fast_1m">🚀 1 phút (60s)</option>
+              <option value="medium_3m">🏫 3 phút (180s)</option>
+              <option value="large_5m">🏟️ 5 phút (300s)</option>
+              <option value="custom">🎛️ Tùy chỉnh</option>
+            </select>
+            <label style="margin:0;font-size:12px">Phát(s):</label>
+            <input id="ctrlJoinQSec" type="number" value="0" min="0" max="600" style="width:62px;padding:4px 6px" onchange="document.getElementById('ctrlQueuePreset').value='custom'" />
+            <label style="margin:0;font-size:12px">Nộp(s):</label>
+            <input id="ctrlSubmitQSec" type="number" value="0" min="0" max="600" style="width:62px;padding:4px 6px" onchange="document.getElementById('ctrlQueuePreset').value='custom'" />
+          </div>
           <span id="ctrlSyncHint" style="font-size:12.5px;font-weight:600"></span>
         </div>
 
@@ -1100,6 +1114,8 @@
 
       const nowSrv = serverNow();
       const endAt = nowSrv + durMin * 60000;
+      const qJoinSec = Math.max(0, Math.min(600, Number($("ctrlJoinQSec")?.value || 0) || 0));
+      const qSubmitSec = Math.max(0, Math.min(600, Number($("ctrlSubmitQSec")?.value || 0) || 0));
       const lvTier = lv => (lv === "VDC" || lv === "ĐG" || lv === "ST") ? 3 : ((lv === "VD" || lv === "PT" || lv === "ToH") ? 2 : 1);
       const clientQuestions = (activeSlotPaper.questions || []).map((q, idx) => {
         const qId = q.qKey || `Q${idx + 1}`;
@@ -1175,6 +1191,8 @@
           extra_min: 0,
           started_at: nowSrv,
           end_at: endAt,
+          queue_join_sec: qJoinSec,
+          queue_submit_sec: qSubmitSec,
           updated_at: nowSrv
         });
       }

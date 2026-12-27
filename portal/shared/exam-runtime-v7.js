@@ -30,7 +30,7 @@
       const v7State = {
         active: false, transport: "cloud", endpoint: "", token: "", schoolId: initialSchoolId,
         sessionId: "", leaseId: "", phachId: "", examCode: "", roomCode: "",
-        watermark: "", durationMin: 45, deadlineMs: 0, extraTimeSec: 0,
+        watermark: "", durationMin: 45, deadlineMs: 0, extraTimeSec: 0, queuePolicy: { join_window_sec: 0, submit_window_sec: 0, heartbeat_interval_sec: 25 }, hbDebounceTimer: null,
         questions: [], answers: {}, essayAnswers: {}, timerHandle: null, autoSubmitted: false
       };
 
@@ -130,10 +130,15 @@
         if (rem <= 300 && rem > 0) el.style.color = "#dc2626";
         if (rem === 0 && v7State.active && !v7State.autoSubmitted) {
           v7State.autoSubmitted = true;
-          const jitterMs = Math.floor(Math.random() * 8000);
+          const jitterMs = Math.floor(Math.random() * 6000);
           document.querySelectorAll("#examBody button, #examBody input, #examBody textarea").forEach(el => { try { el.disabled = true; } catch {} });
           if ($("btnSubmit")) $("btnSubmit").disabled = true;
-          if ($("hudStatus")) $("hudStatus").textContent = "⏰ Đã hết giờ! Đang gửi bài an toàn...";
+          persistLocalDraft();
+          const lockTimeStr = new Date().toLocaleTimeString("vi-VN");
+          if ($("hudStatus")) $("hudStatus").textContent = "🔒 Đã chốt bài đúng giờ (" + lockTimeStr + ") • Đang gửi bài...";
+          if ($("examBody")) {
+            $("examBody").insertAdjacentHTML("afterbegin", `<div id="v7SubmitQueueCard" class="q-card" style="border:2px solid #2563eb;background:#eff6ff;color:#1e3a8a"><b>🔒 Bài làm đã được chốt an toàn đúng giờ (${lockTimeStr})!</b> Hệ thống đang chuyển bài về Hội đồng thi — em yên tâm giữ nguyên màn hình, không lo mất bài.</div>`);
+          }
           setTimeout(() => { submitV7Exam(true).catch(() => {}); }, jitterMs);
         }
       }
@@ -168,6 +173,19 @@
         const data = await r.json();
         if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
         return data;
+      }
+
+      function scheduleDebouncedHeartbeat() {
+        if (v7State.transport !== "cloud" || !v7State.sessionId || !v7State.active) return;
+        if (v7State.hbDebounceTimer) clearTimeout(v7State.hbDebounceTimer);
+        v7State.hbDebounceTimer = setTimeout(() => {
+          v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, {
+            lease_id: v7State.leaseId,
+            draft_answers: v7State.answers,
+            draft_essay_answers: v7State.essayAnswers
+          }).then(() => setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })))
+            .catch(() => setSaveState("💾 Đã lưu trên máy"));
+        }, 2500);
       }
 
       function setSaveState(msg) {
@@ -359,11 +377,7 @@
               btn.classList.add("selected");
               persistLocalDraft();
               updateExamPalette();
-              if (v7State.transport === "cloud") {
-                v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, { lease_id: v7State.leaseId, draft_answers: v7State.answers })
-                  .then(() => setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })))
-                  .catch(() => setSaveState("💾 Đã lưu trên máy"));
-              }
+              scheduleDebouncedHeartbeat();
             };
           });
           card.querySelectorAll(".js-v7-tf").forEach(btn => {
@@ -381,11 +395,7 @@
               }
               persistLocalDraft();
               updateExamPalette();
-              if (v7State.transport === "cloud") {
-                v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, { lease_id: v7State.leaseId, draft_answers: v7State.answers })
-                  .then(() => setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })))
-                  .catch(() => setSaveState("💾 Đã lưu trên máy"));
-              }
+              scheduleDebouncedHeartbeat();
             };
           });
           const shInp = card.querySelector(".js-v7-short");
@@ -442,16 +452,42 @@
         if ($("btnSubmit")) $("btnSubmit").style.display = "none";
         const stMap = { FINALIZED: "Đã chốt điểm", AWAITING_ESSAY_GRADING: "Đã chấm trắc nghiệm (chờ chấm tự luận)", AUTO_GRADED: "Đã chấm tự động", QUEUED_LAN: "Đã lưu tại máy chủ phòng thi" };
         const stText = stMap[sObj.grading_state] || sObj.grading_state || "Đã ghi nhận bài làm";
-        $("examBody").innerHTML = `<div class="q-card" id="v7SubmitReceipt" style="text-align:center;padding:28px 20px"><h3 style="color:#15803d;margin-top:0">✅ Đã nộp bài thành công!</h3><p><b>Mã Phách:</b> ${sObj.phach_id || v7State.phachId || "LAN"} • <b>Trạng thái:</b> ${stText}</p><p style="font-size:18px"><b>Điểm trắc nghiệm:</b> ${sObj.objective_score ?? "--"} • <b>Tổng điểm hiện tại:</b> ${sObj.total_score ?? "--"}</p><p style="font-size:13px;color:#64748b">Em có thể ngồi yên tại chỗ chờ hiệu lệnh của Giám thị.</p></div>`;
+        const doneCnt = (v7State.questions || []).filter(q => { const s = isQuestionAnswered(q); return s === true || s === "done"; }).length;
+        const subTimeStr = new Date().toLocaleTimeString("vi-VN");
+        $("examBody").innerHTML = `<div class="q-card" id="v7SubmitReceipt" style="text-align:center;padding:28px 20px;border:2px solid #16a34a"><h3 style="color:#15803d;margin-top:0">✅ Đã nộp bài thành công!</h3><p style="background:#f0fdf4;display:inline-block;padding:6px 14px;border-radius:999px;font-weight:700;color:#166534">🧾 Mã Biên lai / Phách: ${sObj.phach_id || v7State.phachId || "LAN"} • Lúc ${subTimeStr}</p><p><b>Đã hoàn thành:</b> ${doneCnt}/${(v7State.questions || []).length} câu • <b>Trạng thái:</b> ${stText}</p><p style="font-size:18px"><b>Điểm trắc nghiệm:</b> ${sObj.objective_score ?? "--"} • <b>Tổng điểm hiện tại:</b> ${sObj.total_score ?? "--"}</p><p style="font-size:13px;color:#475569">Bài làm đã được lưu an toàn trên máy chủ Hội đồng thi. Em yên tâm ngồi tại chỗ chờ hiệu lệnh của Giám thị.</p></div>`;
       }
 
-      async function submitV7Exam() {
+      async function submitV7Exam(_fromAuto = false, queueTicket = "") {
         const pathUrl = v7State.transport === "relay"
           ? `/lan/sessions/${v7State.sessionId}/submit`
           : `/v1/sessions/${v7State.sessionId}/submit`;
         const payload = { lease_id: v7State.leaseId, answers: v7State.answers, essay_answers: v7State.essayAnswers };
+        if (queueTicket) payload.queue_ticket = queueTicket;
         try {
           const res = await v7Api("POST", pathUrl, payload);
+          if (res && res.queued) {
+            const wMs = Math.max(800, Number(res.wait_ms || 2000));
+            const targetAt = Date.now() + wMs;
+            const posTxt = res.position ? ("#" + res.position) : "";
+            let qCard = $("v7SubmitQueueCard");
+            if (!qCard && $("examBody")) {
+              $("examBody").insertAdjacentHTML("afterbegin", '<div id="v7SubmitQueueCard" class="q-card" style="border:2px solid #2563eb;background:#eff6ff;color:#1e3a8a"></div>');
+              qCard = $("v7SubmitQueueCard");
+            }
+            await new Promise(resolve => {
+              const tick = () => {
+                const leftSec = Math.max(0, Math.ceil((targetAt - Date.now()) / 1000));
+                if ($("hudStatus")) $("hudStatus").textContent = `⏳ Xếp hàng nộp bài ${posTxt} • Còn ~${leftSec}s`;
+                if (qCard) {
+                  qCard.innerHTML = `<b>🔒 Bài làm đã chốt an toàn đúng giờ!</b> Đang xếp hàng chuyển về Hội đồng thi (vị trí <b>${posTxt}</b>) — dự kiến hoàn tất sau <b>${leftSec}s</b>. Em yên tâm giữ nguyên màn hình, không tải lại trang.`;
+                }
+                if (Date.now() >= targetAt) { clearInterval(iv); resolve(); }
+              };
+              const iv = setInterval(tick, 500);
+              tick();
+            });
+            return await submitV7Exam(true, res.queue_ticket || queueTicket);
+          }
           v7State.active = false;
           if (v7State.timerHandle) clearInterval(v7State.timerHandle);
           clearActiveSessionMeta();
@@ -494,14 +530,52 @@
           if (v7State.transport === "relay") pathUrl = "/lan/sessions/start";
           else if (!v7State.token && isShortCode) pathUrl = "/v1/sessions/join-room";
 
-          const res = await v7Api("POST", pathUrl, {
+          const qStoreKey = "es_v86_jticket_" + rawCode.toUpperCase() + "_" + sbd.toUpperCase();
+          let savedTicket = "";
+          try { savedTicket = sessionStorage.getItem(qStoreKey) || ""; } catch {}
+          const reqBody = {
             school_id: v7State.schoolId || undefined,
             vault_id: isShortCode ? undefined : rawCode,
             room_code: isShortCode ? rawCode.toUpperCase() : undefined,
             shift_no: Number($("v7ShiftNo").value || 1),
             student_sbd: sbd,
-            class_id: classId
-          });
+            class_id: classId,
+            queue_ticket: savedTicket || undefined
+          };
+          let res = await v7Api("POST", pathUrl, reqBody);
+          while (res && res.queued) {
+            if (res.queue_ticket) {
+              try { sessionStorage.setItem(qStoreKey, res.queue_ticket); } catch {}
+            }
+            const qBox = $("v7QueueBox");
+            const qTitle = $("v7QueueTitle");
+            const qDesc = $("v7QueueDesc");
+            const qBar = $("v7QueueBar");
+            const btnStart = $("btnV7Start");
+            if (btnStart) btnStart.disabled = true;
+            const totalWaitMs = Math.max(1000, Number(res.wait_ms || 3000));
+            const targetAt = Date.now() + totalWaitMs;
+            if (qBox) qBox.style.display = "block";
+            await new Promise(resolve => {
+              const tick = () => {
+                const leftMs = Math.max(0, targetAt - Date.now());
+                const leftSec = Math.ceil(leftMs / 1000);
+                const mm = String(Math.floor(leftSec / 60)).padStart(2, "0");
+                const ss = String(leftSec % 60).padStart(2, "0");
+                if (qTitle) qTitle.textContent = `⏳ Đang xếp hàng nhận đề • Vị trí #${res.position || 1} • Còn ${mm}:${ss}`;
+                if (qDesc) qDesc.textContent = res.message || "Không mất thời gian làm bài — đồng hồ chỉ chạy khi em nhận đề thành công.";
+                if (qBar) qBar.style.width = Math.min(98, Math.max(8, Math.round(((totalWaitMs - leftMs) / totalWaitMs) * 100))) + "%";
+                if (leftMs <= 0) { clearInterval(iv); resolve(); }
+              };
+              const iv = setInterval(tick, 400);
+              tick();
+            });
+            res = await v7Api("POST", pathUrl, { ...reqBody, queue_ticket: res.queue_ticket });
+          }
+          try { sessionStorage.removeItem(qStoreKey); } catch {}
+          if ($("v7QueueBox")) $("v7QueueBox").style.display = "none";
+          if ($("btnV7Start")) $("btnV7Start").disabled = false;
+          if (res.queue_policy) v7State.queuePolicy = res.queue_policy;
           if (res.student_token) {
             v7State.token = res.student_token;
             if ($("v7Token")) $("v7Token").value = res.student_token;

@@ -281,7 +281,8 @@
         else if (st.status === "locked" || st.locked) prio = 1;
         else if (st.presence === "away") prio = 2;
         else if ((st.risk_score || 0) > 0) prio = 10;
-        else if (st.status === "submitted") prio = 60;
+        else if (st.status === "submitting_queue" || st.state === "submitting_queue") prio = 20;
+        else if (st.status === "submitted" || st.state === "submitted") prio = 60;
         else prio = 30;
         return { ...item, prio, risk: st ? (st.risk_score || 0) : 0 };
       });
@@ -300,14 +301,16 @@
       const total = list.length;
       const absent = list.filter(x => !x.joined).length;
       const locked = list.filter(x => x.st && (x.st.status === "locked" || x.st.locked)).length;
-      const submitted = list.filter(x => x.st && x.st.status === "submitted").length;
-      const active = total - absent - locked - submitted;
+      const submitted = list.filter(x => x.st && (x.st.status === "submitted" || x.st.state === "submitted")).length;
+      const queueingSub = list.filter(x => x.st && (x.st.status === "submitting_queue" || x.st.state === "submitting_queue")).length;
+      const active = Math.max(0, total - absent - locked - submitted - queueingSub);
 
       $("rmKpis").innerHTML = `
         <span class="badge" style="background:#334155">Tổng DS phòng: ${total}</span>
         <span class="badge badge-ok">Đang làm / Chờ: ${active}</span>
+        ${queueingSub > 0 ? `<span class="badge badge-warn">⏳ Đang xếp hàng nộp: ${queueingSub}</span>` : ""}
         <span class="badge badge-danger">Bị khóa vi phạm: ${locked}</span>
-        <span class="badge">Đã nộp bài: ${submitted}</span>
+        <span class="badge">✅ Đã nộp đủ: ${submitted}</span>
         <span class="badge badge-muted">Vắng / Chưa vào: ${absent}</span>
       `;
 
@@ -326,9 +329,14 @@
         } else if (st.presence === "away") {
           cls += " st-away";
           stateBadge = '<span class="badge badge-warn">🟠 VỪA RỜI APP</span>';
-        } else if (st.status === "submitted") {
+        } else if (st.status === "submitting_queue" || st.state === "submitting_queue") {
+          cls += " st-away";
+          const eta = st.queue_eta_sec ? ` (~${st.queue_eta_sec}s)` : "";
+          stateBadge = `<span class="badge badge-warn">⏳ Đang xếp hàng nộp${eta}</span>`;
+        } else if (st.status === "submitted" || st.state === "submitted") {
           cls += " st-sub";
-          stateBadge = st.offline_qr ? '<span class="badge">🔵 Đã nộp (QR Offline)</span>' : '<span class="badge">🔵 Đã nộp bài</span>';
+          const rc = st.receipt_code ? ` • ${escapeHtml(st.receipt_code)}` : "";
+          stateBadge = st.offline_qr ? `<span class="badge">🔵 Đã nộp (QR Offline)${rc}</span>` : `<span class="badge">✅ Đã nộp đủ${rc}</span>`;
         } else {
           stateBadge = '<span class="badge badge-ok">🟢 Trực tuyến</span>';
         }

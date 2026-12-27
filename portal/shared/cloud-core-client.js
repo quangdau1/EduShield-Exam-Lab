@@ -86,7 +86,19 @@ export class CloudCoreClient {
     });
     return this.rawFetch(this.cloudUrl, "GET", `/v1/interop/grades/column?${q.toString()}`);
   }
-  assembleVault(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/assemble", payload); }
+  assembleVault(payload) {
+    if (payload && !payload.queue_policy && typeof document !== "undefined") {
+      const jEl = document.getElementById("vJoinWinSec");
+      const sEl = document.getElementById("vSubmitWinSec");
+      const pEl = document.getElementById("vQueuePreset");
+      if (jEl || sEl) {
+        payload = { ...payload, queue_policy: { preset: pEl ? pEl.value : "custom", join_window_sec: Number(jEl ? jEl.value : 0) || 0, submit_window_sec: Number(sEl ? sEl.value : 0) || 0 } };
+      }
+    }
+    return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/assemble", payload);
+  }
+  updateQueuePolicy(vaultId, queuePolicy) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/queue-policy`, { queue_policy: queuePolicy }); }
+  getQueueStatus(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/queue-status?shift_no=${Number(shiftNo)}`); }
   previewVault(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/preview?shift_no=${shiftNo}`); }
   releaseShift(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/release-shift`, { shift_no: Number(shiftNo) }); }
   breakGlass(vaultId, shiftNo, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/break-glass`, { shift_no: Number(shiftNo), reason }); }

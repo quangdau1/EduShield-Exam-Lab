@@ -1,6 +1,7 @@
 import http from "node:http";
 import { buildCorsHeaders, jsonRes, readJsonBody, sanitizeCsvCell, hasScope, isSpecialistForSubject, createSlidingRateLimiter } from "./middleware/guards.js";
 import { createAsyncGradingPool, createEssayReconciler } from "./workers/grading-pool.js";
+import { createQueueGate, normalizeQueuePolicy } from "./queue-gate.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -105,6 +106,9 @@ export function createCloudCoreServer({
   const objStorage = storage || createConfiguredStorage();
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
+  const queueGate = createQueueGate({ secret: jwtSecret });
+  const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
+  const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
 
   // ---- v8.6: Security sanitizer + Short-TTL RAM Caches (khu N+1 & giam tai JOIN/SUBMIT 5-8x) ----
   function stripOptionSecrets(qType, opts) {
@@ -274,6 +278,20 @@ export function createCloudCoreServer({
         if (!cachedRoom || cachedRoom.exp <= Date.now()) {
           cacheSetBounded(releasedRoomCache, rcCacheKey, { exp: Date.now() + 30 * 1000, vault });
         }
+        const qPol = normalizeQueuePolicy(vault.queue_policy || (vault.seal_manifest && vault.seal_manifest.queue_policy));
+        cacheSetBounded(vaultQueuePolicyCache, vault.vault_id, { exp: Date.now() + 60 * 1000, policy: qPol });
+        const jGate = queueGate.evaluate({
+          phase: "JOIN",
+          vaultId: vault.vault_id,
+          shiftNo,
+          actorKey: sbd,
+          policyRaw: qPol,
+          ticketToken: body.queue_ticket || ""
+        });
+        if (!jGate.admit) {
+          res.setHeader("Retry-After", String(jGate.response.retry_after_sec || 2));
+          return sendJson(202, jGate.response);
+        }
         const jCtx = {
           uid: "stu_qr_" + sbd,
           school_id: vault.school_id,
@@ -334,6 +352,13 @@ export function createCloudCoreServer({
           status: "ACTIVE",
           started_at: new Date().toISOString()
         });
+        cacheSetBounded(sessionQueueMetaCache, sessionId, {
+          exp: Math.max(Date.now() + 3600000, serverDeadlineMs + 900000),
+          vault_id: vault.vault_id,
+          shift_no: shiftNo,
+          server_deadline_ms: serverDeadlineMs,
+          active_lease_id: leaseId
+        });
         const student_token = signJwt({ ...jCtx, bound_session_id: sessionId }, jwtSecret, Math.max(3600, durationMin * 60 + 1800));
         return sendJson(201, {
           ok: true,
@@ -350,6 +375,7 @@ export function createCloudCoreServer({
           duration_min: durationMin,
           duration_sec: durationMin * 60,
           server_deadline_ms: serverDeadlineMs,
+          queue_policy: qPol,
           questions: chosenCode.clean_questions
         });
       }
@@ -770,6 +796,13 @@ export function createCloudCoreServer({
         const autoStreamGrading = body.auto_stream_grading === true;
         const isDrill = body.is_drill === true;
         const requireRoster = body.require_roster === true;
+        const queuePolicy = normalizeQueuePolicy(body.queue_policy || {
+          preset: body.queue_preset,
+          join_window_sec: body.join_window_sec,
+          submit_window_sec: body.submit_window_sec,
+          join_rate_per_sec: body.join_rate_per_sec,
+          submit_rate_per_sec: body.submit_rate_per_sec
+        });
         const vault = await store.saveVault(ctx, {
           vault_id: vaultId,
           academic_year_id: ctx.academic_year_id || "2026-2027",
@@ -782,6 +815,7 @@ export function createCloudCoreServer({
           auto_stream_grading: autoStreamGrading,
           is_drill: isDrill,
           require_roster: requireRoster,
+          queue_policy: queuePolicy,
           visibility_mode: visMode,
           authorized_reviewer_uid: body.authorized_reviewer_uid || null,
           seal_manifest: {
@@ -795,6 +829,7 @@ export function createCloudCoreServer({
             is_drill: isDrill,
             require_roster: requireRoster,
             authorized_reviewer_uid: body.authorized_reviewer_uid || null,
+            queue_policy: queuePolicy,
             break_glass_approvals: [],
             zero_preview_verified: visMode === "STRICT_BLIND",
             preview_audit: [],
@@ -876,10 +911,45 @@ export function createCloudCoreServer({
         targetPack.state = "RELEASED";
         targetPack.released_at = new Date().toISOString();
         targetPack.released_by = ctx.uid;
+        if (body.queue_policy || body.join_window_sec !== undefined || body.submit_window_sec !== undefined) {
+          const updatedQp = normalizeQueuePolicy(body.queue_policy || { preset: body.queue_preset, join_window_sec: body.join_window_sec, submit_window_sec: body.submit_window_sec });
+          vault.queue_policy = updatedQp;
+          vault.seal_manifest = { ...(vault.seal_manifest || {}), queue_policy: updatedQp };
+          cacheSetBounded(vaultQueuePolicyCache, vaultId, { exp: Date.now() + 60 * 1000, policy: updatedQp });
+        }
         await store.saveVault(ctx, vault);
+        releasedRoomCache.clear();
         await store.appendAudit(ctx, "VAULT_SHIFT_RELEASED", vaultId, { shift_no: shiftNo });
         // Giam thi bam phat de VAN MU NOI DUNG — chi nhan bien lai trang thai
         return sendJson(200, { ok: true, vault_id: vaultId, shift_no: shiftNo, state: "RELEASED" });
+      }
+
+      // Dieu chinh linh hoat Hang doi (0s -> 600s) & Giam sat Hang doi truc tiep
+      if (m === "POST" && /^\/v1\/vaults\/[^/]+\/queue-policy$/.test(p)) {
+        const vaultId = p.split("/")[3];
+        const vault = await store.getVault(ctx, vaultId);
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
+        if (!hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor") && !hasScope(ctx, "school_admin") && vault.created_by !== ctx.uid) {
+          return sendJson(403, { error: "FORBIDDEN_QUEUE_POLICY" });
+        }
+        const body = await readJsonBody(req);
+        const qp = normalizeQueuePolicy(body.queue_policy || body);
+        vault.queue_policy = qp;
+        vault.seal_manifest = { ...(vault.seal_manifest || {}), queue_policy: qp };
+        await store.saveVault(ctx, vault);
+        releasedRoomCache.clear();
+        cacheSetBounded(vaultQueuePolicyCache, vaultId, { exp: Date.now() + 60 * 1000, policy: qp });
+        await store.appendAudit(ctx, "VAULT_QUEUE_POLICY_UPDATED", vaultId, qp);
+        return sendJson(200, { ok: true, vault_id: vaultId, queue_policy: qp });
+      }
+
+      if (m === "GET" && /^\/v1\/vaults\/[^/]+\/queue-status$/.test(p)) {
+        const vaultId = p.split("/")[3];
+        const vault = await store.getVault(ctx, vaultId);
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
+        const shiftNo = Number(url.searchParams.get("shift_no") || 1);
+        const qp = normalizeQueuePolicy(vault.queue_policy || (vault.seal_manifest && vault.seal_manifest.queue_policy));
+        return sendJson(200, { ok: true, queue_policy: qp, ...queueGate.getStatus(vaultId, shiftNo) });
       }
 
       // Dap kinh 2 chia khan cap (Break-Glass): CHI hoat dong SAU khi da Phat de, can 2 tai khoan khac nhau
@@ -1012,6 +1082,9 @@ export function createCloudCoreServer({
         if (sess.active_lease_id !== body.lease_id) {
           return sendJson(409, { error: "SESSION_LEASE_REVOKED" });
         }
+        if (sess.server_deadline_ms && Date.now() > Number(sess.server_deadline_ms) + 15000) {
+          return sendJson(409, { error: "EXAM_DEADLINE_EXCEEDED" });
+        }
         sess.draft_answers = { ...(sess.draft_answers || {}), ...(body.draft_answers || {}) };
         if (body.draft_essay_answers && typeof body.draft_essay_answers === "object") {
           sess.draft_essay_answers = { ...(sess.draft_essay_answers || {}), ...body.draft_essay_answers };
@@ -1137,6 +1210,27 @@ export function createCloudCoreServer({
       if (m === "POST" && /^\/v1\/sessions\/[^/]+\/submit$/.test(p)) {
         const sessionId = p.split("/")[3];
         const body = await readJsonBody(req);
+        const submitAnsHash = sha256Hex(canonicalJson({ answers: body.answers || {}, essay_answers: body.essay_answers || {} }));
+        let __subGateRes = null;
+        const cachedSMeta = sessionQueueMetaCache.get(sessionId);
+        if (cachedSMeta && cachedSMeta.exp > Date.now() && cachedSMeta.active_lease_id === body.lease_id) {
+          const cachedVPol = vaultQueuePolicyCache.get(cachedSMeta.vault_id);
+          if (cachedVPol && cachedVPol.exp > Date.now() && cachedVPol.policy && cachedVPol.policy.submit_window_sec > 0) {
+            __subGateRes = queueGate.evaluate({
+              phase: "SUBMIT",
+              vaultId: cachedSMeta.vault_id,
+              shiftNo: cachedSMeta.shift_no,
+              actorKey: sessionId,
+              policyRaw: cachedVPol.policy,
+              ticketToken: body.queue_ticket || "",
+              ansHash: submitAnsHash
+            });
+            if (!__subGateRes.admit) {
+              res.setHeader("Retry-After", String(__subGateRes.response.retry_after_sec || 2));
+              return sendJson(202, __subGateRes.response);
+            }
+          }
+        }
         if (submittingLocks.has(sessionId)) {
           try { await submittingLocks.get(sessionId); } catch {}
         }
@@ -1154,12 +1248,34 @@ export function createCloudCoreServer({
         submittingLocks.set(sessionId, new Promise(res => { __unlockSub = res; }));
         try {
         const vault = await store.getVault(ctx, sess.vault_id);
+        const subQPol = normalizeQueuePolicy(vault && (vault.queue_policy || (vault.seal_manifest && vault.seal_manifest.queue_policy)));
+        cacheSetBounded(vaultQueuePolicyCache, sess.vault_id, { exp: Date.now() + 60 * 1000, policy: subQPol });
+        if (!__subGateRes && subQPol.submit_window_sec > 0) {
+          __subGateRes = queueGate.evaluate({
+            phase: "SUBMIT",
+            vaultId: sess.vault_id,
+            shiftNo: sess.shift_no,
+            actorKey: sessionId,
+            policyRaw: subQPol,
+            ticketToken: body.queue_ticket || "",
+            ansHash: submitAnsHash
+          });
+          if (!__subGateRes.admit) {
+            res.setHeader("Retry-After", String(__subGateRes.response.retry_after_sec || 2));
+            return sendJson(202, __subGateRes.response);
+          }
+        }
         const targetPack = sess.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === sess.shift_no);
         const dec = getDecryptedShiftPack(ctx.school_id, sess.vault_id, sess.shift_no, targetPack);
         const codePack = dec.byCode.get(sess.exam_code);
 
         const NETWORK_GRACE_MS = 15000;
-        const lateSubmission = Boolean(sess.server_deadline_ms && Date.now() > Number(sess.server_deadline_ms) + NETWORK_GRACE_MS);
+        const deadlineMs = Number(sess.server_deadline_ms || 0);
+        const validLockedTicket = Boolean(
+          __subGateRes && __subGateRes.ticket_verified && __subGateRes.hash_matched &&
+          (!deadlineMs || Number(__subGateRes.locked_at_ms || 0) <= deadlineMs + NETWORK_GRACE_MS)
+        );
+        const lateSubmission = Boolean(deadlineMs && !validLockedTicket && Date.now() > deadlineMs + NETWORK_GRACE_MS);
         const finalAnswers = lateSubmission ? { ...(sess.draft_answers || {}) } : { ...(sess.draft_answers || {}), ...(body.answers || {}) };
         const keysByQid = await getShiftKeysMap(ctx, sess.vault_id, sess.shift_no, codePack.question_ids || []);
         const graded = gradeObjectiveSubmission({

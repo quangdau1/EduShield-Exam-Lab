@@ -831,6 +831,49 @@
         }
         if (meta.status === "running") {
             const needLoad = !examRendered || prevStatus !== "running" || prevHardReq !== meta.require_hard_lock || (meta.exam_version && meta.exam_version !== loadedExamVersion);
+            const qJoinSec = Math.max(0, Math.min(600, Number(meta.queue_join_sec || 0)));
+            const slotStoreKey = "es_v2_join_slot_" + sessionId + "_" + studentSbd + "_" + (meta.exam_version || "1");
+            if (needLoad && qJoinSec > 0 && !legacyFull) {
+                let admitAt = Number(sessionStorage.getItem(slotStoreKey) || 0);
+                if (!admitAt) {
+                    // Chia khe xac dinh theo SBD trong [0 .. min(qJoinSec, 300)] giay de tranh nghen dong loat
+                    let h = 0;
+                    const seedStr = String(studentSbd || "HS") + "|" + String(sessionId || "");
+                    for (let i = 0; i < seedStr.length; i++) h = ((h * 31) + seedStr.charCodeAt(i)) >>> 0;
+                    const delaySec = h % (qJoinSec + 1);
+                    admitAt = Date.now() + delaySec * 1000;
+                    try { sessionStorage.setItem(slotStoreKey, String(admitAt)); sessionStorage.setItem(slotStoreKey + "_d", String(delaySec * 1000)); } catch {}
+                }
+                const remJoinMs = admitAt - Date.now();
+                if (remJoinMs > 600) {
+                    if (!window.__esV2JoinWaiting) {
+                        window.__esV2JoinWaiting = true;
+                        const totalMs = Math.max(1000, remJoinMs);
+                        document.getElementById("hudStatus").innerText = "⏳ Xếp hàng nhận đề an toàn...";
+                        const paintWait = () => {
+                            const leftMs = Math.max(0, admitAt - Date.now());
+                            const leftSec = Math.ceil(leftMs / 1000);
+                            const pct = Math.min(98, Math.max(8, Math.round(((totalMs - leftMs) / totalMs) * 100)));
+                            document.getElementById("examBody").innerHTML = `
+                                <div class="q-card" style="text-align:center;padding:34px 20px;border:2px solid #3b82f6;background:#eff6ff;color:#1e3a8a">
+                                    <h3 style="margin-top:0">⏳ Đang xếp hàng nhận đề an toàn</h3>
+                                    <p style="font-size:16px">Dự kiến mở đề sau: <strong style="font-size:22px">${leftSec} giây</strong></p>
+                                    <div style="max-width:340px;margin:12px auto;height:10px;background:#dbeafe;border-radius:999px;overflow:hidden"><div style="height:100%;width:${pct}%;background:#2563eb;transition:width .4s linear"></div></div>
+                                    <p style="font-size:13.5px;color:#334155">Em hoàn toàn yên tâm giữ nguyên màn hình — <strong>đồng hồ làm bài đủ ${Number(meta.duration_min) || 45} phút</strong> sẽ chỉ bắt đầu đếm khi đề mở ra.</p>
+                                </div>`;
+                            if (leftMs <= 0) {
+                                clearInterval(iv);
+                                window.__esV2JoinWaiting = false;
+                                handleMetaChange(sessionMeta, null);
+                            }
+                        };
+                        const iv = setInterval(paintWait, 500);
+                        paintWait();
+                    }
+                    return;
+                }
+            }
+            const personalJoinDelayMs = Number(sessionStorage.getItem(slotStoreKey + "_d") || 0);
             if (needLoad) {
                 if (legacyFull) {
                     sessionContent = legacyFull;
@@ -841,7 +884,8 @@
                 loadedExamVersion = meta.exam_version;
                 renderExamContent(meta, sessionContent);
             }
-            const effEndLive = Number(meta.end_at || 0) || (meta.started_at ? Number(meta.started_at) + (Number(meta.duration_min) || 45) * 60000 : 0);
+            const baseEndLive = Number(meta.end_at || 0) || (meta.started_at ? Number(meta.started_at) + (Number(meta.duration_min) || 45) * 60000 : 0);
+            const effEndLive = baseEndLive > 0 ? (baseEndLive + personalJoinDelayMs) : 0;
             if (effEndLive > 0 && examRendered) startCountdown((Number(meta.duration_min) || 45) * 60, effEndLive);
             applyShieldSettings(meta);
         }
@@ -1372,8 +1416,12 @@
         try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch {}
 
         if (window.__esDeviceEvicted) return;
-        if (window.__esDeviceEvicted) return;
-        update(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`), {
+        const lockedAtMs = Date.now();
+        const lockTimeStr = new Date(lockedAtMs).toLocaleTimeString("vi-VN");
+        const receiptCode = "BL-" + String(studentSbd || "HS").slice(-4).toUpperCase() + "-" + String(lockedAtMs).slice(-4);
+        const answeredCnt = Object.keys(answers || {}).length;
+        const totalCnt = (renderedQuestions || []).length;
+        const subPayload = {
             sbd: studentSbd,
             name: studentName,
             device_lock: devId,
@@ -1383,6 +1431,12 @@
             device_type: "Web",
             mode: isCompanionMode ? "companion" : "browser",
             state: "submitted",
+            status: "submitted",
+            receipt_code: receiptCode,
+            locked_at: lockedAtMs,
+            submitted_at: lockedAtMs,
+            answered_count: answeredCnt,
+            total_questions: totalCnt,
             force_locked: false,
             violations,
             sensor_flags: sensorFlags,
@@ -1394,19 +1448,76 @@
             score_summary: res.summary,
             anomaly_note: risk.anomaly_note,
             raw_answers: answers,
-            last_seen: Date.now()
-        });
+            last_seen: lockedAtMs
+        };
+        const backupSubKey = "es_v2_backup_sub_" + sessionId + "_" + studentKey;
+        try { localStorage.setItem(backupSubKey, JSON.stringify(subPayload)); } catch {}
 
-        document.getElementById("examBody").innerHTML = `
-            <div class="q-card" style="text-align:center; padding:40px 20px;">
-                <h2 style="color:#16a34a;">✅ ĐÃ NỘP BÀI THÀNH CÔNG</h2>
-                <p style="font-size:15px;">Thí sinh: <strong>[${escapeHtml(studentSbd)}] ${escapeHtml(studentName)}</strong></p>
-                <p style="font-size:18px;">Kết quả ghi nhận: <strong>${escapeHtml(res.summary)}</strong></p>
-                <p style="color:#64748b; font-size:13px;">Tín hiệu giám sát đã tự động ngắt hoàn toàn. Em có thể đóng trình duyệt.</p>
-                <button class="btn-main" style="max-width:220px; margin-top:12px;" onclick="location.reload()">Thoát về trang đầu</button>
-            </div>`;
-    
-        attachWebTwoTierScorePanel();
+        const renderFinalReceipt = () => {
+            try { localStorage.removeItem(backupSubKey); } catch {}
+            document.getElementById("hudStatus").innerText = "✅ Đã nộp bài thành công";
+            document.getElementById("examBody").innerHTML = `
+                <div class="q-card" style="text-align:center; padding:34px 20px; border:2px solid #16a34a;">
+                    <h2 style="color:#16a34a;margin-top:0;">✅ ĐÃ NỘP BÀI THÀNH CÔNG</h2>
+                    <p style="background:#f0fdf4;display:inline-block;padding:6px 14px;border-radius:999px;font-weight:700;color:#166534;">🧾 Mã Biên lai: ${receiptCode} • Chốt lúc ${lockTimeStr}</p>
+                    <p style="font-size:15px;">Thí sinh: <strong>[${escapeHtml(studentSbd)}] ${escapeHtml(studentName)}</strong></p>
+                    <p style="font-size:17px;">Đã làm: <strong>${answeredCnt}/${totalCnt} câu</strong> • <strong>${escapeHtml(res.summary)}</strong></p>
+                    <p style="color:#475569; font-size:13.5px;">Bài làm đã được Hội đồng thi tiếp nhận an toàn. Tín hiệu giám sát đã tắt hoàn toàn — em yên tâm chờ hiệu lệnh của Giám thị.</p>
+                    <button class="btn-main" style="max-width:220px; margin-top:12px;" onclick="location.reload()">Thoát về trang đầu</button>
+                </div>`;
+            attachWebTwoTierScorePanel();
+        };
+
+        const flushSubmit = async (attempt = 1) => {
+            try {
+                await update(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`), { ...subPayload, last_seen: Date.now() });
+                renderFinalReceipt();
+            } catch (err) {
+                if (attempt < 5) {
+                    setTimeout(() => flushSubmit(attempt + 1), 2500 * attempt);
+                } else {
+                    document.getElementById("hudStatus").innerText = "⚠️ Chờ mạng để hoàn tất gửi bài";
+                    document.getElementById("examBody").innerHTML = `
+                        <div class="q-card" style="text-align:center; padding:28px 20px; border:2px solid #d97706; background:#fffbeb;">
+                            <h3 style="color:#b45309;margin-top:0;">🔒 Bài làm đã chốt an toàn lúc ${lockTimeStr} (Mã: ${receiptCode})</h3>
+                            <p style="font-size:14.5px;">Đường truyền mạng đang gián đoạn tạm thời. Bài của em vẫn được bảo lưu nguyên vẹn trong máy — hệ thống sẽ tự gửi ngay khi có mạng, hoặc em báo Giám thị bấm nút bên dưới.</p>
+                            <button class="btn-main" style="max-width:240px;margin-top:10px" id="btnRetryV2Sub">🔄 Thử gửi lại ngay</button>
+                        </div>`;
+                    const rb = document.getElementById("btnRetryV2Sub");
+                    if (rb) rb.onclick = () => flushSubmit(1);
+                    window.addEventListener("online", () => flushSubmit(1), { once: true });
+                }
+            }
+        };
+
+        const qSubSec = Math.max(0, Math.min(600, Number(sessionMeta?.queue_submit_sec || 0)));
+        if (auto && qSubSec > 0) {
+            const delaySec = Math.max(1, Math.floor(Math.random() * qSubSec) + 1);
+            const targetAt = Date.now() + delaySec * 1000;
+            // Bao nhe cho Giam thi biet hoc sinh da khoa bai dung gio & dang trong hang doi nop
+            update(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`), {
+                status: "submitting_queue", state: "submitting_queue", queue_eta_sec: delaySec, locked_at: lockedAtMs, receipt_code: receiptCode, last_seen: Date.now()
+            }).catch(() => {});
+            const tickSub = () => {
+                const leftSec = Math.max(0, Math.ceil((targetAt - Date.now()) / 1000));
+                document.getElementById("hudStatus").innerText = `⏳ Xếp hàng nộp bài (~${leftSec}s)`;
+                document.getElementById("examBody").innerHTML = `
+                    <div class="q-card" style="text-align:center; padding:34px 20px; border:2px solid #2563eb; background:#eff6ff; color:#1e3a8a;">
+                        <h3 style="margin-top:0;">🔒 Đã chốt bài an toàn đúng giờ (${lockTimeStr})!</h3>
+                        <p style="font-weight:700;">Mã Biên lai tạm: ${receiptCode} • Đã làm ${answeredCnt}/${totalCnt} câu</p>
+                        <p style="font-size:15.5px;">Hệ thống đang xếp hàng chuyển bài về Hội đồng thi để tránh nghẽn mạng. Dự kiến hoàn tất sau <strong style="font-size:21px">${leftSec} giây</strong>.</p>
+                        <p style="font-size:13px;color:#334155;">Em hoàn toàn yên tâm giữ nguyên màn hình — bài đã được khóa an toàn trên máy, không lo mất bài.</p>
+                    </div>`;
+                if (leftSec <= 0) {
+                    clearInterval(ivSub);
+                    flushSubmit(1);
+                }
+            };
+            const ivSub = setInterval(tickSub, 500);
+            tickSub();
+        } else {
+            flushSubmit(1);
+        }
     }
 
     function attachWebTwoTierScorePanel() {
