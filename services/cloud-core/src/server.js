@@ -105,6 +105,95 @@ export function createCloudCoreServer({
   const objStorage = storage || createConfiguredStorage();
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
+
+  // ---- v8.6: Security sanitizer + Short-TTL RAM Caches (khu N+1 & giam tai JOIN/SUBMIT 5-8x) ----
+  function stripOptionSecrets(qType, opts) {
+    if (!Array.isArray(opts)) return opts || [];
+    if (String(qType || "").toLowerCase() === "tf") {
+      return opts.map((st, idx) => {
+        if (st && typeof st === "object") {
+          const { is_true, ans, answer, correct, ...safe } = st;
+          return { key: safe.key || String.fromCharCode(97 + idx), ...safe };
+        }
+        return st;
+      });
+    }
+    return opts;
+  }
+  function sanitizeQuestionsForStudent(questions) {
+    if (!Array.isArray(questions)) return [];
+    return questions.map(q => {
+      if (!q || typeof q !== "object") return q;
+      const { correct_index, short_answer, tf_answers, accepted, answer_payload, hdg, hdg_html, ...rest } = q;
+      return {
+        ...rest,
+        options_json: stripOptionSecrets(q.q_type || q.type, q.options_json)
+      };
+    });
+  }
+  const decryptedPackCache = new Map();
+  const shiftKeysCache = new Map();
+  const releasedRoomCache = new Map();
+  const rosterCache = new Map();
+  function cacheSetBounded(map, key, val, maxSize = 250) {
+    if (map.size >= maxSize) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    map.set(key, val);
+  }
+  function getDecryptedShiftPack(schoolId, vaultId, shiftNo, targetPack) {
+    const envTag = (targetPack && targetPack.envelope && (targetPack.envelope.tag || targetPack.envelope.iv)) || "";
+    const k = `${schoolId}:${vaultId}:${shiftNo}:${envTag}`;
+    const now = Date.now();
+    const hit = decryptedPackCache.get(k);
+    if (hit && hit.exp > now) return hit;
+    const dec = envelopeDecrypt(schoolId, targetPack.envelope, masterKey);
+    const codes = (dec.codes || []).map(cp => ({
+      ...cp,
+      clean_questions: sanitizeQuestionsForStudent(cp.clean_questions || [])
+    }));
+    const byCode = new Map(codes.map(c => [c.exam_code, c]));
+    const entry = { exp: now + 5 * 60 * 1000, codes, byCode };
+    cacheSetBounded(decryptedPackCache, k, entry);
+    return entry;
+  }
+  async function getShiftKeysMap(ctx, vaultId, shiftNo, questionIds = []) {
+    const k = `${ctx.school_id}:${vaultId}:${shiftNo}`;
+    const now = Date.now();
+    const hit = shiftKeysCache.get(k);
+    if (hit && hit.exp > now && questionIds.every(id => Object.prototype.hasOwnProperty.call(hit.keysByQid, id))) {
+      return hit.keysByQid;
+    }
+    const keysByQid = {};
+    if (typeof store.getInternalQuestionBundlesBatch === "function") {
+      const bundles = await store.getInternalQuestionBundlesBatch(ctx, questionIds);
+      for (const qid of questionIds) {
+        if (bundles[qid]) keysByQid[qid] = bundles[qid].keys;
+      }
+    } else {
+      for (const qid of questionIds) {
+        const b = await store.getInternalQuestionBundle(ctx, qid);
+        if (b) keysByQid[qid] = b.keys;
+      }
+    }
+    cacheSetBounded(shiftKeysCache, k, { exp: now + 5 * 60 * 1000, keysByQid });
+    return keysByQid;
+  }
+  async function getCachedRoster(ctx, classId) {
+    const k = `${ctx.school_id}:${String(classId || "").trim().toUpperCase()}`;
+    const now = Date.now();
+    const hit = rosterCache.get(k);
+    if (hit && hit.exp > now) return hit.roster;
+    const roster = await (store.getRoster ? store.getRoster(ctx, classId) : []) || [];
+    cacheSetBounded(rosterCache, k, { exp: now + 30 * 1000, roster });
+    return roster;
+  }
+  function clearAllRuntimeCaches() {
+    decryptedPackCache.clear();
+    shiftKeysCache.clear();
+    releasedRoomCache.clear();
+  }
   const submittingLocks = new Map();
   const reconcilePendingEssays = createEssayReconciler({ store, gradingPool, evaluateEssayJobAsync, aiProvider });
 
@@ -133,6 +222,9 @@ export function createCloudCoreServer({
       if (m === "POST" && p === "/v1/auth/exchange-firebase") {
         const body = await readJsonBody(req);
         const claims = await firebaseAuth.exchangeToCloudClaims(body.firebase_id_token);
+        if (typeof store.ensureTenant === "function") {
+          await store.ensureTenant(claims.school_id, claims.school_name || "");
+        }
         const access_token = signJwt(claims, jwtSecret, 3600);
         await store.appendAudit(claims, "AUTH_EXCHANGE_FIREBASE", claims.uid, { email: claims.email, scopes_count: claims.scopes.length });
         return sendJson(200, { ok: true, token_type: "Bearer", expires_in: 3600, access_token, claims });
@@ -159,20 +251,28 @@ export function createCloudCoreServer({
           failLimiter.recordFailure(rlKey);
           return sendJson(400, { error: "MISSING_ROOM_CODE_OR_SBD" });
         }
-        let vault = await (store.findVaultByRoomCodeGlobal
-          ? store.findVaultByRoomCodeGlobal(rc, body.school_id || "")
-          : null);
-        if (!vault && body.school_id && store.findVaultByRoomCodeGlobal) {
-          vault = await store.findVaultByRoomCodeGlobal(rc, "");
+        const shiftNo = Number(body.shift_no ?? 1);
+        const rcCacheKey = `${rc}:${shiftNo}`;
+        const cachedRoom = releasedRoomCache.get(rcCacheKey);
+        let vault = (cachedRoom && cachedRoom.exp > Date.now()) ? cachedRoom.vault : null;
+        if (!vault) {
+          vault = await (store.findVaultByRoomCodeGlobal
+            ? store.findVaultByRoomCodeGlobal(rc, body.school_id || "")
+            : null);
+          if (!vault && body.school_id && store.findVaultByRoomCodeGlobal) {
+            vault = await store.findVaultByRoomCodeGlobal(rc, "");
+          }
         }
         if (!vault) {
           failLimiter.recordFailure(rlKey);
           return sendJson(404, { error: "ROOM_NOT_FOUND" });
         }
-        const shiftNo = Number(body.shift_no ?? 1);
         const targetPack = shiftNo === 0 ? vault.reserve_pack : (vault.shift_packs || []).find(x => x.shift_no === shiftNo);
         if (!targetPack || targetPack.state !== "RELEASED") {
           return sendJson(403, { error: "SHIFT_NOT_RELEASED" });
+        }
+        if (!cachedRoom || cachedRoom.exp <= Date.now()) {
+          cacheSetBounded(releasedRoomCache, rcCacheKey, { exp: Date.now() + 30 * 1000, vault });
         }
         const jCtx = {
           uid: "stu_qr_" + sbd,
@@ -181,9 +281,10 @@ export function createCloudCoreServer({
           scopes: ["student"]
         };
         const classId = String(body.class_id || "UNKNOWN").trim();
-        const existingSessions = await store.listSessions(jCtx, { vault_id: vault.vault_id });
         const sbdUp = sbd.toUpperCase();
-        const sameSbd = (existingSessions || []).filter(x => String(x.student_sbd || "").trim().toUpperCase() === sbdUp);
+        const sameSbd = typeof store.listSessionsBySbd === "function"
+          ? await store.listSessionsBySbd(jCtx, vault.vault_id, sbd)
+          : (await store.listSessions(jCtx, { vault_id: vault.vault_id }) || []).filter(x => String(x.student_sbd || "").trim().toUpperCase() === sbdUp);
         if (sameSbd.some(x => x.status === "SUBMITTED")) {
           return sendJson(409, { error: "ALREADY_SUBMITTED" });
         }
@@ -191,18 +292,19 @@ export function createCloudCoreServer({
         if (activePrev) {
           return sendJson(409, { error: "SESSION_ALREADY_ACTIVE_REQUIRE_PROCTOR_RESCUE", session_id: activePrev.session_id });
         }
+        const requireRosterFlag = Boolean(vault.require_roster === true || (vault.seal_manifest && vault.seal_manifest.require_roster === true) || body.strict_roster === true);
         let rosterVerified = false;
         try {
-          const roster = await (store.getRoster ? store.getRoster(jCtx, classId) : []) || [];
+          const roster = await getCachedRoster(jCtx, classId);
           if (roster.length) {
-            rosterVerified = roster.some(st => String(st.sbd || "").trim().toUpperCase() === sbd.toUpperCase());
-            if ((vault.require_roster === true || (vault.seal_manifest && vault.seal_manifest.require_roster === true) || body.strict_roster === true) && !rosterVerified) {
-              return sendJson(403, { error: "STUDENT_NOT_IN_CLASS_ROSTER" });
-            }
+            rosterVerified = roster.some(st => String(st.sbd || "").trim().toUpperCase() === sbdUp);
           }
         } catch {}
+        if (requireRosterFlag && !rosterVerified) {
+          return sendJson(403, { error: "STUDENT_NOT_IN_CLASS_ROSTER" });
+        }
 
-        const dec = envelopeDecrypt(jCtx.school_id, targetPack.envelope, masterKey);
+        const dec = getDecryptedShiftPack(jCtx.school_id, vault.vault_id, shiftNo, targetPack);
         const codeIdx = Math.abs(parseInt(sha256Hex(sbd).slice(0, 8), 16)) % dec.codes.length;
         const chosenCode = dec.codes[codeIdx];
         const sessionId = crypto.randomUUID();
@@ -316,13 +418,13 @@ export function createCloudCoreServer({
           }
           const tp = v && (sess.shift_no === 0 ? v.reserve_pack : (v.shift_packs || []).find(x => x.shift_no === sess.shift_no));
           if (tp && tp.envelope) {
-            const dec = envelopeDecrypt(rCtx.school_id, tp.envelope, masterKey);
-            const cp = (dec.codes || []).find(c => c.exam_code === sess.exam_code);
+            const dec = getDecryptedShiftPack(rCtx.school_id, sess.vault_id, sess.shift_no, tp);
+            const cp = dec.byCode.get(sess.exam_code);
             if (cp && Array.isArray(cp.clean_questions)) resumeQuestions = cp.clean_questions;
           }
         } catch {}
         const phachId = sess.phach_id || ("PH-" + sha256Hex(`${rCtx.school_id}|${sess.session_id}|${sess.student_sbd}`).slice(0, 8).toUpperCase());
-        const student_token = signJwt(rCtx, jwtSecret, 7200);
+        const student_token = signJwt({ ...rCtx, bound_session_id: sess.session_id }, jwtSecret, 7200);
         return sendJson(200, {
           ok: true,
           session_id: sess.session_id,
@@ -412,20 +514,34 @@ export function createCloudCoreServer({
 
         const imported = [];
         for (const it of pkg.items) {
+          const __src = (it && it.source && typeof it.source === "object") ? it.source : {};
+          const __comp = (it && it.compiled && typeof it.compiled === "object") ? it.compiled : {};
+          const __qType = String(it.type || __src.type || "mc").toLowerCase();
+          const __rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : (Array.isArray(__src.tf_statements) ? __src.tf_statements : []);
+          const __rawOpts = (Array.isArray(it.options) && it.options.length)
+            ? it.options
+            : ((Array.isArray(__comp.options) && __comp.options.length) ? __comp.options : (Array.isArray(__src.options) ? __src.options : []));
+          const __correctIdx = it.correct_index !== undefined ? it.correct_index : __src.correct_index;
+          const __shortAns = it.short_answer !== undefined ? it.short_answer : __src.short_answer;
+          const __hdg = it.hdg || __comp.hdg || __src.hdg || "";
+          const __rubricTxt = it.essay_rubric || __src.essay_rubric || "";
+          const __tfAnswers = __qType === "tf"
+            ? (__rawTf.length ? __rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : (Array.isArray(__src.tf_answers) ? __src.tf_answers : [])))
+            : undefined;
           const meta = await store.insertSplitQuestion(ctx, {
             meta: {
               scope_id: body.scope_id || "school",
               pool_visibility: poolVis,
               grade: body.grade || (pkg.meta && pkg.meta.grade) || 8,
-              subject_code: body.subject_code || (pkg.meta && pkg.meta.subject_code) || "TOAN",
-              folder_path: it.folder_path || body.folder_path || ["Chung"],
-              stimulus_id: it.stimulus_id || null,
-              stimulus_order: Number(it.stimulus_order || 0),
-              q_type: it.type || "mc",
-              taxonomy_tags: { bloom: it.level || "NB", ...(it.taxonomy_tags || {}) },
-              variant_group_id: it.variant_group_id || null,
-              exclusion_group_id: it.exclusion_group_id || null,
-              estimated_sec: it.estimated_sec || 90,
+              subject_code: String(body.subject_code || (pkg.meta && pkg.meta.subject_code) || "TOAN").toUpperCase(),
+              folder_path: it.folder_path || __src.folder_path || body.folder_path || ["Chung"],
+              stimulus_id: it.stimulus_id || __src.stimulus_id || null,
+              stimulus_order: Number(it.stimulus_order || __src.stimulus_order || 0),
+              q_type: __qType,
+              taxonomy_tags: { bloom: it.level || __src.level || "NB", ...(it.taxonomy_tags || {}) },
+              variant_group_id: it.variant_group_id || __src.variant_group_id || null,
+              exclusion_group_id: it.exclusion_group_id || __src.exclusion_group_id || null,
+              estimated_sec: it.estimated_sec || __src.time_budget_sec || __src.estimated_sec || 90,
               empirical_p: it.empirical_p ?? null,
               precheck_sha256: pkg.integrity_sha256,
               stem_hash: it.stem_hash || (it.fingerprints && it.fingerprints.stem_hash) || null,
@@ -435,23 +551,23 @@ export function createCloudCoreServer({
               reviewer_uid: reviewerUid
             },
             content: {
-              stem_html: it.stem_html || (it.compiled && it.compiled.stem_html) || "",
-              options_json: it.type === "tf" ? (it.tf_statements || []) : (it.options || []),
-              asset_hashes: it.asset_hashes || [],
-              essay_input_modes: it.essay_input_modes || ["typed", "direct_photo", "paper_scan"]
+              stem_html: it.stem_html || __comp.stem_html || __src.stem_html || "",
+              options_json: __qType === "tf" ? stripOptionSecrets("tf", __rawTf) : __rawOpts,
+              asset_hashes: it.asset_hashes || __src.asset_hashes || [],
+              essay_input_modes: it.essay_input_modes || __src.essay_input_modes || ["typed", "direct_photo", "paper_scan"]
             },
             keys: {
               answer_payload: {
-                correct_index: it.correct_index,
-                tf_answers: Array.isArray(it.tf_statements) ? it.tf_statements.map(s => Boolean(s.is_true ?? s.ans)) : undefined,
-                short_answer: it.short_answer,
-                accepted: it.accepted || (it.short_answer != null ? [it.short_answer] : []),
-                cas_expected_expr: it.cas_expected_expr || null,
-                test_cases: it.test_cases || null,
-                entry_fn: it.entry_fn || "solve"
+                correct_index: __correctIdx,
+                tf_answers: __tfAnswers,
+                short_answer: __shortAns,
+                accepted: it.accepted || __src.accepted || (__shortAns != null ? [__shortAns] : []),
+                cas_expected_expr: it.cas_expected_expr || __src.cas_expected_expr || null,
+                test_cases: it.test_cases || __src.test_cases || null,
+                entry_fn: it.entry_fn || __src.entry_fn || "solve"
               },
-              structured_rubric: it.structured_rubric || (it.type === "essay" ? parseStructuredRubricFromHdg(it.hdg || it.essay_rubric || "", it.max_pts || 1.0) : null),
-              hdg_html: it.hdg || ""
+              structured_rubric: it.structured_rubric || (__qType === "essay" ? parseStructuredRubricFromHdg(__hdg || __rubricTxt, it.max_pts || 1.0) : null),
+              hdg_html: __hdg
             }
           });
           imported.push(meta);
@@ -677,6 +793,9 @@ export function createCloudCoreServer({
             scheduled_start_at: body.scheduled_start_at || null,
             auto_stream_grading: autoStreamGrading,
             is_drill: isDrill,
+            require_roster: requireRoster,
+            authorized_reviewer_uid: body.authorized_reviewer_uid || null,
+            break_glass_approvals: [],
             zero_preview_verified: visMode === "STRICT_BLIND",
             preview_audit: [],
             pool_depth_ratio: assembled.pool_depth_ratio,
@@ -916,8 +1035,8 @@ export function createCloudCoreServer({
         const vault = await store.getVault(ctx, sess.vault_id);
         if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
         const targetPack = sess.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === sess.shift_no);
-        const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
-        const codePack = dec.codes.find(c => c.exam_code === sess.exam_code);
+        const dec = getDecryptedShiftPack(ctx.school_id, sess.vault_id, sess.shift_no, targetPack);
+        const codePack = dec.byCode.get(sess.exam_code);
         sess.last_heartbeat_at = new Date().toISOString();
         await store.saveSession(ctx, sess);
         return sendJson(200, {
@@ -966,16 +1085,24 @@ export function createCloudCoreServer({
         const sess = await store.getSession(ctx, sessionId);
         if (!sess) return sendJson(404, { error: "SESSION_NOT_FOUND" });
         const body = await readJsonBody(req);
-        if (!sess.transfer_pin_hash || Date.now() > Number(sess.transfer_pin_exp || 0)) {
+        const pinExpMs = sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp).getTime() : 0;
+        if (!sess.transfer_pin_hash || !pinExpMs || Date.now() > pinExpMs) {
           return sendJson(410, { error: "TRANSFER_PIN_EXPIRED" });
         }
-        if (sha256Hex(String(body.pin || "")) !== sess.transfer_pin_hash) {
-          return sendJson(403, { error: "INVALID_TRANSFER_PIN" });
+        if (sha256Hex(String(body.pin || "").trim()) !== sess.transfer_pin_hash) {
+          sess.transfer_pin_attempts = Number(sess.transfer_pin_attempts || 0) + 1;
+          if (sess.transfer_pin_attempts >= 5) {
+            sess.transfer_pin_hash = null;
+            sess.transfer_pin_exp = null;
+          }
+          await store.saveSession(ctx, sess);
+          return sendJson(403, { error: "INVALID_TRANSFER_PIN", locked: sess.transfer_pin_attempts >= 5 });
         }
         const newLeaseId = crypto.randomUUID();
         sess.active_lease_id = newLeaseId;
         sess.transfer_pin_hash = null;
         sess.transfer_pin_exp = null;
+        sess.transfer_pin_attempts = 0;
         await store.saveSession(ctx, sess);
         await store.appendAudit(ctx, "SESSION_TRANSFERRED", sessionId, { student_sbd: sess.student_sbd });
         const __baseClaim = {
@@ -990,8 +1117,8 @@ export function createCloudCoreServer({
           const __v = await store.getVault(ctx, sess.vault_id);
           const __tp = __v && (sess.shift_no === 0 ? __v.reserve_pack : (__v.shift_packs || []).find(x => x.shift_no === sess.shift_no));
           if (__tp && __tp.envelope) {
-            const __dec = envelopeDecrypt(ctx.school_id, __tp.envelope, masterKey);
-            const __cp = (__dec.codes || []).find(c => c.exam_code === sess.exam_code);
+            const __dec = getDecryptedShiftPack(ctx.school_id, sess.vault_id, sess.shift_no, __tp);
+            const __cp = __dec.byCode.get(sess.exam_code);
             if (__cp && Array.isArray(__cp.clean_questions)) __resumeQuestions = __cp.clean_questions;
           }
         } catch {}
@@ -1028,17 +1155,13 @@ export function createCloudCoreServer({
         try {
         const vault = await store.getVault(ctx, sess.vault_id);
         const targetPack = sess.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === sess.shift_no);
-        const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
-        const codePack = dec.codes.find(c => c.exam_code === sess.exam_code);
+        const dec = getDecryptedShiftPack(ctx.school_id, sess.vault_id, sess.shift_no, targetPack);
+        const codePack = dec.byCode.get(sess.exam_code);
 
         const NETWORK_GRACE_MS = 15000;
         const lateSubmission = Boolean(sess.server_deadline_ms && Date.now() > Number(sess.server_deadline_ms) + NETWORK_GRACE_MS);
         const finalAnswers = lateSubmission ? { ...(sess.draft_answers || {}) } : { ...(sess.draft_answers || {}), ...(body.answers || {}) };
-        const keysByQid = {};
-        for (const qid of codePack.question_ids) {
-          const b = await store.getInternalQuestionBundle(ctx, qid);
-          if (b) keysByQid[qid] = b.keys;
-        }
+        const keysByQid = await getShiftKeysMap(ctx, sess.vault_id, sess.shift_no, codePack.question_ids || []);
         const graded = gradeObjectiveSubmission({
           codePack,
           policySnapshot: vault.policy_snapshot,
@@ -1104,6 +1227,7 @@ export function createCloudCoreServer({
 
       // ---- 6. INTEROP (VNEDU / SMAS) & HOMEROOM ANALYTICS ----
       if (m === "POST" && p === "/v1/interop/rosters/import") {
+        rosterCache.clear();
         const body = await readJsonBody(req);
         const students = parseRosterCsv(body.csv || "");
         const byClass = new Map();
@@ -1182,6 +1306,9 @@ export function createCloudCoreServer({
       }
 
       if (m === "GET" && p === "/v1/audit-logs") {
+        if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead")) {
+          return sendJson(403, { error: "FORBIDDEN_AUDIT_LOGS" });
+        }
         const targetId = url.searchParams.get("target_id") || null;
         return sendJson(200, { ok: true, logs: await store.listAuditLogs(ctx, targetId) });
       }
@@ -1461,7 +1588,6 @@ export function createCloudCoreServer({
           const bodyTxt = ans && ans.composite_answer && ans.composite_answer.typed_content ? ans.composite_answer.typed_content.body : "";
           const evaluation = buildExplainableEvaluation(j, bodyTxt, qb ? qb.keys : null);
           return {
-            evaluation,
             phach_id: j.phach_id,
             question_id: j.question_id,
             tier_used: j.tier_used,
@@ -1471,7 +1597,7 @@ export function createCloudCoreServer({
             confidence: j.confidence,
             ai_score: j.ai_score,
             final_score: j.final_score,
-            evaluation: j.evaluation,
+            evaluation: { ...(j.evaluation || {}), ...(evaluation || {}) },
             composite_answer: ans ? ans.composite_answer : null
           };
         }));
@@ -1580,14 +1706,10 @@ export function createCloudCoreServer({
           const vault = await store.getVault(ctx, pl.vault_id);
           if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
           const targetPack = pl.shift_no === 0 ? vault.reserve_pack : vault.shift_packs.find(x => x.shift_no === pl.shift_no);
-          const dec = envelopeDecrypt(ctx.school_id, targetPack.envelope, masterKey);
-          const codePack = dec.codes.find(c => c.exam_code === pl.exam_code);
+          const dec = getDecryptedShiftPack(ctx.school_id, pl.vault_id, pl.shift_no, targetPack);
+          const codePack = dec.byCode.get(pl.exam_code);
 
-          const keysByQid = {};
-          for (const qid of codePack.question_ids) {
-            const b = await store.getInternalQuestionBundle(ctx, qid);
-            if (b) keysByQid[qid] = b.keys;
-          }
+          const keysByQid = await getShiftKeysMap(ctx, pl.vault_id, pl.shift_no, codePack.question_ids || []);
           const graded = gradeObjectiveSubmission({
             codePack,
             policySnapshot: vault.policy_snapshot,
@@ -1595,6 +1717,31 @@ export function createCloudCoreServer({
             studentAnswers: pl.answers || {}
           });
           const phachId = "PH-" + sha256Hex(`${ctx.school_id}|${pl.session_id}|${pl.student_sbd}`).slice(0, 8).toUpperCase();
+          const __relaySess = await store.getSession(ctx, pl.session_id);
+          if (!__relaySess) {
+            await store.saveSession(ctx, {
+              session_id: pl.session_id,
+              vault_id: pl.vault_id,
+              shift_no: Number(pl.shift_no ?? 1),
+              exam_code: pl.exam_code || codePack.exam_code || "101",
+              student_sbd: pl.student_sbd,
+              class_id: pl.class_id || "LAN",
+              active_lease_id: "relay-" + pl.session_id,
+              watermark_code: buildForensicWatermark(ctx.school_id, pl.vault_id, Number(pl.shift_no ?? 1), pl.student_sbd, pl.session_id),
+              phach_id: phachId,
+              extra_time_sec: 0,
+              server_deadline_ms: null,
+              last_heartbeat_at: pl.submitted_at || new Date().toISOString(),
+              answered_count: Object.keys(pl.answers || {}).length,
+              draft_answers: pl.answers || {},
+              draft_essay_answers: pl.essay_answers || {},
+              transfer_pin_hash: null,
+              transfer_pin_exp: null,
+              status: "SUBMITTED",
+              started_at: pl.submitted_at || new Date().toISOString(),
+              submitted_at: pl.submitted_at || new Date().toISOString()
+            });
+          }
           const sub = await store.saveSubmission(ctx, {
             submission_id: crypto.randomUUID(),
             session_id: pl.session_id,

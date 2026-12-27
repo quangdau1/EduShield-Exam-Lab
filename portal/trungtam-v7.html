@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EduShield v7.6 — Trung tâm Điều hành Khảo thí Minh bạch</title>
+  <title>EduShield v8.5 — Trung tâm Điều hành Khảo thí</title>
   <link rel="stylesheet" href="./shared/ui.css" />
   <link rel="stylesheet" href="./shared/question-view.css" />
   <style>
@@ -42,6 +42,7 @@
     .v7-tbl th { background:#eff6ff; color:#1e3a8a; }
     .v7-qr-box { display:flex; gap:14px; align-items:center; flex-wrap:wrap; background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; margin-top:8px; }
     .v7-room-code { font-size:26px; font-weight:900; letter-spacing:3px; color:#1d4ed8; font-family:Consolas,monospace; }
+    @media (max-width:640px){.v7-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.v7-tab{white-space:nowrap;flex-shrink:0;min-height:40px}.v7-grid2{grid-template-columns:1fr}.v7-room-code{font-size:21px}}
   </style>
 </head>
 <body>
@@ -49,7 +50,7 @@
     <div class="brand">
       <span>🔐</span>
       <div>
-        EduShield v7.6 — Trung tâm Điều hành Khảo thí
+        EduShield v8.5 — Trung tâm Điều hành Khảo thí
         <small>Tự động hóa Vô hình • Minh bạch như Mặt kính • Quét QR Cứu hộ • Học chuẩn chấm 3 bài đầu</small>
       </div>
     </div>
@@ -57,7 +58,7 @@
       <span id="connPill" class="v7-pill warn">Đang kết nối...</span>
       <button id="btnRunDrill60" type="button" class="btn btn-outline btn-sm" style="border-color:#d97706;color:#b45309">🧪 Diễn tập 60 giây</button>
       <button id="btnToggleTech" type="button" class="btn btn-outline btn-sm">⚙️ Kết nối</button>
-      <a href="./index.html" class="btn btn-outline btn-sm">← Cổng Portal</a>
+      <a href="./index.html" class="btn btn-outline btn-sm">← Về Cổng chính</a>
     </div>
   </header>
 
@@ -71,11 +72,11 @@
 
     <section id="techConnCard" class="card" style="padding:12px 14px;margin-bottom:12px;display:none">
       <div class="v7-row" style="margin-bottom:6px">
-        <label style="margin:0;font-weight:700;font-size:12.5px">Cloud Core URL:</label>
+        <label style="margin:0;font-weight:700;font-size:12.5px">Máy chủ thi:</label>
         <input id="inpCloudUrl" style="max-width:240px;padding:6px 9px" placeholder="http://127.0.0.1:8787" />
-        <label style="margin:0;font-weight:700;font-size:12.5px">Campus Relay LAN:</label>
+        <label style="margin:0;font-weight:700;font-size:12.5px">Máy chủ LAN:</label>
         <input id="inpRelayUrl" style="max-width:210px;padding:6px 9px" placeholder="http://127.0.0.1:8790" />
-        <label style="margin:0;font-weight:700;font-size:12.5px">JWT:</label>
+        <label style="margin:0;font-weight:700;font-size:12.5px">Mã phiên:</label>
         <input id="inpJwt" type="password" style="max-width:190px;padding:6px 9px" placeholder="Tự đổi từ Firebase" />
         <button id="btnConnectCore" class="btn btn-primary btn-sm">🔌 Kết nối & Đồng bộ</button>
       </div>

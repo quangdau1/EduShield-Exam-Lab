@@ -10,7 +10,14 @@
                     "test:chaos":  "node tools/test-v78-specialty-chaos-audit.mjs",
                     "release":  "node tools/build-release.mjs --verify",
                     "test:pg":  "node tests/stage_i_real_postgres_v85_gate.mjs",
-                    "test:live":  "node tests/stage_live_prod_e2e_v85.mjs"
+                    "test:live":  "node tests/stage_live_prod_e2e_v85.mjs",
+                    "test:accounts":  "node tests/stage_live_accounts_e2e_v85.mjs",
+                    "test:math-exam":  "node tests/stage_live_math_exam_e2e_v85.mjs",
+                    "test:math-phase2":  "node tests/stage_live_math_exam_phase2_v85.mjs",
+                    "test:math-phase3":  "node tests/stage_live_math_exam_phase3_v85.mjs",
+                    "test:math-phase4":  "node tests/stage_live_math_exam_phase4_v85.mjs",
+                    "test:math-phase5":  "node tests/stage_live_math_exam_phase5_v85.mjs",
+                    "test:math-phase6":  "node tests/stage_live_math_exam_phase6_v85.mjs"
                 },
     "dependencies":  {
                          "embedded-postgres":  "^19.0.0-beta.20",

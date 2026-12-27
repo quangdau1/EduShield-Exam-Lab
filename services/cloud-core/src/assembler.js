@@ -35,6 +35,20 @@ function makeSimProfileFromBundle(bundle) {
   });
 }
 
+function sanitizeStudentOptions(qType, opts) {
+  if (!Array.isArray(opts)) return opts || [];
+  if (String(qType || "").toLowerCase() === "tf") {
+    return opts.map((st, idx) => {
+      if (st && typeof st === "object") {
+        const { is_true, ans, answer, correct, ...safe } = st;
+        return { key: safe.key || String.fromCharCode(97 + idx), ...safe };
+      }
+      return st;
+    });
+  }
+  return opts;
+}
+
 function cellMatches(bundle, cell) {
   const m = bundle.meta;
   if (cell.grade && Number(m.grade) !== Number(cell.grade)) return false;
@@ -232,7 +246,7 @@ export function assembleMultiShiftVaults({
           stimulus_order: Number(b.meta.stimulus_order || 0),
           variant_group_id: b.meta.variant_group_id || null,
           stem_html: b.content.stem_html,
-          options_json: b.content.options_json
+          options_json: sanitizeStudentOptions(b.meta.q_type, b.content.options_json)
         };
         let option_perm = null;
         if (q.q_type === "mc" && Array.isArray(q.options_json) && q.options_json.length > 1) {

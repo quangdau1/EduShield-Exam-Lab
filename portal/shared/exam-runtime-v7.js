@@ -130,7 +130,11 @@
         if (rem <= 300 && rem > 0) el.style.color = "#dc2626";
         if (rem === 0 && v7State.active && !v7State.autoSubmitted) {
           v7State.autoSubmitted = true;
-          submitV7Exam().catch(() => {});
+          const jitterMs = Math.floor(Math.random() * 8000);
+          document.querySelectorAll("#examBody button, #examBody input, #examBody textarea").forEach(el => { try { el.disabled = true; } catch {} });
+          if ($("btnSubmit")) $("btnSubmit").disabled = true;
+          if ($("hudStatus")) $("hudStatus").textContent = "⏰ Đã hết giờ! Đang gửi bài an toàn...";
+          setTimeout(() => { submitV7Exam(true).catch(() => {}); }, jitterMs);
         }
       }
 
@@ -166,13 +170,105 @@
         return data;
       }
 
+      function setSaveState(msg) {
+        const el = $("hudSaveState");
+        if (el) el.textContent = msg ? ("• " + msg) : "";
+      }
+
+      function isQuestionAnswered(q) {
+        if (!q) return false;
+        if (q.q_type === "mc") return v7State.answers[q.question_id] !== undefined && v7State.answers[q.question_id] !== null;
+        if (q.q_type === "tf") {
+          const arr = v7State.answers[q.question_id];
+          const len = Array.isArray(q.options_json) ? q.options_json.length : 4;
+          if (!Array.isArray(arr)) return false;
+          const filled = arr.filter(x => x === true || x === false).length;
+          return filled >= len ? "done" : (filled > 0 ? "partial" : false);
+        }
+        if (q.q_type === "short") return String(v7State.answers[q.question_id] || "").trim().length > 0;
+        if (q.q_type === "essay") {
+          const ea = v7State.essayAnswers[q.question_id];
+          const txt = ea && ea.typed_content && String(ea.typed_content.body || "").trim();
+          const ph = ea && Array.isArray(ea.direct_photos) && ea.direct_photos.length > 0;
+          return Boolean(txt || ph);
+        }
+        return false;
+      }
+
+      function updateExamPalette() {
+        const bar = $("examPalette");
+        const list = $("paletteList");
+        const prog = $("paletteProgress");
+        if (!bar || !list || !prog) return;
+        const qs = v7State.questions || [];
+        if (!qs.length) { bar.style.display = "none"; return; }
+        bar.style.display = "flex";
+        let doneCnt = 0;
+        list.innerHTML = "";
+        qs.forEach((q, i) => {
+          const st = isQuestionAnswered(q);
+          if (st === true || st === "done") doneCnt++;
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "pal-btn" + (st === true || st === "done" ? " done" : (st === "partial" ? " partial" : ""));
+          b.textContent = String(i + 1);
+          b.title = "Tới Câu " + (i + 1);
+          b.onclick = () => {
+            const target = document.querySelector(`.q-card[data-qid="${q.question_id}"]`);
+            if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+          };
+          list.appendChild(b);
+        });
+        prog.textContent = `Đã làm: ${doneCnt}/${qs.length} câu`;
+      }
+
+      function typeLabelVi(t) {
+        if (t === "mc") return "Trắc nghiệm";
+        if (t === "tf") return "Đúng / Sai";
+        if (t === "short") return "Trả lời ngắn";
+        if (t === "essay") return "Tự luận";
+        return String(t || "").toUpperCase();
+      }
+
+      let currentExamFontSize = 16;
+      if ($("btnFsDec")) $("btnFsDec").onclick = () => {
+        currentExamFontSize = Math.max(13, currentExamFontSize - 1);
+        document.documentElement.style.setProperty("--exam-fs", currentExamFontSize + "px");
+      };
+      if ($("btnFsInc")) $("btnFsInc").onclick = () => {
+        currentExamFontSize = Math.min(22, currentExamFontSize + 1);
+        document.documentElement.style.setProperty("--exam-fs", currentExamFontSize + "px");
+      };
+
+      function openSubmitConfirm() {
+        const bg = $("submitModalBg");
+        if (!bg) { submitV7Exam(false).catch(() => {}); return; }
+        const qs = v7State.questions || [];
+        const unanswered = qs.filter(q => {
+          const st = isQuestionAnswered(q);
+          return !(st === true || st === "done");
+        }).length;
+        const msg = $("submitModalMsg");
+        if (msg) {
+          msg.innerHTML = unanswered > 0
+            ? `Em vẫn còn <b>${unanswered}/${qs.length} câu</b> chưa hoàn thành đầy đủ. Em có chắc chắn muốn nộp bài ngay bây giờ không?`
+            : `Em đã hoàn thành <b>${qs.length}/${qs.length} câu</b>. Bấm <b>Xác nhận nộp bài</b> để hệ thống ghi nhận kết quả.`;
+        }
+        bg.style.display = "flex";
+      }
+      if ($("btnCancelSubmit")) $("btnCancelSubmit").onclick = () => { if ($("submitModalBg")) $("submitModalBg").style.display = "none"; };
+      if ($("btnConfirmSubmit")) $("btnConfirmSubmit").onclick = () => {
+        if ($("submitModalBg")) $("submitModalBg").style.display = "none";
+        submitV7Exam(true).catch(() => {});
+      };
+
       function renderV7Exam() {
         const _ls = $("loginScreen") || document.querySelector(".login-card, .login-box");
         if (_ls) _ls.style.display = "none";
         if ($("examScreen")) $("examScreen").style.display = "block";
         const _sbdVal = ($("v7Sbd") && $("v7Sbd").value) || ($("inpSBD") && $("inpSBD").value) || ($("inpSbd") && $("inpSbd").value) || "HS";
         if ($("hudStudent")) $("hudStudent").textContent = `${_sbdVal} • Mã đề ${v7State.examCode || ""} • Phách ${v7State.phachId || "LAN"}`;
-        if ($("hudStatus")) $("hudStatus").textContent = v7State.transport === "relay" ? "📡 Đang thi qua Trạm Đệm LAN" : "🔐 Đang thi Cloud Core v7";
+        if ($("hudStatus")) $("hudStatus").textContent = v7State.transport === "relay" ? "📡 Đang thi qua mạng phòng máy LAN" : "🔐 Kết nối bảo mật • Đang làm bài";
         startLiveCountdown();
         paintWatermark(v7State.watermark);
 
@@ -223,6 +319,21 @@
             inner = (q.options_json || []).map((opt, oi) =>
               `<button type="button" class="opt-btn ${v7State.answers[q.question_id] === oi ? "selected" : ""}" data-oi="${oi}"><strong>${"ABCD"[oi] || oi + 1}.</strong> ${safeFn(opt)}</button>`
             ).join("");
+          } else if (q.q_type === "tf") {
+            const stmts = Array.isArray(q.options_json) ? q.options_json : [];
+            const curArr = Array.isArray(v7State.answers[q.question_id]) ? v7State.answers[q.question_id] : [];
+            inner = stmts.map((st, si) => {
+              const keyLbl = (st && st.key) ? st.key : String.fromCharCode(97 + si);
+              const stmtHtml = typeof st === "string" ? st : ((st && (st.html || st.text)) || "");
+              const curVal = curArr[si];
+              return `<div class="tf-row" data-si="${si}">
+                <div class="tf-stmt"><strong>${keyLbl})</strong> ${safeFn(stmtHtml)}</div>
+                <div class="tf-btns">
+                  <button type="button" class="tf-choice js-v7-tf ${curVal === true ? "sel-true" : ""}" data-si="${si}" data-val="true">Đúng</button>
+                  <button type="button" class="tf-choice js-v7-tf ${curVal === false ? "sel-false" : ""}" data-si="${si}" data-val="false">Sai</button>
+                </div>
+              </div>`;
+            }).join("");
           } else if (q.q_type === "short") {
             const val = String(v7State.answers[q.question_id] || "").replace(/"/g, "&quot;");
             inner = `<input class="fill-input js-v7-short" value="${val}" placeholder="Nhập kết quả trả lời ngắn..." />`;
@@ -239,7 +350,7 @@
                 </div>
               </div>`;
           }
-          card.innerHTML = `<div class="q-header"><span>Câu ${idx + 1} [${q.q_type.toUpperCase()}]</span></div><div class="q-text">${safeFn(q.stem_html)}</div><div>${inner}</div>`;
+          card.innerHTML = `<div class="q-header"><span>Câu ${idx + 1}</span><span class="q-type-tag">${typeLabelVi(q.q_type)}</span></div><div class="q-text">${safeFn(q.stem_html)}</div><div>${inner}</div>`;
 
           card.querySelectorAll(".opt-btn").forEach(btn => {
             btn.onclick = () => {
@@ -247,18 +358,44 @@
               card.querySelectorAll(".opt-btn").forEach(b => b.classList.remove("selected"));
               btn.classList.add("selected");
               persistLocalDraft();
+              updateExamPalette();
               if (v7State.transport === "cloud") {
-                v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, { lease_id: v7State.leaseId, draft_answers: v7State.answers }).catch(() => {});
+                v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, { lease_id: v7State.leaseId, draft_answers: v7State.answers })
+                  .then(() => setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })))
+                  .catch(() => setSaveState("💾 Đã lưu trên máy"));
+              }
+            };
+          });
+          card.querySelectorAll(".js-v7-tf").forEach(btn => {
+            btn.onclick = () => {
+              const si = Number(btn.dataset.si);
+              const val = btn.dataset.val === "true";
+              const len = Array.isArray(q.options_json) ? q.options_json.length : 4;
+              const arr = Array.isArray(v7State.answers[q.question_id]) ? [...v7State.answers[q.question_id]] : new Array(len).fill(null);
+              arr[si] = val;
+              v7State.answers[q.question_id] = arr;
+              const row = btn.closest(".tf-row");
+              if (row) {
+                row.querySelectorAll(".js-v7-tf").forEach(b => { b.classList.remove("sel-true"); b.classList.remove("sel-false"); });
+                btn.classList.add(val ? "sel-true" : "sel-false");
+              }
+              persistLocalDraft();
+              updateExamPalette();
+              if (v7State.transport === "cloud") {
+                v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, { lease_id: v7State.leaseId, draft_answers: v7State.answers })
+                  .then(() => setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })))
+                  .catch(() => setSaveState("💾 Đã lưu trên máy"));
               }
             };
           });
           const shInp = card.querySelector(".js-v7-short");
-          if (shInp) shInp.oninput = () => { v7State.answers[q.question_id] = shInp.value; persistLocalDraft(); };
+          if (shInp) shInp.oninput = () => { v7State.answers[q.question_id] = shInp.value; persistLocalDraft(); updateExamPalette(); };
           const esTa = card.querySelector(".js-v7-essay-txt");
           let esTimer = null;
           if (esTa) esTa.oninput = () => {
             v7State.essayAnswers[q.question_id] = { ...(v7State.essayAnswers[q.question_id] || {}), typed_content: { format: "richtext", body: esTa.value } };
             persistLocalDraft();
+            updateExamPalette();
             if (esTimer) clearTimeout(esTimer);
             esTimer = setTimeout(() => {
               const hbUrl = v7State.transport === "relay" ? `/lan/sessions/${v7State.sessionId}/heartbeat` : `/v1/sessions/${v7State.sessionId}/heartbeat`;
@@ -291,7 +428,8 @@
           body.appendChild(card);
         });
         katexFn(body);
-        $("btnSubmit").onclick = submitV7Exam;
+        updateExamPalette();
+        $("btnSubmit").onclick = openSubmitConfirm;
       }
 
       function renderSubmitReceipt(sub) {
@@ -300,7 +438,11 @@
         clearActiveSessionMeta();
         try { localStorage.removeItem(outboxKey()); localStorage.removeItem(pendingSubmitKey()); } catch {}
         const sObj = sub || {};
-        $("examBody").innerHTML = `<div class="q-card" id="v7SubmitReceipt" style="text-align:center;padding:24px"><h3>✅ Đã nộp bài thành công (v7)</h3><p><b>Mã Phách:</b> ${sObj.phach_id || v7State.phachId || "LAN"} • <b>Trạng thái:</b> ${sObj.grading_state || "QUEUED_LAN"}</p><p><b>Điểm trắc nghiệm:</b> ${sObj.objective_score ?? "--"} • <b>Tổng điểm hiện tại:</b> ${sObj.total_score ?? "--"}</p></div>`;
+        if ($("examPalette")) $("examPalette").style.display = "none";
+        if ($("btnSubmit")) $("btnSubmit").style.display = "none";
+        const stMap = { FINALIZED: "Đã chốt điểm", AWAITING_ESSAY_GRADING: "Đã chấm trắc nghiệm (chờ chấm tự luận)", AUTO_GRADED: "Đã chấm tự động", QUEUED_LAN: "Đã lưu tại máy chủ phòng thi" };
+        const stText = stMap[sObj.grading_state] || sObj.grading_state || "Đã ghi nhận bài làm";
+        $("examBody").innerHTML = `<div class="q-card" id="v7SubmitReceipt" style="text-align:center;padding:28px 20px"><h3 style="color:#15803d;margin-top:0">✅ Đã nộp bài thành công!</h3><p><b>Mã Phách:</b> ${sObj.phach_id || v7State.phachId || "LAN"} • <b>Trạng thái:</b> ${stText}</p><p style="font-size:18px"><b>Điểm trắc nghiệm:</b> ${sObj.objective_score ?? "--"} • <b>Tổng điểm hiện tại:</b> ${sObj.total_score ?? "--"}</p><p style="font-size:13px;color:#64748b">Em có thể ngồi yên tại chỗ chờ hiệu lệnh của Giám thị.</p></div>`;
       }
 
       async function submitV7Exam() {

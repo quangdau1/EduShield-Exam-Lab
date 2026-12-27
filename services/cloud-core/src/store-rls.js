@@ -2,6 +2,9 @@ import { buildUpsertSql } from "./schema-registry.js";
 import crypto from "node:crypto";
 import { sha256Hex, canonicalJson } from "./crypto.js";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isUuid(v) { return UUID_RE.test(String(v || "").trim()); }
+
 /**
  * MemoryRlsStore: Cuong che dung ngu nghia PostgreSQL RLS + Split-Node (qbank_meta/content/keys)
  * + Append-Only Hash-Chained Audit Log de chay & kiem dinh Cong 7 cuc bo (0 phu thuoc ngoai).
@@ -180,6 +183,25 @@ export class MemoryRlsStore {
     };
   }
 
+  getInternalQuestionBundlesBatch(ctx, questionIds = []) {
+    const out = {};
+    for (const qid of [...new Set((questionIds || []).filter(Boolean))]) {
+      const b = this.getInternalQuestionBundle(ctx, qid);
+      if (b) out[qid] = b;
+    }
+    return out;
+  }
+
+  listSessionsBySbd(ctx, vaultId, studentSbd) {
+    const school_id = this._requireSchool(ctx);
+    const target = String(studentSbd || "").trim().toUpperCase();
+    return [...this.sessions.values()]
+      .filter(s => s.school_id === school_id && s.vault_id === vaultId && String(s.student_sbd || "").trim().toUpperCase() === target)
+      .map(s => this._clone(s));
+  }
+
+  ensureTenant(schoolId) { return String(schoolId || ""); }
+
   updateQuestionAnalytics(ctx, questionId, empiricalP, empiricalD) {
     const school_id = this._requireSchool(ctx);
     const m = this.qbankMeta.get(questionId);
@@ -277,14 +299,25 @@ export class MemoryRlsStore {
 
   deleteDrillVaults(ctx) {
     const school_id = this._requireSchool(ctx);
-    let deleted = 0;
+    const drillIds = new Set();
     for (const [k, v] of [...this.vaults.entries()]) {
       if (v && v.school_id === school_id && (v.is_drill === true || (v.seal_manifest && v.seal_manifest.is_drill === true))) {
+        drillIds.add(k);
         this.vaults.delete(k);
-        deleted++;
       }
     }
-    return deleted;
+    if (drillIds.size > 0) {
+      for (const [k, v] of [...this.sessions.entries()]) if (v && v.school_id === school_id && drillIds.has(v.vault_id)) this.sessions.delete(k);
+      for (const [k, v] of [...this.submissions.entries()]) if (v && v.school_id === school_id && drillIds.has(v.vault_id)) this.submissions.delete(k);
+      for (const [k, v] of [...this.essayAnswers.entries()]) if (v && v.school_id === school_id && drillIds.has(v.vault_id)) this.essayAnswers.delete(k);
+      for (const [k, v] of [...this.gradingJobs.entries()]) if (v && v.school_id === school_id && drillIds.has(v.vault_id)) this.gradingJobs.delete(k);
+      for (const [k, v] of [...this.scanBatches.entries()]) if (v && v.school_id === school_id && drillIds.has(v.vault_id)) this.scanBatches.delete(k);
+      for (const [k] of [...this.gradingAnchors.entries()]) {
+        const parts = String(k).split(":");
+        if (parts[0] === school_id && drillIds.has(parts[1])) this.gradingAnchors.delete(k);
+      }
+    }
+    return drillIds.size;
   }
 
   getVault(ctx, vaultId) {
@@ -451,6 +484,27 @@ export class MemoryRlsStore {
 export class PostgresRlsStore {
   constructor(pgPool) {
     this.pool = pgPool;
+    this._ensuredTenants = new Set();
+  }
+
+  async ensureTenant(schoolId, label = "") {
+    const sid = String(schoolId || "").trim();
+    if (!isUuid(sid)) throw Object.assign(new Error("INVALID_SCHOOL_ID_FORMAT"), { status: 400 });
+    if (this._ensuredTenants.has(sid)) return sid;
+    const client = await this.pool.connect();
+    try {
+      const shortCode = "SCH-" + sid.slice(-12).toUpperCase();
+      await client.query(
+        `INSERT INTO tenants (school_id, school_code, school_name, kms_key_alias, status)
+         VALUES ($1, $2, $3, $4, 'active')
+         ON CONFLICT (school_id) DO NOTHING`,
+        [sid, shortCode, label || ("EduShield School " + shortCode), "kms-local-" + shortCode]
+      );
+      this._ensuredTenants.add(sid);
+      return sid;
+    } finally {
+      client.release();
+    }
   }
 
   async withTenantTx(ctx, fn) {
@@ -555,6 +609,7 @@ export class PostgresRlsStore {
   }
 
   async getInternalQuestionBundle(ctx, questionId) {
+    if (!isUuid(questionId)) return null;
     return this.withTenantTx(ctx, async (c) => {
       const mRes = await c.query("SELECT * FROM qbank_meta WHERE id = $1", [questionId]);
       const meta = mRes.rows && mRes.rows[0];
@@ -562,6 +617,35 @@ export class PostgresRlsStore {
       const cRes = await c.query("SELECT * FROM qbank_content WHERE question_id = $1 AND rev = $2", [questionId, meta.verified_rev]);
       const kRes = await c.query("SELECT * FROM qbank_keys WHERE question_id = $1 AND rev = $2", [questionId, meta.verified_rev]);
       return { meta, content: cRes.rows && cRes.rows[0], keys: kRes.rows && kRes.rows[0] };
+    });
+  }
+
+  async getInternalQuestionBundlesBatch(ctx, questionIds = []) {
+    const validIds = [...new Set((questionIds || []).filter(id => isUuid(id)))];
+    if (!validIds.length) return {};
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query(
+        `SELECT
+           to_jsonb(m) AS meta_row,
+           to_jsonb(ct) AS content_row,
+           to_jsonb(k) AS keys_row
+         FROM qbank_meta m
+         LEFT JOIN qbank_content ct ON ct.question_id = m.id AND ct.rev = m.verified_rev
+         LEFT JOIN qbank_keys k ON k.question_id = m.id AND k.rev = m.verified_rev
+         WHERE m.id = ANY($1::uuid[])`,
+        [validIds]
+      );
+      const out = {};
+      for (const row of (r.rows || [])) {
+        if (row.meta_row && row.meta_row.id) {
+          out[row.meta_row.id] = {
+            meta: row.meta_row,
+            content: row.content_row || null,
+            keys: row.keys_row || null
+          };
+        }
+      }
+      return out;
     });
   }
 
@@ -581,33 +665,48 @@ export class PostgresRlsStore {
 
   async saveVault(ctx, vault) {
     return this.withTenantTx(ctx, async (c, sid) => {
+      const sm = vault.seal_manifest || {};
+      const manifestToSave = {
+        ...sm,
+        require_roster: Boolean(vault.require_roster ?? sm.require_roster),
+        authorized_reviewer_uid: vault.authorized_reviewer_uid !== undefined ? vault.authorized_reviewer_uid : (sm.authorized_reviewer_uid ?? null),
+        break_glass_approvals: Array.isArray(vault.break_glass_approvals)
+          ? vault.break_glass_approvals
+          : (Array.isArray(sm.break_glass_approvals) ? sm.break_glass_approvals : [])
+      };
       await c.query(
         buildUpsertSql("exam_vaults"),
-        [vault.vault_id, sid, vault.academic_year_id, vault.scope_id, vault.visibility_mode, JSON.stringify(vault.seal_manifest), JSON.stringify(vault.policy_snapshot), JSON.stringify(vault.shift_packs), vault.reserve_pack ? JSON.stringify(vault.reserve_pack) : null, vault.created_by || ctx.uid]
+        [vault.vault_id, sid, vault.academic_year_id, vault.scope_id, vault.visibility_mode, JSON.stringify(manifestToSave), JSON.stringify(vault.policy_snapshot), JSON.stringify(vault.shift_packs), vault.reserve_pack ? JSON.stringify(vault.reserve_pack) : null, vault.created_by || ctx.uid]
       );
-      const rc = String(vault.room_code || (vault.seal_manifest && vault.seal_manifest.room_code) || "").trim().toUpperCase();
+      const rc = String(vault.room_code || manifestToSave.room_code || "").trim().toUpperCase();
       if (rc) {
         await c.query(
           buildUpsertSql("room_code_directory"),
           [rc, sid, vault.vault_id]
         );
       }
-      return { ...vault, school_id: sid };
+      return { ...vault, seal_manifest: manifestToSave, school_id: sid };
     });
   }
 
   _hydratePgVault(row) {
     if (!row) return null;
+    const sm = row.seal_manifest || {};
     return {
       ...row,
-      room_code: row.seal_manifest && row.seal_manifest.room_code,
-      visual_seal: row.seal_manifest && row.seal_manifest.visual_seal,
-      title: (row.seal_manifest && row.seal_manifest.title) || row.vault_id,
-      duration_min: (row.seal_manifest && row.seal_manifest.duration_min) || 45,
-      auto_stream_grading: Boolean(row.seal_manifest && row.seal_manifest.auto_stream_grading),
+      room_code: sm.room_code,
+      visual_seal: sm.visual_seal,
+      title: sm.title || row.vault_id,
+      duration_min: sm.duration_min || 45,
+      auto_stream_grading: Boolean(sm.auto_stream_grading),
+      is_drill: Boolean(sm.is_drill),
+      require_roster: Boolean(sm.require_roster),
+      authorized_reviewer_uid: sm.authorized_reviewer_uid || null,
       shift_packs: row.shift_packs_json,
       reserve_pack: row.reserve_pack_json,
-      break_glass_approvals: row.break_glass_approvals || []
+      break_glass_approvals: Array.isArray(row.break_glass_approvals)
+        ? row.break_glass_approvals
+        : (Array.isArray(sm.break_glass_approvals) ? sm.break_glass_approvals : [])
     };
   }
 
@@ -619,9 +718,12 @@ export class PostgresRlsStore {
   }
 
   async findVaultByRoomCode(ctx, code) {
-    const all = await this.listVaults(ctx);
     const target = String(code || "").trim().toUpperCase();
-    return all.find(v => String(v.room_code || "").trim().toUpperCase() === target) || null;
+    if (!target) return null;
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query("SELECT * FROM exam_vaults WHERE UPPER(seal_manifest->>'room_code') = $1 ORDER BY created_at DESC LIMIT 1", [target]);
+      return this._hydratePgVault(r.rows && r.rows[0]);
+    });
   }
 
   async findSessionForPinTransfer({ school_id, vault_id, room_code, student_sbd }) {
@@ -641,27 +743,50 @@ export class PostgresRlsStore {
     const target = String(code || "").trim().toUpperCase();
     if (!target) return null;
     let sid = String(schoolId || "").trim();
-    if (!sid && this.pool && typeof this.pool.connect === "function") {
+    let vid = "";
+    if (this.pool && typeof this.pool.connect === "function") {
       const client = await this.pool.connect();
       try {
         const r = await client.query("SELECT school_id, vault_id FROM room_code_directory WHERE room_code = $1 LIMIT 1", [target]);
-        if (r && r.rows && r.rows[0] && r.rows[0].school_id) sid = String(r.rows[0].school_id);
+        if (r && r.rows && r.rows[0]) {
+          const dirSid = String(r.rows[0].school_id || "");
+          if (!sid || sid === dirSid) {
+            sid = dirSid;
+            vid = String(r.rows[0].vault_id || "");
+          }
+        }
       } finally {
         client.release();
       }
     }
     if (!sid) return null;
+    if (vid && isUuid(vid)) {
+      const v = await this.getVault({ school_id: sid, uid: "system_room_join" }, vid);
+      if (v) return v;
+    }
     return this.findVaultByRoomCode({ school_id: sid, uid: "system_room_join" }, target);
   }
 
   async deleteDrillVaults(ctx) {
     return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("DELETE FROM exam_vaults WHERE (seal_manifest->>'is_drill') = 'true'");
+      const vRes = await c.query("SELECT vault_id FROM exam_vaults WHERE (seal_manifest->>'is_drill') = 'true'");
+      const ids = (vRes.rows || []).map(r => r.vault_id);
+      if (!ids.length) return 0;
+      await c.query("DELETE FROM essay_grading_jobs WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM grading_anchors WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM scan_batches WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM essay_answers WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM relay_sync_batches WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM submissions WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM exam_sessions WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM room_code_directory WHERE vault_id = ANY($1::uuid[])", [ids]);
+      const r = await c.query("DELETE FROM exam_vaults WHERE vault_id = ANY($1::uuid[])", [ids]);
       return Number(r.rowCount || 0);
     });
   }
 
   async getVault(ctx, vaultId) {
+    if (!isUuid(vaultId)) return null;
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM exam_vaults WHERE vault_id = $1", [vaultId]);
       return this._hydratePgVault(r.rows && r.rows[0]);
@@ -690,8 +815,18 @@ export class PostgresRlsStore {
 
   _hydratePgSession(row) {
     if (!row) return null;
+    const rawPin = row.transfer_pin_hash || null;
+    let transfer_pin_hash = rawPin;
+    let transfer_pin_attempts = Number(row.transfer_pin_attempts || 0);
+    if (typeof rawPin === "string" && rawPin.includes(":")) {
+      const [h, cnt] = rawPin.split(":");
+      transfer_pin_hash = h || null;
+      transfer_pin_attempts = Number(cnt || 0);
+    }
     return {
       ...row,
+      transfer_pin_hash,
+      transfer_pin_attempts,
       draft_answers: row.draft_answers_json || {},
       draft_essay_answers: row.draft_essay_answers_json || {},
       server_deadline_ms: row.server_deadline_ms ? Number(row.server_deadline_ms) : null,
@@ -701,6 +836,9 @@ export class PostgresRlsStore {
 
   async saveSession(ctx, sess) {
     return this.withTenantTx(ctx, async (c, sid) => {
+      const baseHash = sess.transfer_pin_hash ? String(sess.transfer_pin_hash).split(":")[0] : null;
+      const attempts = Number(sess.transfer_pin_attempts || 0);
+      const encodedPinHash = baseHash ? (attempts > 0 ? `${baseHash}:${attempts}` : baseHash) : null;
       await c.query(
         buildUpsertSql("exam_sessions"),
         [
@@ -709,15 +847,16 @@ export class PostgresRlsStore {
           Number(sess.extra_time_sec || 0), sess.server_deadline_ms ? Number(sess.server_deadline_ms) : null,
           sess.last_heartbeat_at ? new Date(sess.last_heartbeat_at) : new Date(), Number(sess.answered_count || 0),
           JSON.stringify(sess.draft_answers || {}), JSON.stringify(sess.draft_essay_answers || {}),
-          sess.transfer_pin_hash || null, sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp) : null,
+          encodedPinHash, sess.transfer_pin_exp ? new Date(sess.transfer_pin_exp) : null,
           sess.status, sess.submitted_at || null
         ]
       );
-      return { ...sess, school_id: sid };
+      return { ...sess, transfer_pin_hash: baseHash, transfer_pin_attempts: attempts, school_id: sid };
     });
   }
 
   async listSessions(ctx, filters = {}) {
+    if (filters.vault_id && !isUuid(filters.vault_id)) return [];
     return this.withTenantTx(ctx, async (c) => {
       const where = []; const args = [];
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
@@ -727,7 +866,21 @@ export class PostgresRlsStore {
     });
   }
 
+  async listSessionsBySbd(ctx, vaultId, studentSbd) {
+    if (!isUuid(vaultId)) return [];
+    const target = String(studentSbd || "").trim().toUpperCase();
+    if (!target) return [];
+    return this.withTenantTx(ctx, async (c) => {
+      const r = await c.query(
+        "SELECT * FROM exam_sessions WHERE vault_id = $1 AND UPPER(TRIM(student_sbd)) = $2",
+        [vaultId, target]
+      );
+      return (r.rows || []).map(row => this._hydratePgSession(row));
+    });
+  }
+
   async getSession(ctx, sessionId) {
+    if (!isUuid(sessionId)) return null;
     return this.withTenantTx(ctx, async (c) => {
       const r = await c.query("SELECT * FROM exam_sessions WHERE session_id = $1", [sessionId]);
       const row = r.rows && r.rows[0];
@@ -794,6 +947,7 @@ export class PostgresRlsStore {
   }
 
   async listSubmissions(ctx, filters = {}) {
+    if (filters.vault_id && !isUuid(filters.vault_id)) return [];
     return this.withTenantTx(ctx, async (c) => {
       const where = []; const args = [];
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
@@ -893,6 +1047,7 @@ export class PostgresRlsStore {
   }
 
   async listGradingJobs(ctx, filters = {}) {
+    if (filters.vault_id && !isUuid(filters.vault_id)) return [];
     return this.withTenantTx(ctx, async (c) => {
       const where = []; const args = [];
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
