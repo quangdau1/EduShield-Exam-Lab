@@ -45,10 +45,16 @@ export function createQueueGate({ secret = "edushield-queue-secret" } = {}) {
       lanes.set(laneKey, lane);
     }
     lane.lastSeenMs = Date.now();
-    if (lane.tickets.size > 5000) {
+    if (lane.tickets.size > 15000) {
       const now = Date.now();
       for (const [k, v] of lane.tickets.entries()) {
         if (now > v.expMs) lane.tickets.delete(k);
+      }
+    }
+    if (lanes.size > 200) {
+      const cutoff = Date.now() - 2 * 3600 * 1000;
+      for (const [lk, lv] of lanes.entries()) {
+        if (lk !== laneKey && lv.lastSeenMs < cutoff) lanes.delete(lk);
       }
     }
     return lane;

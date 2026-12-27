@@ -109,6 +109,22 @@ export function createCloudCoreServer({
   const queueGate = createQueueGate({ secret: jwtSecret });
   const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
   const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
+  const setCacheWithCap = (map, key, val, maxCap = 12000) => {
+    if (map.has(key)) map.delete(key);
+    map.set(key, val);
+    if (map.size > maxCap) {
+      const now = Date.now();
+      for (const [k, v] of map.entries()) {
+        if (v && v.exp && v.exp <= now) map.delete(k);
+        if (map.size <= maxCap) break;
+      }
+      while (map.size > maxCap) {
+        const oldestKey = map.keys().next().value;
+        if (oldestKey === undefined) break;
+        map.delete(oldestKey);
+      }
+    }
+  };
 
   // ---- v8.6: Security sanitizer + Short-TTL RAM Caches (khu N+1 & giam tai JOIN/SUBMIT 5-8x) ----
   function stripOptionSecrets(qType, opts) {
@@ -279,7 +295,7 @@ export function createCloudCoreServer({
           cacheSetBounded(releasedRoomCache, rcCacheKey, { exp: Date.now() + 30 * 1000, vault });
         }
         const qPol = normalizeQueuePolicy(vault.queue_policy || (vault.seal_manifest && vault.seal_manifest.queue_policy));
-        cacheSetBounded(vaultQueuePolicyCache, vault.vault_id, { exp: Date.now() + 60 * 1000, policy: qPol });
+        setCacheWithCap(vaultQueuePolicyCache, vault.vault_id, { exp: Date.now() + 60 * 1000, policy: qPol }, 2000);
         const jGate = queueGate.evaluate({
           phase: "JOIN",
           vaultId: vault.vault_id,
@@ -352,13 +368,13 @@ export function createCloudCoreServer({
           status: "ACTIVE",
           started_at: new Date().toISOString()
         });
-        cacheSetBounded(sessionQueueMetaCache, sessionId, {
+        setCacheWithCap(sessionQueueMetaCache, sessionId, {
           exp: Math.max(Date.now() + 3600000, serverDeadlineMs + 900000),
           vault_id: vault.vault_id,
           shift_no: shiftNo,
           server_deadline_ms: serverDeadlineMs,
           active_lease_id: leaseId
-        });
+        }, 12000);
         const student_token = signJwt({ ...jCtx, bound_session_id: sessionId }, jwtSecret, Math.max(3600, durationMin * 60 + 1800));
         return sendJson(201, {
           ok: true,
@@ -915,7 +931,7 @@ export function createCloudCoreServer({
           const updatedQp = normalizeQueuePolicy(body.queue_policy || { preset: body.queue_preset, join_window_sec: body.join_window_sec, submit_window_sec: body.submit_window_sec });
           vault.queue_policy = updatedQp;
           vault.seal_manifest = { ...(vault.seal_manifest || {}), queue_policy: updatedQp };
-          cacheSetBounded(vaultQueuePolicyCache, vaultId, { exp: Date.now() + 60 * 1000, policy: updatedQp });
+          setCacheWithCap(vaultQueuePolicyCache, vaultId, { exp: Date.now() + 60 * 1000, policy: updatedQp }, 2000);
         }
         await store.saveVault(ctx, vault);
         releasedRoomCache.clear();
@@ -938,7 +954,7 @@ export function createCloudCoreServer({
         vault.seal_manifest = { ...(vault.seal_manifest || {}), queue_policy: qp };
         await store.saveVault(ctx, vault);
         releasedRoomCache.clear();
-        cacheSetBounded(vaultQueuePolicyCache, vaultId, { exp: Date.now() + 60 * 1000, policy: qp });
+        setCacheWithCap(vaultQueuePolicyCache, vaultId, { exp: Date.now() + 60 * 1000, policy: qp }, 2000);
         await store.appendAudit(ctx, "VAULT_QUEUE_POLICY_UPDATED", vaultId, qp);
         return sendJson(200, { ok: true, vault_id: vaultId, queue_policy: qp });
       }
@@ -1249,7 +1265,14 @@ export function createCloudCoreServer({
         try {
         const vault = await store.getVault(ctx, sess.vault_id);
         const subQPol = normalizeQueuePolicy(vault && (vault.queue_policy || (vault.seal_manifest && vault.seal_manifest.queue_policy)));
-        cacheSetBounded(vaultQueuePolicyCache, sess.vault_id, { exp: Date.now() + 60 * 1000, policy: subQPol });
+        setCacheWithCap(vaultQueuePolicyCache, sess.vault_id, { exp: Date.now() + 60 * 1000, policy: subQPol }, 2000);
+        setCacheWithCap(sessionQueueMetaCache, sessionId, {
+          exp: Math.max(Date.now() + 3600000, Number(sess.server_deadline_ms || Date.now()) + 900000),
+          vault_id: sess.vault_id,
+          shift_no: sess.shift_no,
+          server_deadline_ms: sess.server_deadline_ms || 0,
+          active_lease_id: sess.active_lease_id
+        }, 12000);
         if (!__subGateRes && subQPol.submit_window_sec > 0) {
           __subGateRes = queueGate.evaluate({
             phase: "SUBMIT",
@@ -1288,6 +1311,7 @@ export function createCloudCoreServer({
         sess.status = "SUBMITTED";
         sess.submitted_at = new Date().toISOString();
         await store.saveSession(ctx, sess);
+        sessionQueueMetaCache.delete(sessionId);
 
         const phachId = sess.phach_id || ("PH-" + sha256Hex(`${ctx.school_id}|${sessionId}|${sess.student_sbd}`).slice(0, 8).toUpperCase());
         const sub = await store.saveSubmission(ctx, {

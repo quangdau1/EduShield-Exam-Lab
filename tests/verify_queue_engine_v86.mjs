@@ -4,6 +4,7 @@ import { MemoryRlsStore } from "../services/cloud-core/src/store-rls.js";
 import { createCloudCoreServer } from "../services/cloud-core/src/server.js";
 import { signJwt } from "../services/cloud-core/src/crypto.js";
 import { buildEspkg, getEffectiveRulePack, DEFAULT_RULE_PACK } from "../packages/core/schema-v2.js";
+import { createQueueGate } from "../services/cloud-core/src/queue-gate.js";
 
 const JWT_SECRET = "unit-queue-v86-secret";
 const MASTER_KEY = "unit-queue-v86-master-key-32byte";
@@ -127,7 +128,21 @@ try {
   assert.equal(upd.json.queue_policy.join_window_sec, 60);
   assert.equal(upd.json.queue_policy.submit_window_sec, 120);
 
-  console.log("[PASS] VERIFY_QUEUE_ENGINE_V86 - Hang doi linh hoat 0s->5p, 0 DB query 202, chong sua bai ans_hash, khoa heartbeat & F5 giu luot DAT 100%!");
+  // 4. Kiem thu nang tai RAM 2.500 HS dong loat (khong roi ve, khong don cuc cuoi cua so)
+  const bigGate = createQueueGate({ secret: JWT_SECRET });
+  const bigPol = { preset: "large_5m", join_window_sec: 300, submit_window_sec: 300, join_rate_per_sec: 22, submit_rate_per_sec: 13 };
+  let bigQueued = 0, bigMaxWaitSec = 0;
+  for (let i = 1; i <= 2500; i++) {
+    const ev = bigGate.evaluate({ phase: "SUBMIT", vaultId: "v-big", shiftNo: 1, actorKey: "S_" + i, policyRaw: bigPol, ansHash: "h" + i });
+    if (!ev.admit) {
+      bigQueued++;
+      bigMaxWaitSec = Math.max(bigMaxWaitSec, Math.ceil(ev.response.wait_ms / 1000));
+    }
+  }
+  assert.ok(bigQueued >= 2490, "2.500 HS deu duoc xep hang muot khong roi ve");
+  assert.ok(bigMaxWaitSec >= 180 && bigMaxWaitSec <= 215, "Rai deu trong ~192s (khong don cuc): " + bigMaxWaitSec + "s");
+
+  console.log("[PASS] VERIFY_QUEUE_ENGINE_V86 - Hang doi linh hoat 0s->5p, 0 DB query 202, chong sua bai ans_hash, khoa heartbeat, F5 giu luot & quy mo 2.500 HS DAT 100%!");
 } finally {
   server.close();
 }
