@@ -526,7 +526,7 @@ export class PostgresRlsStore {
 
   async appendAudit(ctx, action, targetId, detail = {}) {
     return this.withTenantTx(ctx, async (c, sid) => {
-      const prevRes = await c.query("SELECT entry_hash FROM audit_logs ORDER BY seq_id DESC LIMIT 1");
+      const prevRes = await c.query("SELECT entry_hash FROM audit_logs WHERE school_id = $1 ORDER BY seq_id DESC LIMIT 1", [sid]);
       const prev_hash = prevRes.rows && prevRes.rows[0] ? prevRes.rows[0].entry_hash : "0".repeat(64);
       const created_at = new Date().toISOString();
       const entry_hash = sha256Hex(canonicalJson({ school_id: sid, actor_uid: ctx.uid, action, target_id: targetId || null, detail, prev_hash, created_at }));
@@ -539,10 +539,10 @@ export class PostgresRlsStore {
   }
 
   async listAuditLogs(ctx, targetId = null) {
-    return this.withTenantTx(ctx, async (c) => {
+    return this.withTenantTx(ctx, async (c, sid) => {
       const r = targetId
-        ? await c.query("SELECT * FROM audit_logs WHERE target_id = $1 ORDER BY seq_id ASC", [targetId])
-        : await c.query("SELECT * FROM audit_logs ORDER BY seq_id ASC");
+        ? await c.query("SELECT * FROM audit_logs WHERE school_id = $1 AND target_id = $2 ORDER BY seq_id ASC", [sid, targetId])
+        : await c.query("SELECT * FROM audit_logs WHERE school_id = $1 ORDER BY seq_id ASC", [sid]);
       return r.rows || [];
     });
   }
@@ -560,10 +560,10 @@ export class PostgresRlsStore {
   }
 
   async getLatestPolicies(ctx, scopeId = "school") {
-    return this.withTenantTx(ctx, async (c) => {
+    return this.withTenantTx(ctx, async (c, sid) => {
       const r = await c.query(
-        "SELECT * FROM policy_bundles WHERE status = 'active' AND (scope_id = 'school' OR scope_id = $1) ORDER BY created_at ASC",
-        [scopeId]
+        "SELECT * FROM policy_bundles WHERE school_id = $1 AND status = 'active' AND (scope_id = 'school' OR scope_id = $2) ORDER BY created_at ASC",
+        [sid, scopeId]
       );
       const out = {};
       for (const row of r.rows || []) out[row.policy_type] = { ...row, payload: row.payload_json };
@@ -593,9 +593,9 @@ export class PostgresRlsStore {
   }
 
   async listQbankMeta(ctx, filters = {}) {
-    return this.withTenantTx(ctx, async (c) => {
-      const where = [];
-      const args = [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
       const add = (expr, val) => { args.push(val); where.push(expr.replace("?", "$" + args.length)); };
       if (filters.grade) add("grade = ?", Number(filters.grade));
       if (filters.subject_code) add("subject_code = ?", String(filters.subject_code).toUpperCase());
@@ -610,12 +610,12 @@ export class PostgresRlsStore {
 
   async getInternalQuestionBundle(ctx, questionId) {
     if (!isUuid(questionId)) return null;
-    return this.withTenantTx(ctx, async (c) => {
-      const mRes = await c.query("SELECT * FROM qbank_meta WHERE id = $1", [questionId]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const mRes = await c.query("SELECT * FROM qbank_meta WHERE school_id = $1 AND id = $2", [sid, questionId]);
       const meta = mRes.rows && mRes.rows[0];
       if (!meta) return null;
-      const cRes = await c.query("SELECT * FROM qbank_content WHERE question_id = $1 AND rev = $2", [questionId, meta.verified_rev]);
-      const kRes = await c.query("SELECT * FROM qbank_keys WHERE question_id = $1 AND rev = $2", [questionId, meta.verified_rev]);
+      const cRes = await c.query("SELECT * FROM qbank_content WHERE school_id = $1 AND question_id = $2 AND rev = $3", [sid, questionId, meta.verified_rev]);
+      const kRes = await c.query("SELECT * FROM qbank_keys WHERE school_id = $1 AND question_id = $2 AND rev = $3", [sid, questionId, meta.verified_rev]);
       return { meta, content: cRes.rows && cRes.rows[0], keys: kRes.rows && kRes.rows[0] };
     });
   }
@@ -623,17 +623,17 @@ export class PostgresRlsStore {
   async getInternalQuestionBundlesBatch(ctx, questionIds = []) {
     const validIds = [...new Set((questionIds || []).filter(id => isUuid(id)))];
     if (!validIds.length) return {};
-    return this.withTenantTx(ctx, async (c) => {
+    return this.withTenantTx(ctx, async (c, sid) => {
       const r = await c.query(
         `SELECT
            to_jsonb(m) AS meta_row,
            to_jsonb(ct) AS content_row,
            to_jsonb(k) AS keys_row
          FROM qbank_meta m
-         LEFT JOIN qbank_content ct ON ct.question_id = m.id AND ct.rev = m.verified_rev
-         LEFT JOIN qbank_keys k ON k.question_id = m.id AND k.rev = m.verified_rev
-         WHERE m.id = ANY($1::uuid[])`,
-        [validIds]
+         LEFT JOIN qbank_content ct ON ct.school_id = m.school_id AND ct.question_id = m.id AND ct.rev = m.verified_rev
+         LEFT JOIN qbank_keys k ON k.school_id = m.school_id AND k.question_id = m.id AND k.rev = m.verified_rev
+         WHERE m.school_id = $1 AND m.id = ANY($2::uuid[])`,
+        [sid, validIds]
       );
       const out = {};
       for (const row of (r.rows || [])) {
@@ -650,15 +650,15 @@ export class PostgresRlsStore {
   }
 
   async updateQuestionAnalytics(ctx, questionId, empiricalP, empiricalD) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("UPDATE qbank_meta SET empirical_p = $2, empirical_d = $3 WHERE id = $1 RETURNING *", [questionId, empiricalP, empiricalD]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("UPDATE qbank_meta SET empirical_p = $3, empirical_d = $4 WHERE school_id = $1 AND id = $2 RETURNING *", [sid, questionId, empiricalP, empiricalD]);
       return (r.rows && r.rows[0]) || null;
     });
   }
 
   async updateVariantLock(ctx, questionIds, variantGroupId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("UPDATE qbank_meta SET variant_group_id = $2, variant_locked = TRUE WHERE id = ANY($1::uuid[]) RETURNING id", [questionIds, variantGroupId || null]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("UPDATE qbank_meta SET variant_group_id = $3, variant_locked = TRUE WHERE school_id = $1 AND id = ANY($2::uuid[]) RETURNING id", [sid, questionIds, variantGroupId || null]);
       return (r.rows || []).map(x => x.id);
     });
   }
@@ -711,8 +711,8 @@ export class PostgresRlsStore {
   }
 
   async listVaults(ctx) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM exam_vaults ORDER BY created_at DESC");
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM exam_vaults WHERE school_id = $1 ORDER BY created_at DESC", [sid]);
       return (r.rows || []).map(row => this._hydratePgVault(row));
     });
   }
@@ -720,8 +720,8 @@ export class PostgresRlsStore {
   async findVaultByRoomCode(ctx, code) {
     const target = String(code || "").trim().toUpperCase();
     if (!target) return null;
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM exam_vaults WHERE UPPER(seal_manifest->>'room_code') = $1 ORDER BY created_at DESC LIMIT 1", [target]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM exam_vaults WHERE school_id = $1 AND UPPER(seal_manifest->>'room_code') = $2 ORDER BY created_at DESC LIMIT 1", [sid, target]);
       return this._hydratePgVault(r.rows && r.rows[0]);
     });
   }
@@ -768,27 +768,27 @@ export class PostgresRlsStore {
   }
 
   async deleteDrillVaults(ctx) {
-    return this.withTenantTx(ctx, async (c) => {
-      const vRes = await c.query("SELECT vault_id FROM exam_vaults WHERE (seal_manifest->>'is_drill') = 'true'");
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const vRes = await c.query("SELECT vault_id FROM exam_vaults WHERE school_id = $1 AND (seal_manifest->>'is_drill') = 'true'", [sid]);
       const ids = (vRes.rows || []).map(r => r.vault_id);
       if (!ids.length) return 0;
-      await c.query("DELETE FROM essay_grading_jobs WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM grading_anchors WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM scan_batches WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM essay_answers WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM relay_sync_batches WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM submissions WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM exam_sessions WHERE vault_id = ANY($1::uuid[])", [ids]);
-      await c.query("DELETE FROM room_code_directory WHERE vault_id = ANY($1::uuid[])", [ids]);
-      const r = await c.query("DELETE FROM exam_vaults WHERE vault_id = ANY($1::uuid[])", [ids]);
+      await c.query("DELETE FROM essay_grading_jobs WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM grading_anchors WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM scan_batches WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM essay_answers WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM relay_sync_batches WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM submissions WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM exam_sessions WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      await c.query("DELETE FROM room_code_directory WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
+      const r = await c.query("DELETE FROM exam_vaults WHERE school_id = $1 AND vault_id = ANY($2::uuid[])", [sid, ids]);
       return Number(r.rowCount || 0);
     });
   }
 
   async getVault(ctx, vaultId) {
     if (!isUuid(vaultId)) return null;
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM exam_vaults WHERE vault_id = $1", [vaultId]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM exam_vaults WHERE school_id = $1 AND vault_id = $2", [sid, vaultId]);
       return this._hydratePgVault(r.rows && r.rows[0]);
     });
   }
@@ -806,8 +806,9 @@ export class PostgresRlsStore {
   }
 
   async getCampaign(ctx, campaignId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM homeroom_campaigns WHERE campaign_id = $1", [campaignId]);
+    if (!isUuid(campaignId)) return null;
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM homeroom_campaigns WHERE school_id = $1 AND campaign_id = $2", [sid, campaignId]);
       const row = r.rows && r.rows[0];
       return row ? { ...row, slots: row.slots_json || [] } : null;
     });
@@ -857,8 +858,8 @@ export class PostgresRlsStore {
 
   async listSessions(ctx, filters = {}) {
     if (filters.vault_id && !isUuid(filters.vault_id)) return [];
-    return this.withTenantTx(ctx, async (c) => {
-      const where = []; const args = [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"]; const args = [sid];
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
       if (filters.status) { args.push(filters.status); where.push("status = $" + args.length); }
       const r = await c.query("SELECT * FROM exam_sessions" + (where.length ? (" WHERE " + where.join(" AND ")) : "") + " ORDER BY started_at DESC", args);
@@ -870,10 +871,10 @@ export class PostgresRlsStore {
     if (!isUuid(vaultId)) return [];
     const target = String(studentSbd || "").trim().toUpperCase();
     if (!target) return [];
-    return this.withTenantTx(ctx, async (c) => {
+    return this.withTenantTx(ctx, async (c, sid) => {
       const r = await c.query(
-        "SELECT * FROM exam_sessions WHERE vault_id = $1 AND UPPER(TRIM(student_sbd)) = $2",
-        [vaultId, target]
+        "SELECT * FROM exam_sessions WHERE school_id = $1 AND vault_id = $2 AND UPPER(TRIM(student_sbd)) = $3",
+        [sid, vaultId, target]
       );
       return (r.rows || []).map(row => this._hydratePgSession(row));
     });
@@ -881,8 +882,8 @@ export class PostgresRlsStore {
 
   async getSession(ctx, sessionId) {
     if (!isUuid(sessionId)) return null;
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM exam_sessions WHERE session_id = $1", [sessionId]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM exam_sessions WHERE school_id = $1 AND session_id = $2", [sid, sessionId]);
       const row = r.rows && r.rows[0];
       return this._hydratePgSession(row);
     });
@@ -901,7 +902,7 @@ export class PostgresRlsStore {
       } catch (e) {
         if (e && e.code === "23505") {
           await c.query("ROLLBACK TO SAVEPOINT sp_save_sub");
-          const existing = await c.query("SELECT * FROM submissions WHERE session_id = $1 LIMIT 1", [sub.session_id]);
+          const existing = await c.query("SELECT * FROM submissions WHERE school_id = $1 AND session_id = $2 LIMIT 1", [sid, sub.session_id]);
           if (existing.rows && existing.rows[0]) return this._hydratePgSubmission(existing.rows[0]);
         }
         throw e;
@@ -921,8 +922,8 @@ export class PostgresRlsStore {
   }
 
   async getRoster(ctx, classId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT students_json FROM class_rosters WHERE class_id = $1 LIMIT 1", [String(classId || "").trim()]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT students_json FROM class_rosters WHERE school_id = $1 AND class_id = $2 LIMIT 1", [sid, String(classId || "").trim()]);
       return (r.rows && r.rows[0] && Array.isArray(r.rows[0].students_json)) ? r.rows[0].students_json : [];
     });
   }
@@ -940,16 +941,16 @@ export class PostgresRlsStore {
   }
 
   async getSubmissionByPhach(ctx, phachId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM submissions WHERE phach_id = $1 LIMIT 1", [phachId]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM submissions WHERE school_id = $1 AND phach_id = $2 LIMIT 1", [sid, phachId]);
       return this._hydratePgSubmission(r.rows && r.rows[0]);
     });
   }
 
   async listSubmissions(ctx, filters = {}) {
     if (filters.vault_id && !isUuid(filters.vault_id)) return [];
-    return this.withTenantTx(ctx, async (c) => {
-      const where = []; const args = [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"]; const args = [sid];
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
       if (filters.class_id) { args.push(filters.class_id); where.push("class_id = $" + args.length); }
       const r = await c.query("SELECT * FROM submissions" + (where.length ? (" WHERE " + where.join(" AND ")) : ""), args);
@@ -971,8 +972,8 @@ export class PostgresRlsStore {
   }
 
   async getEssayAnswer(ctx, phachId, questionId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM essay_answers WHERE phach_id = $1 AND question_id = $2", [phachId, questionId]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM essay_answers WHERE school_id = $1 AND phach_id = $2 AND question_id = $3", [sid, phachId, questionId]);
       const row = r.rows && r.rows[0];
       if (!row) return null;
       return { ...row, composite_answer: { typed_content: row.typed_content_json, direct_photos: row.direct_photos_json || [], scanned_pages: row.scanned_pages_json || [] } };
@@ -980,8 +981,9 @@ export class PostgresRlsStore {
   }
 
   async listEssayAnswersByVault(ctx, vaultId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM essay_answers WHERE vault_id = $1", [vaultId]);
+    if (!isUuid(vaultId)) return [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM essay_answers WHERE school_id = $1 AND vault_id = $2", [sid, vaultId]);
       return (r.rows || []).map(row => ({ ...row, composite_answer: { typed_content: row.typed_content_json, direct_photos: row.direct_photos_json || [], scanned_pages: row.scanned_pages_json || [] } }));
     });
   }
@@ -998,7 +1000,7 @@ export class PostgresRlsStore {
 
   async saveGradingAnchors(ctx, vaultId, questionId, anchors) {
     return this.withTenantTx(ctx, async (c, sid) => {
-      await c.query("DELETE FROM grading_anchors WHERE vault_id = $1 AND question_id = $2", [vaultId, questionId]);
+      await c.query("DELETE FROM grading_anchors WHERE school_id = $1 AND vault_id = $2 AND question_id = $3", [sid, vaultId, questionId]);
       for (const a of anchors) {
         await c.query(
           "INSERT INTO grading_anchors (school_id, vault_id, question_id, sample_answer_text, teacher_score, max_score, teacher_note, calibrated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -1010,8 +1012,9 @@ export class PostgresRlsStore {
   }
 
   async getGradingAnchors(ctx, vaultId, questionId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM grading_anchors WHERE vault_id = $1 AND question_id = $2 ORDER BY created_at ASC", [vaultId, questionId]);
+    if (!isUuid(vaultId)) return [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM grading_anchors WHERE school_id = $1 AND vault_id = $2 AND question_id = $3 ORDER BY created_at ASC", [sid, vaultId, questionId]);
       return r.rows || [];
     });
   }
@@ -1040,16 +1043,16 @@ export class PostgresRlsStore {
   }
 
   async getGradingJob(ctx, phachId, questionId) {
-    return this.withTenantTx(ctx, async (c) => {
-      const r = await c.query("SELECT * FROM essay_grading_jobs WHERE phach_id = $1 AND question_id = $2", [phachId, questionId]);
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM essay_grading_jobs WHERE school_id = $1 AND phach_id = $2 AND question_id = $3", [sid, phachId, questionId]);
       return this._hydratePgGradingJob(r.rows && r.rows[0]);
     });
   }
 
   async listGradingJobs(ctx, filters = {}) {
     if (filters.vault_id && !isUuid(filters.vault_id)) return [];
-    return this.withTenantTx(ctx, async (c) => {
-      const where = []; const args = [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"]; const args = [sid];
       if (filters.vault_id) { args.push(filters.vault_id); where.push("vault_id = $" + args.length); }
       if (filters.phach_id) { args.push(filters.phach_id); where.push("phach_id = $" + args.length); }
       const r = await c.query("SELECT * FROM essay_grading_jobs" + (where.length ? (" WHERE " + where.join(" AND ")) : ""), args);

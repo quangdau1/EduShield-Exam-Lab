@@ -1597,7 +1597,7 @@ export function createCloudCoreServer({
             confidence: j.confidence,
             ai_score: j.ai_score,
             final_score: j.final_score,
-            evaluation: { ...(j.evaluation || {}), ...(evaluation || {}) },
+            evaluation: j.evaluation || evaluation || {},
             composite_answer: ans ? ans.composite_answer : null
           };
         }));

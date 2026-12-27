@@ -50,6 +50,11 @@ function stripHtml(str) {
     .replace(/\s+/g, " ")
     .trim();
 }
+function optKey(str) {
+  const s = String(str || "");
+  const b64s = [...s.matchAll(/b64=["']([^"']+)["']/gi)].map(m => m[1]).join("|");
+  return (stripHtml(s) + "::" + b64s).trim();
+}
 
 function summarizeLatency(list) {
   const s = [...list].sort((a, b) => a - b);
@@ -501,7 +506,7 @@ try {
         }
 
         // Cham bieu diem tuy chinh: mc dung (+0.5), tf 3/4 linear (+1.5), short dung (+1.0) => expected = 3.0
-        const mcCorrectText = stripHtml(exactPkg.pkg.items.find(i => i.type === "mc").options[pickMc.correct_index]);
+        const mcCorrectText = optKey(exactPkg.pkg.items.find(i => i.type === "mc").options[pickMc.correct_index]);
         const tfTruth = pickTf.tf_statements.map(s => Boolean(s.is_true));
         const shortTruth = String(pickShort.short_answer || "").trim();
 
@@ -510,7 +515,7 @@ try {
         for (const q of (j1.json.questions || [])) {
           if (q.q_type === "mc") {
             const opts = Array.isArray(q.options_json) ? q.options_json : (Array.isArray(q.options) ? q.options : []);
-            const rIdx = opts.findIndex(o => stripHtml(typeof o === "string" ? o : (o?.html || o?.text || "")) === mcCorrectText);
+            const rIdx = opts.findIndex(o => optKey(typeof o === "string" ? o : (o?.html || o?.text || "")) === mcCorrectText);
             ans[q.question_id] = rIdx >= 0 ? rIdx : 0;
           } else if (q.q_type === "tf") {
             ans[q.question_id] = tfTruth.map((v, idx) => (idx < 3 ? v : !v)); // 3/4 dung -> linear 2.0 * 3/4 = 1.5

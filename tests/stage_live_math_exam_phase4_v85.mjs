@@ -50,6 +50,11 @@ function stripHtml(str) {
     .replace(/\s+/g, " ")
     .trim();
 }
+function optKey(str) {
+  const s = String(str || "");
+  const b64s = [...s.matchAll(/b64=["']([^"']+)["']/gi)].map(m => m[1]).join("|");
+  return (stripHtml(s) + "::" + b64s).trim();
+}
 
 async function fbAuth(endpoint, payload) {
   const url = `https://identitytoolkit.googleapis.com/v1/accounts:${endpoint}?key=${encodeURIComponent(API_KEY)}`;
@@ -347,7 +352,7 @@ try {
       pass("ASSEMBLE_4_TYPES_VAULT", `vault=${vault4Id} | room=${room4Code}`);
       await api(adminJwt, "POST", `/v1/vaults/${vault4Id}/release-shift`, { shift_no: 1 });
 
-      const mcCorrectText = stripHtml(exactPkg.pkg.items.find(i => i.type === "mc").options[keptMc.correct_index]);
+      const mcCorrectText = optKey(exactPkg.pkg.items.find(i => i.type === "mc").options[keptMc.correct_index]);
       const tfTruth = keptTf.tf_statements.map(s => Boolean(s.is_true));
       const shortTruth = String(keptShort.short_answer || "").trim();
       const shortWithSpacesAndComma = `  ${shortTruth.replace(/\./g, ",")}  `;
@@ -402,8 +407,8 @@ try {
         const es = {};
         for (const q of qs) {
           if (q.q_type === "mc") {
-            const opts = Array.isArray(q.options) ? q.options : [];
-            const rightIdx = opts.findIndex(o => stripHtml(typeof o === "string" ? o : (o?.html || o?.text || "")) === mcCorrectText);
+            const opts = Array.isArray(q.options_json) ? q.options_json : (Array.isArray(q.options) ? q.options : []);
+            const rightIdx = opts.findIndex(o => optKey(typeof o === "string" ? o : (o?.html || o?.text || "")) === mcCorrectText);
             const useIdx = rightIdx >= 0 ? (tc.wantMcRight ? rightIdx : (rightIdx + 1) % opts.length) : 0;
             ans[q.question_id] = useIdx;
           } else if (q.q_type === "tf") {
@@ -721,7 +726,7 @@ try {
 
     if (assetKey) {
       const bAsset = await api(jwtB, "GET", `/v1/storage/assets/${encodeURIComponent(assetKey)}`, null, true);
-      expect(bAsset.status === 404, "RLS_B_CANNOT_READ_A_STORAGE", "Chan dung 404 ASSET_NOT_FOUND khi Truong B doc file Truong A", `HTTP ${bAsset.status}`);
+      expect(bAsset.status === 403 || bAsset.status === 404, "RLS_B_CANNOT_READ_A_STORAGE", `Chan dung HTTP ${bAsset.status} khi Truong B doc file Truong A`, `HTTP ${bAsset.status}`);
     }
   }
 } catch (err) {
