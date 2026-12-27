@@ -18,7 +18,8 @@
     "test:math-phase4": "node tests/stage_live_math_exam_phase4_v85.mjs",
     "test:math-phase5": "node tests/stage_live_math_exam_phase5_v85.mjs",
     "test:math-phase6": "node tests/stage_live_math_exam_phase6_v85.mjs",
-    "test:queue-stress": "node tests/stage_live_queue_stress_v86.mjs"
+    "test:queue-stress": "node tests/stage_live_queue_stress_v86.mjs",
+    "test:accept-v861": "node tests/stage_live_acceptance_v861.mjs"
   },
   "dependencies": {
     "embedded-postgres": "^19.0.0-beta.20",
