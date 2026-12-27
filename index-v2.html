@@ -185,6 +185,7 @@
         </div>
     </div>
 
+<script src="./portal/shared/integrity-shield-v87.js"></script>
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
     import { getDatabase, ref, get, onValue, update } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
@@ -957,37 +958,34 @@
             if (document.hidden) onAwayStart("Rời khỏi tab phòng thi");
             else onAwayEnd();
         });
-        window.addEventListener("blur", () => onAwayStart("Mất tiêu điểm cửa sổ (cửa sổ nổi / app khác)"));
+        window.addEventListener("blur", () => {
+            if (Date.now() < (window.__esSuppressBlurUntil || 0)) return;
+            onAwayStart("Mất tiêu điểm cửa sổ (cửa sổ nổi / app khác)");
+        });
         window.addEventListener("focus", () => onAwayEnd());
 
-        document.addEventListener("contextmenu", e => e.preventDefault());
-        document.addEventListener("copy", e => e.preventDefault());
-        document.addEventListener("paste", e => { if (sessionMeta?.is_assessment) e.preventDefault(); });
-
-        document.getElementById("examBody").addEventListener("click", (e) => {
-            if (isSubmitted || isCompanionMode) return;
-            if (!e.target.closest("button, input, a")) {
-                emptyTaps++;
-                if (emptyTaps >= 8) {
-                    emptyTaps = 0;
-                    recordSensorFlag("Chạm giữ nhịp khoảng trống bất thường");
+        // v8.7: Dong bo San Bat Bien (F12, chia doi man hinh, AI burst, DOM inject, chuoi bam sieu nhe; bo deviceorientation bao oan tablet)
+        if (window.EduShieldIntegrityV87) {
+            if (window.__esV87ShieldB) { try { window.__esV87ShieldB.stop(); } catch {} }
+            window.__esV87ShieldB = window.EduShieldIntegrityV87.create({
+                flow: "B",
+                sessionId: sessionId || "web_session",
+                isAssessment: sessionMeta?.is_assessment !== false,
+                manageFocusLock: false,
+                onFlag: (reason) => {
+                    if (!inExam || isSubmitted || isCompanionMode) return;
+                    recordSensorFlag(reason);
                 }
-            }
-        });
-
-        window.addEventListener("deviceorientation", (e) => {
-            if (!inExam || isSubmitted || isCompanionMode || sessionMeta?.status !== "running") return;
-            if (e.beta !== null && e.gamma !== null) {
-                const isFlat = Math.abs(e.beta) < 12 && Math.abs(e.gamma) < 12;
-                if (isFlat) {
-                    if (!flatDeskSince) flatDeskSince = Date.now();
-                    else if (Date.now() - flatDeskSince > 18000) {
-                        flatDeskSince = Date.now();
-                        recordSensorFlag("Đặt phẳng máy bất động trên bàn >18s");
-                    }
-                } else flatDeskSince = 0;
-            }
-        });
+            });
+            window.__esV87ShieldB.start();
+            // Theo doi o nhap lieu fill/essay dong bo AI burst
+            document.getElementById("examBody").addEventListener("focusin", (ev) => {
+                const t = ev.target;
+                if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) {
+                    window.__esV87ShieldB.attachInputMonitor(t, t.id || "fill_input", (typeof currentIdx === "number" ? currentIdx + 1 : 0));
+                }
+            });
+        }
     }
 
     function recordSensorFlag(reason) {
@@ -1004,6 +1002,7 @@
         if (customMsg) lastFlagReason = customMsg;
         document.getElementById("lockTitle").innerText = "🚨 MÀN HÌNH ĐÃ BỊ KHÓA!";
         document.getElementById("lockDesc").innerText = customMsg || "Bạn vừa rời khỏi màn hình thi. Hệ thống đã báo vi phạm về Giáo viên.";
+        if (window.__esV87ShieldB) window.__esV87ShieldB.recordEvent(9, 0, (typeof currentIdx === "number" ? currentIdx + 1 : 0), "lock");
         document.getElementById("lockScreen").style.display = "flex";
         pushHeartbeat("locked");
     }
@@ -1392,6 +1391,7 @@
 
     window.submitExam = (auto = false) => {
         if (isSubmitted) return;
+        window.__esSuppressBlurUntil = Date.now() + 5000;
         if (!auto && !confirm("Xác nhận nộp bài thi?")) return;
         isSubmitted = true;
         const res = gradeExam();
@@ -1599,6 +1599,9 @@
             anomaly_note: risk.anomaly_note,
             rq_passed: rqPassed,
             rq_total: rqTotal,
+            ev_head: window.__esV87ShieldB ? window.__esV87ShieldB.getSummary().head : "GENESIS",
+            ev_seq: window.__esV87ShieldB ? window.__esV87ShieldB.getSummary().seq : 0,
+            ai_risk_score: window.__esV87ShieldB ? window.__esV87ShieldB.getSummary().aiRisk : 0,
             last_seen: Date.now()
         });
     }
@@ -1629,6 +1632,7 @@
             if (!ok) missing.push(q.num || (idx + 1));
           });
           if (missing.length > 0) {
+            window.__esSuppressBlurUntil = Date.now() + 5000;
             const go = confirm(`⚠️ Em còn ${missing.length}/${qs.length} câu làm chưa đủ (gồm cả câu Đúng/Sai thiếu ý a–d):\n👉 Câu: ${missing.join(", ")}\n\nEm vẫn muốn tiếp tục nộp bài chứ?`);
             if (!go) return;
           }

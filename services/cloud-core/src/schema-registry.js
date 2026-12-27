@@ -46,6 +46,52 @@ export const SCHEMA_TABLES = {
     conflictKey: "school_id, class_id",
     columns: ["school_id", "class_id", "students_json"],
     updateColumns: ["students_json"]
+  },
+  session_evidence_ledger: {
+    table: "session_evidence_ledger",
+    conflictKey: "school_id, session_id",
+    columns: [
+      "school_id", "session_id", "vault_id", "student_sbd",
+      "last_ev_seq", "last_ev_head", "expected_hb_nonce", "hb_missed_nonce_cnt",
+      "tamper_flag", "honeypot_token", "honeypot_hit", "stale_photo_count",
+      "violations_count", "away_total_ms", "events_compact_json",
+      "item_timings_json", "essay_vector_json", "risk_summary_json"
+    ],
+    updateColumns: [
+      "last_ev_seq", "last_ev_head", "expected_hb_nonce", "hb_missed_nonce_cnt",
+      "tamper_flag", "honeypot_hit", "stale_photo_count",
+      "violations_count", "away_total_ms", "events_compact_json",
+      "item_timings_json", "essay_vector_json", "risk_summary_json"
+    ]
+  },
+  student_behavior_baselines: {
+    table: "student_behavior_baselines",
+    conflictKey: "school_id, student_sbd, subject_code",
+    columns: [
+      "school_id", "student_sbd", "subject_code", "exams_completed",
+      "ewma_sec_nb", "ewma_sec_th", "ewma_sec_vd", "ewma_sec_vdc",
+      "ewma_acc_nb", "ewma_acc_th", "ewma_acc_vd", "ewma_acc_vdc",
+      "ewma_wpm", "ewma_bs_ratio"
+    ],
+    updateColumns: [
+      "exams_completed",
+      "ewma_sec_nb", "ewma_sec_th", "ewma_sec_vd", "ewma_sec_vdc",
+      "ewma_acc_nb", "ewma_acc_th", "ewma_acc_vd", "ewma_acc_vdc",
+      "ewma_wpm", "ewma_bs_ratio"
+    ]
+  },
+  verification_cases: {
+    table: "verification_cases",
+    conflictKey: "school_id, session_id",
+    columns: [
+      "school_id", "case_id", "vault_id", "session_id", "phach_id", "student_sbd",
+      "status", "composite_risk", "trigger_signals_json", "psychometric_json",
+      "defense_note", "resolved_by_uid", "resolved_at"
+    ],
+    updateColumns: [
+      "status", "composite_risk", "trigger_signals_json", "psychometric_json",
+      "defense_note", "resolved_by_uid", "resolved_at"
+    ]
   }
 };
 

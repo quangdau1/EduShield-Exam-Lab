@@ -31,7 +31,8 @@
         active: false, transport: "cloud", endpoint: "", token: "", schoolId: initialSchoolId,
         sessionId: "", leaseId: "", phachId: "", examCode: "", roomCode: "",
         watermark: "", durationMin: 45, deadlineMs: 0, extraTimeSec: 0, queuePolicy: { join_window_sec: 0, submit_window_sec: 0, heartbeat_interval_sec: 25 }, hbDebounceTimer: null,
-        questions: [], answers: {}, essayAnswers: {}, timerHandle: null, autoSubmitted: false
+        questions: [], answers: {}, essayAnswers: {}, timerHandle: null, autoSubmitted: false,
+        securityPolicy: null, hbNonce: "", honeypotSnippet: "", shield: null
       };
 
       const ACTIVE_SESSION_KEY = "es_v78_active_session";
@@ -175,17 +176,33 @@
         return data;
       }
 
+      function buildV7HeartbeatPayload() {
+        const base = {
+          lease_id: v7State.leaseId,
+          draft_answers: v7State.answers,
+          draft_essay_answers: v7State.essayAnswers
+        };
+        if (v7State.shield) {
+          Object.assign(base, v7State.shield.getDeltaPayload());
+        }
+        return base;
+      }
+
+      function pushV7HeartbeatNow() {
+        if (v7State.transport !== "cloud" || !v7State.sessionId || !v7State.active) return Promise.resolve();
+        return v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, buildV7HeartbeatPayload())
+          .then(res => {
+            if (v7State.shield && res) v7State.shield.ackDelta(res.ev_ack_seq, res.next_hb_nonce);
+            setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
+            return res;
+          })
+          .catch(() => setSaveState("💾 Đã lưu trên máy"));
+      }
+
       function scheduleDebouncedHeartbeat() {
         if (v7State.transport !== "cloud" || !v7State.sessionId || !v7State.active) return;
         if (v7State.hbDebounceTimer) clearTimeout(v7State.hbDebounceTimer);
-        v7State.hbDebounceTimer = setTimeout(() => {
-          v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, {
-            lease_id: v7State.leaseId,
-            draft_answers: v7State.answers,
-            draft_essay_answers: v7State.essayAnswers
-          }).then(() => setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })))
-            .catch(() => setSaveState("💾 Đã lưu trên máy"));
-        }, 2500);
+        v7State.hbDebounceTimer = setTimeout(() => { pushV7HeartbeatNow(); }, 2500);
       }
 
       function setSaveState(msg) {
@@ -259,6 +276,7 @@
       };
 
       function openSubmitConfirm() {
+        if (v7State.shield) v7State.shield.suppressBlur(5000);
         const bg = $("submitModalBg");
         if (!bg) { submitV7Exam(false).catch(() => {}); return; }
         const qs = v7State.questions || [];
@@ -289,6 +307,44 @@
         if ($("hudStatus")) $("hudStatus").textContent = v7State.transport === "relay" ? "📡 Đang thi qua mạng phòng máy LAN" : "🔐 Kết nối bảo mật • Đang làm bài";
         startLiveCountdown();
         paintWatermark(v7State.watermark);
+        if (window.EduShieldIntegrityV87) {
+          if (v7State.shield) { try { v7State.shield.stop(); } catch {} }
+          const sp = v7State.securityPolicy || {};
+          const spatial = (sp.immutable_floor && sp.immutable_floor.spatial_invariants) || {};
+          const isAssess = sp.exam_mode_type !== "practice";
+          v7State.shield = window.EduShieldIntegrityV87.create({
+            flow: "A",
+            sessionId: v7State.sessionId,
+            hbNonce: v7State.hbNonce,
+            isAssessment: isAssess,
+            graceBudgetSec: spatial.grace_budget_sec ?? 2,
+            maxLeaves: spatial.max_leaves ?? 2,
+            splitPct: spatial.detect_split_screen_pct ?? 25,
+            onLock: (reason) => {
+              if ($("v7LockDesc")) $("v7LockDesc").textContent = reason || "Phát hiện vi phạm quy chế phòng thi.";
+              if ($("v7LockScreen")) $("v7LockScreen").style.display = "flex";
+            },
+            onFlag: (msg) => {
+              const bn = $("v7IntegrityBanner");
+              if (bn) {
+                bn.textContent = "⚠️ " + msg;
+                bn.style.display = "block";
+                clearTimeout(bn._t);
+                bn._t = setTimeout(() => { bn.style.display = "none"; }, 4500);
+              }
+            },
+            onUrgentFlush: () => { pushV7HeartbeatNow(); }
+          });
+          v7State.shield.start();
+          window.__esV7Shield = v7State.shield;
+          if ($("btnV7ProctorUnlock")) {
+            $("btnV7ProctorUnlock").onclick = () => {
+              if ($("v7LockScreen")) $("v7LockScreen").style.display = "none";
+              if (v7State.shield) v7State.shield.unlock();
+              pushV7HeartbeatNow();
+            };
+          }
+        }
 
         const safeFn = (window.__esExamRenderApi && window.__esExamRenderApi.safeMathHtml) || (x => String(x || ""));
         const v7RenderKatexFallback = (el) => {
@@ -363,16 +419,18 @@
                 <div class="v7-phach-pill">🪪 Mã Phách giấy / QR: ${v7State.phachId || "AUTO"}</div>
                 <textarea class="js-v7-essay-txt" placeholder="Gõ bài làm tự luận trực tiếp (hỗ trợ $...$) hoặc đính kèm ảnh chụp bài giấy...">${String(cur).replace(/</g, "&lt;")}</textarea>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;font-size:12px">
-                  <label style="cursor:pointer;background:#e2e8f0;padding:5px 10px;border-radius:7px;font-weight:700">📷 Đính kèm ảnh bài làm<input type="file" accept="image/*" class="js-v7-photo" style="display:none" /></label>
+                  <label style="cursor:pointer;background:#e2e8f0;padding:5px 10px;border-radius:7px;font-weight:700">📷 Chụp / Đính kèm ảnh bài làm<input type="file" accept="image/*" capture="environment" class="js-v7-photo" style="display:none" /></label>
                   <span class="js-v7-photo-cnt">Ảnh đã đính kèm: ${photoCnt}</span>
                 </div>
               </div>`;
           }
-          card.innerHTML = `<div class="q-header"><span>Câu ${idx + 1}</span><span class="q-type-tag">${typeLabelVi(q.q_type)}</span></div><div class="q-text">${safeFn(q.stem_html)}</div><div>${inner}</div>`;
+          const hpHtml = (q.q_type === "essay" && v7State.honeypotSnippet) ? `<span class="es-hp-canary" aria-hidden="true">${String(v7State.honeypotSnippet).replace(/</g, "&lt;")}</span>` : "";
+          card.innerHTML = `<div class="q-header"><span>Câu ${idx + 1}</span><span class="q-type-tag">${typeLabelVi(q.q_type)}</span></div><div class="q-text">${safeFn(q.stem_html)}${hpHtml}</div><div>${inner}</div>`;
 
           card.querySelectorAll(".opt-btn").forEach(btn => {
             btn.onclick = () => {
               v7State.answers[q.question_id] = Number(btn.dataset.oi);
+              if (v7State.shield) v7State.shield.markItemAnswered(q.question_id, idx + 1);
               card.querySelectorAll(".opt-btn").forEach(b => b.classList.remove("selected"));
               btn.classList.add("selected");
               persistLocalDraft();
@@ -399,25 +457,40 @@
             };
           });
           const shInp = card.querySelector(".js-v7-short");
-          if (shInp) shInp.oninput = () => { v7State.answers[q.question_id] = shInp.value; persistLocalDraft(); updateExamPalette(); };
+          if (shInp) {
+            if (v7State.shield) v7State.shield.attachInputMonitor(shInp, q.question_id, idx + 1);
+            shInp.oninput = () => {
+              v7State.answers[q.question_id] = shInp.value;
+              if (v7State.shield) v7State.shield.markItemAnswered(q.question_id, idx + 1);
+              persistLocalDraft(); updateExamPalette();
+            };
+          }
           const esTa = card.querySelector(".js-v7-essay-txt");
           let esTimer = null;
-          if (esTa) esTa.oninput = () => {
-            v7State.essayAnswers[q.question_id] = { ...(v7State.essayAnswers[q.question_id] || {}), typed_content: { format: "richtext", body: esTa.value } };
-            persistLocalDraft();
-            updateExamPalette();
-            if (esTimer) clearTimeout(esTimer);
-            esTimer = setTimeout(() => {
-              const hbUrl = v7State.transport === "relay" ? `/lan/sessions/${v7State.sessionId}/heartbeat` : `/v1/sessions/${v7State.sessionId}/heartbeat`;
-              v7Api("POST", hbUrl, { lease_id: v7State.leaseId, draft_answers: v7State.answers, draft_essay_answers: v7State.essayAnswers }).catch(() => {});
-            }, 400);
-          };
+          if (esTa) {
+            if (v7State.shield) v7State.shield.attachInputMonitor(esTa, q.question_id, idx + 1);
+            esTa.oninput = () => {
+              v7State.essayAnswers[q.question_id] = { ...(v7State.essayAnswers[q.question_id] || {}), typed_content: { format: "richtext", body: esTa.value } };
+              if (v7State.shield) v7State.shield.markItemAnswered(q.question_id, idx + 1);
+              persistLocalDraft();
+              updateExamPalette();
+              if (esTimer) clearTimeout(esTimer);
+              esTimer = setTimeout(() => {
+                if (v7State.transport === "relay") {
+                  v7Api("POST", `/lan/sessions/${v7State.sessionId}/heartbeat`, buildV7HeartbeatPayload()).catch(() => {});
+                } else {
+                  pushV7HeartbeatNow();
+                }
+              }, 400);
+            };
+          }
           const phInp = card.querySelector(".js-v7-photo");
           if (phInp) phInp.onchange = async () => {
             const f = phInp.files && phInp.files[0];
             if (!f) return;
             const cntEl = card.querySelector(".js-v7-photo-cnt");
             cntEl.textContent = "⏳ Đang nén ảnh JPEG & kiểm tra độ nét...";
+            const photoCheck = v7State.shield ? v7State.shield.checkPhotoFreshness(f, idx + 1) : { isStale: false, ageSec: 0 };
             const imgObj = await compressAndCheckBlur(f, 1600, 0.78);
             let sha = "local_" + Date.now();
             try {
@@ -428,7 +501,7 @@
             } catch {}
             const prev = v7State.essayAnswers[q.question_id] || {};
             const list = Array.isArray(prev.direct_photos) ? prev.direct_photos : [];
-            list.push({ asset_sha256: sha, captured_at: new Date().toISOString(), blur_score: imgObj.blur_score, file_name: f.name });
+            list.push({ asset_sha256: sha, captured_at: new Date().toISOString(), blur_score: imgObj.blur_score, file_name: f.name, stale_gallery_photo: Boolean(photoCheck.isStale) });
             v7State.essayAnswers[q.question_id] = { ...prev, direct_photos: list };
             cntEl.textContent = imgObj.is_blurry
               ? `⚠️ Đã đính kèm ${list.length} ảnh (ảnh hơi mờ ${Math.round(imgObj.blur_score*100)}%, em nên chụp lại rõ hơn)`
@@ -445,6 +518,7 @@
       function renderSubmitReceipt(sub) {
         v7State.active = false;
         if (v7State.timerHandle) clearInterval(v7State.timerHandle);
+        if (v7State.shield) { try { v7State.shield.stop(); } catch {} }
         clearActiveSessionMeta();
         try { localStorage.removeItem(outboxKey()); localStorage.removeItem(pendingSubmitKey()); } catch {}
         const sObj = sub || {};
@@ -461,7 +535,7 @@
         const pathUrl = v7State.transport === "relay"
           ? `/lan/sessions/${v7State.sessionId}/submit`
           : `/v1/sessions/${v7State.sessionId}/submit`;
-        const payload = { lease_id: v7State.leaseId, answers: v7State.answers, essay_answers: v7State.essayAnswers };
+        const payload = { lease_id: v7State.leaseId, answers: v7State.answers, essay_answers: v7State.essayAnswers, ...(v7State.shield ? v7State.shield.getDeltaPayload() : {}) };
         if (queueTicket) payload.queue_ticket = queueTicket;
         try {
           const res = await v7Api("POST", pathUrl, payload);
@@ -540,6 +614,7 @@
             shift_no: Number($("v7ShiftNo").value || 1),
             student_sbd: sbd,
             class_id: classId,
+            room_beacon: ($("v7RoomBeacon") && $("v7RoomBeacon").value.trim()) || undefined,
             queue_ticket: savedTicket || undefined
           };
           let res = await v7Api("POST", pathUrl, reqBody);
@@ -590,6 +665,9 @@
           v7State.durationMin = Number(res.duration_min || 45);
           v7State.deadlineMs = Number(res.server_deadline_ms || (Date.now() + v7State.durationMin * 60000));
           v7State.watermark = res.watermark_code || "";
+          v7State.securityPolicy = res.security_policy || null;
+          v7State.hbNonce = res.hb_nonce || "";
+          v7State.honeypotSnippet = res.honeypot_snippet || "";
           v7State.questions = res.questions || [];
           saveActiveSessionMeta();
           persistLocalDraft();

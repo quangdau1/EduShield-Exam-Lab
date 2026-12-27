@@ -24,6 +24,19 @@ import { mergeCompositeAnswer, processScanBatch, evaluateEssayJobAsync } from ".
 import { FirebaseAuthBridge } from "./firebase-auth.js";
 import { createConfiguredStorage } from "./store-factory.js";
 import { recomputeVaultItemAnalytics } from "./analytics.js";
+import {
+  buildSecurityPolicy,
+  publicSecurityPolicy,
+  computeRollingBeacon,
+  verifyRollingBeacon,
+  isIpInAllowlist,
+  verifySebHeader,
+  generateHbNonce,
+  generateSessionHoneypot,
+  checkHoneypotHit,
+  mergeEvidenceDelta
+} from "./integrity-v87.js";
+import { runVaultPsychometrics, extractSessionMetrics, computeUpdatedBaseline } from "./psychometrics-v87.js";
 
 const DEFAULT_SCORING_POLICY = {
   mc_pts: 0.25,
@@ -294,6 +307,20 @@ export function createCloudCoreServer({
         if (!cachedRoom || cachedRoom.exp <= Date.now()) {
           cacheSetBounded(releasedRoomCache, rcCacheKey, { exp: Date.now() + 30 * 1000, vault });
         }
+        const secPol = (vault.policy_snapshot && vault.policy_snapshot.security_policy) || null;
+        const addEnh = (secPol && secPol.additive_enhancements) || {};
+        if (addEnh.subnet_allowlist && addEnh.subnet_allowlist.length > 0 && !isIpInAllowlist(clientIp, addEnh.subnet_allowlist)) {
+          return sendJson(403, { error: "CLIENT_SUBNET_NOT_ALLOWED" });
+        }
+        if (addEnh.require_seb_config_key_hash && !verifySebHeader(req.headers, addEnh.require_seb_config_key_hash)) {
+          return sendJson(403, { error: "SEB_CONFIG_KEY_REQUIRED" });
+        }
+        if (addEnh.rolling_beacon_30s && !body.queue_ticket) {
+          if (!verifyRollingBeacon(secPol.beacon_secret, vault.vault_id, shiftNo, body.room_beacon)) {
+            failLimiter.recordFailure(rlKey);
+            return sendJson(403, { error: "INVALID_OR_EXPIRED_ROOM_BEACON" });
+          }
+        }
         const qPol = normalizeQueuePolicy(vault.queue_policy || (vault.seal_manifest && vault.seal_manifest.queue_policy));
         setCacheWithCap(vaultQueuePolicyCache, vault.vault_id, { exp: Date.now() + 60 * 1000, policy: qPol }, 2000);
         const jGate = queueGate.evaluate({
@@ -375,6 +402,19 @@ export function createCloudCoreServer({
           server_deadline_ms: serverDeadlineMs,
           active_lease_id: leaseId
         }, 12000);
+        const initHbNonce = generateHbNonce();
+        const hpObj = (addEnh.ai_dom_honeypot !== false && body.screen_reader_exempt !== true)
+          ? generateSessionHoneypot(sessionId, sbd)
+          : { token: "", snippet: "" };
+        await store.upsertEvidenceLedger(jCtx, {
+          session_id: sessionId,
+          vault_id: vault.vault_id,
+          student_sbd: sbd,
+          last_ev_seq: 0,
+          last_ev_head: "GENESIS",
+          expected_hb_nonce: initHbNonce,
+          honeypot_token: hpObj.token
+        });
         const student_token = signJwt({ ...jCtx, bound_session_id: sessionId }, jwtSecret, Math.max(3600, durationMin * 60 + 1800));
         return sendJson(201, {
           ok: true,
@@ -392,6 +432,9 @@ export function createCloudCoreServer({
           duration_sec: durationMin * 60,
           server_deadline_ms: serverDeadlineMs,
           queue_policy: qPol,
+          security_policy: publicSecurityPolicy(secPol),
+          hb_nonce: initHbNonce,
+          honeypot_snippet: hpObj.snippet,
           questions: chosenCode.clean_questions
         });
       }
@@ -789,7 +832,8 @@ export function createCloudCoreServer({
           duration_min: Number(body.duration_min || 45),
           strict_exam_no_phone: body.strict_exam_no_phone !== false,
           essay_grading_mode: body.essay_grading_mode || "AI_DRAFT_HUMAN_APPROVE",
-          grace_sync_sec: Number(body.grace_sync_sec ?? 120)
+          grace_sync_sec: Number(body.grace_sync_sec ?? 120),
+          security_policy: buildSecurityPolicy(body)
         };
 
         const vaultId = crypto.randomUUID();
@@ -959,6 +1003,101 @@ export function createCloudCoreServer({
         return sendJson(200, { ok: true, vault_id: vaultId, queue_policy: qp });
       }
 
+      // ---- v8.7: ROLLING BEACON 30s, PSYCHOMETRICS & PENDING_VERIFICATION ----
+      const isStudentOnly = Array.isArray(ctx.scopes) && ctx.scopes.length > 0 && ctx.scopes.every(s => s === "student");
+
+      if (m === "GET" && /^\/v1\/vaults\/[^/]+\/beacon$/.test(p)) {
+        if (isStudentOnly) return sendJson(403, { error: "FORBIDDEN_STUDENT_ROLE" });
+        const vaultId = p.split("/")[3];
+        const vault = await store.getVault(ctx, vaultId);
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
+        const secPol = (vault.policy_snapshot && vault.policy_snapshot.security_policy) || buildSecurityPolicy({});
+        const shiftNo = Number(url.searchParams.get("shift_no") || 1);
+        const bc = computeRollingBeacon(secPol.beacon_secret, vault.vault_id, shiftNo);
+        return sendJson(200, { ok: true, vault_id: vault.vault_id, shift_no: shiftNo, enabled: Boolean(secPol.additive_enhancements?.rolling_beacon_30s), ...bc });
+      }
+
+      if (m === "POST" && /^\/v1\/vaults\/[^/]+\/psychometrics\/run$/.test(p)) {
+        if (isStudentOnly) return sendJson(403, { error: "FORBIDDEN_STUDENT_ROLE" });
+        const vaultId = p.split("/")[3];
+        const vault = await store.getVault(ctx, vaultId);
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
+        const body = await readJsonBody(req);
+        const subjectCode = String(body.subject_code || "ALL").trim().toUpperCase();
+        const [sessions, submissions, ledgers, baselines, qMetas] = await Promise.all([
+          store.listSessions(ctx, { vault_id: vaultId }),
+          store.listSubmissions(ctx, { vault_id: vaultId }),
+          store.listEvidenceByVault(ctx, vaultId),
+          store.listBaselinesBySchool(ctx, subjectCode),
+          store.listQbankMeta(ctx, {})
+        ]);
+        const bloomByQid = {};
+        for (const qm of (qMetas || [])) {
+          if (qm && qm.id && qm.taxonomy_tags && qm.taxonomy_tags.bloom) bloomByQid[qm.id] = qm.taxonomy_tags.bloom;
+        }
+        const psy = runVaultPsychometrics({ vaultId, subjectCode, sessions, submissions, ledgers, baselines, bloomByQid });
+        const savedCases = [];
+        for (const vc of psy.casesToUpsert) {
+          savedCases.push(await store.upsertVerificationCase(ctx, vc));
+        }
+        if (body.update_baselines !== false) {
+          for (const bl of psy.cleanBaselines) {
+            await store.upsertStudentBaseline(ctx, bl);
+          }
+        }
+        await store.appendAudit(ctx, "PSYCHOMETRICS_RUN_V87", vaultId, {
+          submissions: submissions.length,
+          flagged_cases: savedCases.length,
+          baselines_updated: psy.cleanBaselines.length
+        });
+        return sendJson(200, { ok: true, vault_id: vaultId, total_analyzed: submissions.length, flagged_count: savedCases.length, cases: savedCases, report: psy.report });
+      }
+
+      if (m === "GET" && p === "/v1/verification-cases") {
+        if (isStudentOnly) return sendJson(403, { error: "FORBIDDEN_STUDENT_ROLE" });
+        const vaultId = url.searchParams.get("vault_id") || undefined;
+        const status = url.searchParams.get("status") || undefined;
+        const list = await store.listVerificationCases(ctx, { vault_id: vaultId, status });
+        const enriched = await Promise.all(list.map(async vc => {
+          const led = await store.getEvidenceLedger(ctx, vc.session_id);
+          return { ...vc, evidence_summary: led ? { last_ev_seq: led.last_ev_seq, last_ev_head: led.last_ev_head, tamper_flag: led.tamper_flag, honeypot_hit: led.honeypot_hit, violations_count: led.violations_count, stale_photo_count: led.stale_photo_count, events_compact: led.events_compact } : null };
+        }));
+        return sendJson(200, { ok: true, count: enriched.length, cases: enriched });
+      }
+
+      if (m === "POST" && /^\/v1\/verification-cases\/[^/]+\/resolve$/.test(p)) {
+        if (isStudentOnly) return sendJson(403, { error: "FORBIDDEN_STUDENT_ROLE" });
+        const caseId = p.split("/")[3];
+        const body = await readJsonBody(req);
+        const nextStatus = String(body.status || "").trim().toUpperCase();
+        if (!["VERIFIED_CLEARED", "CONFIRMED_VIOLATION", "RETEST_REQUIRED"].includes(nextStatus)) {
+          return sendJson(400, { error: "INVALID_VERIFICATION_STATUS" });
+        }
+        const resolved = await store.resolveVerificationCase(ctx, caseId, {
+          status: nextStatus,
+          defense_note: body.defense_note || "",
+          resolved_by_uid: ctx.uid
+        });
+        if (!resolved) return sendJson(404, { error: "VERIFICATION_CASE_NOT_FOUND" });
+        if (nextStatus === "VERIFIED_CLEARED") {
+          try {
+            const [subs, sess, led, prevBase] = await Promise.all([
+              store.listSubmissions(ctx, { vault_id: resolved.vault_id }),
+              store.getSession(ctx, resolved.session_id),
+              store.getEvidenceLedger(ctx, resolved.session_id),
+              store.getStudentBaseline(ctx, resolved.student_sbd, body.subject_code || "ALL")
+            ]);
+            const sub = (subs || []).find(x => x.session_id === resolved.session_id);
+            if (sub) {
+              const met = extractSessionMetrics({ submission: sub, session: sess, ledger: led });
+              await store.upsertStudentBaseline(ctx, computeUpdatedBaseline(prevBase, resolved.student_sbd, body.subject_code || "ALL", met));
+            }
+          } catch {}
+        }
+        await store.appendAudit(ctx, "VERIFICATION_CASE_RESOLVED", caseId, { status: nextStatus, session_id: resolved.session_id, sbd: resolved.student_sbd });
+        return sendJson(200, { ok: true, case: resolved });
+      }
+
       if (m === "GET" && /^\/v1\/vaults\/[^/]+\/queue-status$/.test(p)) {
         const vaultId = p.split("/")[3];
         const vault = await store.getVault(ctx, vaultId);
@@ -1108,7 +1247,17 @@ export function createCloudCoreServer({
         sess.last_heartbeat_at = new Date().toISOString();
         sess.answered_count = Object.keys(sess.draft_answers || {}).length + Object.keys(sess.draft_essay_answers || {}).length;
         await store.saveSession(ctx, sess);
-        return sendJson(200, { ok: true, extra_time_sec: sess.extra_time_sec, server_deadline_ms: sess.server_deadline_ms || null, answered_count: sess.answered_count });
+        let evAckSeq = 0, nextHbNonce = "", tamperFlag = false, liveRisk = 0;
+        if (body.ev_delta || body.item_ms_delta || body.item_ts_delta || body.essay_tel || body.stale_photo_delta || body.hb_nonce) {
+          const prevLed = await store.getEvidenceLedger(ctx, sessionId);
+          const mergedLed = mergeEvidenceDelta(prevLed, sessionId, sess.vault_id, sess.student_sbd, body);
+          const savedLed = await store.upsertEvidenceLedger(ctx, mergedLed);
+          evAckSeq = savedLed.last_ev_seq;
+          nextHbNonce = savedLed.expected_hb_nonce;
+          tamperFlag = savedLed.tamper_flag;
+          liveRisk = Number(savedLed.risk_summary?.live_risk || 0);
+        }
+        return sendJson(200, { ok: true, extra_time_sec: sess.extra_time_sec, server_deadline_ms: sess.server_deadline_ms || null, answered_count: sess.answered_count, ev_ack_seq: evAckSeq, next_hb_nonce: nextHbNonce, tamper_flag: tamperFlag, live_risk: liveRisk });
       }
 
       // ---- v7.8: KHOI PHUC PHIEN SAU KHI F5 (CHI KHI KHOP ACTIVE LEASE_ID) ----
@@ -1308,6 +1457,8 @@ export function createCloudCoreServer({
           studentAnswers: finalAnswers
         });
 
+        sess.draft_answers = finalAnswers;
+        sess.answered_count = Object.keys(finalAnswers || {}).length;
         sess.status = "SUBMITTED";
         sess.submitted_at = new Date().toISOString();
         await store.saveSession(ctx, sess);
@@ -1333,7 +1484,39 @@ export function createCloudCoreServer({
             await store.saveEssayAnswer(ctx, { vault_id: sess.vault_id, submission_id: sub.submission_id, phach_id: phachId, question_id: qid, composite_answer: merged, grace_synced: false });
           }
         }
-        await store.appendAudit(ctx, "SESSION_SUBMITTED", sub.submission_id, { phach_id: phachId, total_score: sub.total_score });
+        let __verifStatus = "CLEAR";
+        try {
+          let __led = await store.getEvidenceLedger(ctx, sessionId);
+          if (body.ev_delta || body.item_ms_delta || body.item_ts_delta || body.essay_tel || body.stale_photo_delta) {
+            __led = mergeEvidenceDelta(__led, sessionId, sess.vault_id, sess.student_sbd, body);
+          }
+          const __hpHit = Boolean(__led && __led.honeypot_token && checkHoneypotHit(__effEssays, finalAnswers, __led.honeypot_token));
+          if (__led) {
+            if (__hpHit) {
+              __led.honeypot_hit = true;
+              __led.risk_summary = { ...(__led.risk_summary || {}), honeypot_hit: true, live_risk: Math.min(100, Number(__led.risk_summary?.live_risk || 0) + 85) };
+            }
+            __led = await store.upsertEvidenceLedger(ctx, __led);
+            const __directSigs = [];
+            if (__led.honeypot_hit) __directSigs.push("AI_HONEYPOT_HIT");
+            if (__led.tamper_flag) __directSigs.push("EVIDENCE_CHAIN_TAMPERED");
+            if (Number(__led.violations_count || 0) >= 2) __directSigs.push("HARD_LOCK_VIOLATIONS_" + __led.violations_count);
+            if (__directSigs.length > 0) {
+              __verifStatus = "PENDING_VERIFICATION";
+              await store.upsertVerificationCase(ctx, {
+                vault_id: sess.vault_id,
+                session_id: sessionId,
+                phach_id: phachId,
+                student_sbd: sess.student_sbd,
+                status: "PENDING_VERIFICATION",
+                composite_risk: Math.min(100, Math.max(70, Number(__led.risk_summary?.live_risk || 75))),
+                trigger_signals: __directSigs,
+                psychometric: { live_trigger: true }
+              });
+            }
+          }
+        } catch {}
+        await store.appendAudit(ctx, "SESSION_SUBMITTED", sub.submission_id, { phach_id: phachId, total_score: sub.total_score, verification_status: __verifStatus });
         let __streamQueued = 0;
         try {
           const __autoStream = Boolean(vault && (vault.auto_stream_grading || (vault.seal_manifest && vault.seal_manifest.auto_stream_grading)));
@@ -1361,7 +1544,7 @@ export function createCloudCoreServer({
             }
           }
         } catch {}
-        return sendJson(200, { ok: true, idempotent: false, late_submission: lateSubmission, submission: sub, stream_queued_count: __streamQueued, stream_graded_count: __streamQueued, async_grading: true });
+        return sendJson(200, { ok: true, idempotent: false, late_submission: lateSubmission, verification_status: __verifStatus, submission: sub, stream_queued_count: __streamQueued, stream_graded_count: __streamQueued, async_grading: true });
         } finally { submittingLocks.delete(sessionId); __unlockSub(); }
       }
 

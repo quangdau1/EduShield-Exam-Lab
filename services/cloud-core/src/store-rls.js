@@ -25,6 +25,9 @@ export class MemoryRlsStore {
     this.scanBatches = new Map();   // batch_id -> scan batch
     this.gradingAnchors = new Map();// `${school_id}:${vault_id}:${question_id}` -> anchors[]
     this.gradingJobs = new Map();   // `${school_id}:${phach_id}:${question_id}` -> job
+    this.evidenceLedgers = new Map();     // `${school_id}:${session_id}` -> ledger
+    this.behaviorBaselines = new Map();   // `${school_id}:${sbd}:${subject}` -> baseline
+    this.verificationCases = new Map();   // `${school_id}:${case_id}` -> case
     this.auditLogs = [];            // append-only frozen entries
   }
 
@@ -472,6 +475,152 @@ export class MemoryRlsStore {
       out.push(this._clone(j));
     }
     return out;
+  }
+
+  // ---- v8.7: EVIDENCE LEDGER, BEHAVIOR BASELINES & VERIFICATION CASES ----
+  getEvidenceLedger(ctx, sessionId) {
+    const school_id = this._requireSchool(ctx);
+    return this._clone(this.evidenceLedgers.get(`${school_id}:${sessionId}`) || null);
+  }
+
+  upsertEvidenceLedger(ctx, ledger) {
+    const school_id = this._requireSchool(ctx);
+    const key = `${school_id}:${ledger.session_id}`;
+    const prev = this.evidenceLedgers.get(key) || {};
+    const rec = {
+      ...prev,
+      ...ledger,
+      school_id,
+      last_ev_seq: Number(ledger.last_ev_seq ?? prev.last_ev_seq ?? 0),
+      last_ev_head: String(ledger.last_ev_head ?? prev.last_ev_head ?? "GENESIS"),
+      expected_hb_nonce: String(ledger.expected_hb_nonce ?? prev.expected_hb_nonce ?? ""),
+      hb_missed_nonce_cnt: Number(ledger.hb_missed_nonce_cnt ?? prev.hb_missed_nonce_cnt ?? 0),
+      tamper_flag: Boolean(ledger.tamper_flag ?? prev.tamper_flag ?? false),
+      honeypot_token: String(ledger.honeypot_token ?? prev.honeypot_token ?? ""),
+      honeypot_hit: Boolean(ledger.honeypot_hit ?? prev.honeypot_hit ?? false),
+      stale_photo_count: Number(ledger.stale_photo_count ?? prev.stale_photo_count ?? 0),
+      violations_count: Number(ledger.violations_count ?? prev.violations_count ?? 0),
+      away_total_ms: Number(ledger.away_total_ms ?? prev.away_total_ms ?? 0),
+      events_compact: Array.isArray(ledger.events_compact) ? ledger.events_compact : (prev.events_compact || []),
+      item_timings: ledger.item_timings || prev.item_timings || {},
+      essay_vector: ledger.essay_vector || prev.essay_vector || {},
+      risk_summary: ledger.risk_summary || prev.risk_summary || {},
+      updated_at: new Date().toISOString()
+    };
+    this.evidenceLedgers.set(key, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listEvidenceByVault(ctx, vaultId) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const row of this.evidenceLedgers.values()) {
+      if (row.school_id !== school_id) continue;
+      if (vaultId && row.vault_id !== vaultId) continue;
+      out.push(this._clone(row));
+    }
+    return out;
+  }
+
+  getStudentBaseline(ctx, studentSbd, subjectCode = "ALL") {
+    const school_id = this._requireSchool(ctx);
+    const key = `${school_id}:${String(studentSbd || "").trim().toUpperCase()}:${String(subjectCode || "ALL").trim().toUpperCase()}`;
+    return this._clone(this.behaviorBaselines.get(key) || null);
+  }
+
+  upsertStudentBaseline(ctx, baseline) {
+    const school_id = this._requireSchool(ctx);
+    const sbdUp = String(baseline.student_sbd || "").trim().toUpperCase();
+    const subUp = String(baseline.subject_code || "ALL").trim().toUpperCase();
+    const key = `${school_id}:${sbdUp}:${subUp}`;
+    const rec = {
+      school_id,
+      student_sbd: sbdUp,
+      subject_code: subUp,
+      exams_completed: Number(baseline.exams_completed || 0),
+      ewma_sec_nb: Number(baseline.ewma_sec_nb || 0),
+      ewma_sec_th: Number(baseline.ewma_sec_th || 0),
+      ewma_sec_vd: Number(baseline.ewma_sec_vd || 0),
+      ewma_sec_vdc: Number(baseline.ewma_sec_vdc || 0),
+      ewma_acc_nb: Number(baseline.ewma_acc_nb || 0),
+      ewma_acc_th: Number(baseline.ewma_acc_th || 0),
+      ewma_acc_vd: Number(baseline.ewma_acc_vd || 0),
+      ewma_acc_vdc: Number(baseline.ewma_acc_vdc || 0),
+      ewma_wpm: Number(baseline.ewma_wpm || 0),
+      ewma_bs_ratio: Number(baseline.ewma_bs_ratio || 0),
+      updated_at: new Date().toISOString()
+    };
+    this.behaviorBaselines.set(key, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listBaselinesBySchool(ctx, subjectCode = "") {
+    const school_id = this._requireSchool(ctx);
+    const subUp = subjectCode ? String(subjectCode).trim().toUpperCase() : "";
+    const out = [];
+    for (const row of this.behaviorBaselines.values()) {
+      if (row.school_id !== school_id) continue;
+      if (subUp && row.subject_code !== subUp) continue;
+      out.push(this._clone(row));
+    }
+    return out;
+  }
+
+  upsertVerificationCase(ctx, vCase) {
+    const school_id = this._requireSchool(ctx);
+    let existingKey = null;
+    for (const [k, row] of this.verificationCases.entries()) {
+      if (row.school_id === school_id && row.session_id === vCase.session_id) { existingKey = k; break; }
+    }
+    const prev = existingKey ? this.verificationCases.get(existingKey) : null;
+    const caseId = prev ? prev.case_id : (vCase.case_id || ("VC-" + crypto.randomUUID().slice(0, 12).toUpperCase()));
+    const rec = {
+      school_id,
+      case_id: caseId,
+      vault_id: vCase.vault_id || (prev && prev.vault_id) || "",
+      session_id: vCase.session_id,
+      phach_id: vCase.phach_id || (prev && prev.phach_id) || "",
+      student_sbd: vCase.student_sbd || (prev && prev.student_sbd) || "",
+      status: vCase.status || (prev && prev.status) || "PENDING_VERIFICATION",
+      composite_risk: Number(vCase.composite_risk ?? (prev && prev.composite_risk) ?? 0),
+      trigger_signals: Array.isArray(vCase.trigger_signals) ? vCase.trigger_signals : ((prev && prev.trigger_signals) || []),
+      psychometric: vCase.psychometric || (prev && prev.psychometric) || {},
+      defense_note: String(vCase.defense_note ?? (prev && prev.defense_note) ?? ""),
+      resolved_by_uid: String(vCase.resolved_by_uid ?? (prev && prev.resolved_by_uid) ?? ""),
+      resolved_at: vCase.resolved_at !== undefined ? vCase.resolved_at : ((prev && prev.resolved_at) || null),
+      created_at: (prev && prev.created_at) || new Date().toISOString()
+    };
+    this.verificationCases.set(`${school_id}:${caseId}`, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listVerificationCases(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const row of this.verificationCases.values()) {
+      if (row.school_id !== school_id) continue;
+      if (filters.vault_id && row.vault_id !== filters.vault_id) continue;
+      if (filters.status && row.status !== filters.status) continue;
+      if (filters.session_id && row.session_id !== filters.session_id) continue;
+      out.push(this._clone(row));
+    }
+    return out.sort((a, b) => Number(b.composite_risk || 0) - Number(a.composite_risk || 0));
+  }
+
+  resolveVerificationCase(ctx, caseId, patch = {}) {
+    const school_id = this._requireSchool(ctx);
+    const key = `${school_id}:${caseId}`;
+    const prev = this.verificationCases.get(key);
+    if (!prev) return null;
+    const rec = {
+      ...prev,
+      status: patch.status || prev.status,
+      defense_note: patch.defense_note !== undefined ? String(patch.defense_note) : prev.defense_note,
+      resolved_by_uid: String(patch.resolved_by_uid || ctx.uid || ""),
+      resolved_at: new Date().toISOString()
+    };
+    this.verificationCases.set(key, this._clone(rec));
+    return this._clone(rec);
   }
 
 }
@@ -1061,4 +1210,207 @@ export class PostgresRlsStore {
       return (r.rows || []).map(row => this._hydratePgGradingJob(row));
     });
   }
+
+  // ---- v8.7: EVIDENCE LEDGER, BEHAVIOR BASELINES & VERIFICATION CASES (POSTGRESQL 16 + FORCE RLS) ----
+  _hydratePgEvidence(row) {
+    if (!row) return null;
+    return {
+      school_id: row.school_id,
+      session_id: row.session_id,
+      vault_id: row.vault_id,
+      student_sbd: row.student_sbd,
+      last_ev_seq: Number(row.last_ev_seq || 0),
+      last_ev_head: row.last_ev_head || "GENESIS",
+      expected_hb_nonce: row.expected_hb_nonce || "",
+      hb_missed_nonce_cnt: Number(row.hb_missed_nonce_cnt || 0),
+      tamper_flag: Boolean(row.tamper_flag),
+      honeypot_token: row.honeypot_token || "",
+      honeypot_hit: Boolean(row.honeypot_hit),
+      stale_photo_count: Number(row.stale_photo_count || 0),
+      violations_count: Number(row.violations_count || 0),
+      away_total_ms: Number(row.away_total_ms || 0),
+      events_compact: Array.isArray(row.events_compact_json) ? row.events_compact_json : [],
+      item_timings: row.item_timings_json || {},
+      essay_vector: row.essay_vector_json || {},
+      risk_summary: row.risk_summary_json || {},
+      updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+    };
+  }
+
+  async getEvidenceLedger(ctx, sessionId) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM session_evidence_ledger WHERE school_id = $1 AND session_id = $2", [sid, String(sessionId)]);
+      return this._hydratePgEvidence(r.rows && r.rows[0]);
+    });
+  }
+
+  async upsertEvidenceLedger(ctx, ledger) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const sql = buildUpsertSql("session_evidence_ledger") + ", updated_at = now() RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        String(ledger.session_id),
+        String(ledger.vault_id || ""),
+        String(ledger.student_sbd || ""),
+        Number(ledger.last_ev_seq || 0),
+        String(ledger.last_ev_head || "GENESIS"),
+        String(ledger.expected_hb_nonce || ""),
+        Number(ledger.hb_missed_nonce_cnt || 0),
+        Boolean(ledger.tamper_flag),
+        String(ledger.honeypot_token || ""),
+        Boolean(ledger.honeypot_hit),
+        Number(ledger.stale_photo_count || 0),
+        Number(ledger.violations_count || 0),
+        Number(ledger.away_total_ms || 0),
+        JSON.stringify(Array.isArray(ledger.events_compact) ? ledger.events_compact : []),
+        JSON.stringify(ledger.item_timings || {}),
+        JSON.stringify(ledger.essay_vector || {}),
+        JSON.stringify(ledger.risk_summary || {})
+      ]);
+      return this._hydratePgEvidence(r.rows && r.rows[0]);
+    });
+  }
+
+  async listEvidenceByVault(ctx, vaultId) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (vaultId) { args.push(String(vaultId)); where.push("vault_id = $" + args.length); }
+      const r = await c.query("SELECT * FROM session_evidence_ledger WHERE " + where.join(" AND "), args);
+      return (r.rows || []).map(row => this._hydratePgEvidence(row));
+    });
+  }
+
+  _hydratePgBaseline(row) {
+    if (!row) return null;
+    return {
+      school_id: row.school_id,
+      student_sbd: row.student_sbd,
+      subject_code: row.subject_code,
+      exams_completed: Number(row.exams_completed || 0),
+      ewma_sec_nb: Number(row.ewma_sec_nb || 0),
+      ewma_sec_th: Number(row.ewma_sec_th || 0),
+      ewma_sec_vd: Number(row.ewma_sec_vd || 0),
+      ewma_sec_vdc: Number(row.ewma_sec_vdc || 0),
+      ewma_acc_nb: Number(row.ewma_acc_nb || 0),
+      ewma_acc_th: Number(row.ewma_acc_th || 0),
+      ewma_acc_vd: Number(row.ewma_acc_vd || 0),
+      ewma_acc_vdc: Number(row.ewma_acc_vdc || 0),
+      ewma_wpm: Number(row.ewma_wpm || 0),
+      ewma_bs_ratio: Number(row.ewma_bs_ratio || 0),
+      updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null
+    };
+  }
+
+  async getStudentBaseline(ctx, studentSbd, subjectCode = "ALL") {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query(
+        "SELECT * FROM student_behavior_baselines WHERE school_id = $1 AND student_sbd = $2 AND subject_code = $3",
+        [sid, String(studentSbd || "").trim().toUpperCase(), String(subjectCode || "ALL").trim().toUpperCase()]
+      );
+      return this._hydratePgBaseline(r.rows && r.rows[0]);
+    });
+  }
+
+  async upsertStudentBaseline(ctx, baseline) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const sql = buildUpsertSql("student_behavior_baselines") + ", updated_at = now() RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        String(baseline.student_sbd || "").trim().toUpperCase(),
+        String(baseline.subject_code || "ALL").trim().toUpperCase(),
+        Number(baseline.exams_completed || 0),
+        Number(baseline.ewma_sec_nb || 0),
+        Number(baseline.ewma_sec_th || 0),
+        Number(baseline.ewma_sec_vd || 0),
+        Number(baseline.ewma_sec_vdc || 0),
+        Number(baseline.ewma_acc_nb || 0),
+        Number(baseline.ewma_acc_th || 0),
+        Number(baseline.ewma_acc_vd || 0),
+        Number(baseline.ewma_acc_vdc || 0),
+        Number(baseline.ewma_wpm || 0),
+        Number(baseline.ewma_bs_ratio || 0)
+      ]);
+      return this._hydratePgBaseline(r.rows && r.rows[0]);
+    });
+  }
+
+  async listBaselinesBySchool(ctx, subjectCode = "") {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (subjectCode) { args.push(String(subjectCode).trim().toUpperCase()); where.push("subject_code = $" + args.length); }
+      const r = await c.query("SELECT * FROM student_behavior_baselines WHERE " + where.join(" AND "), args);
+      return (r.rows || []).map(row => this._hydratePgBaseline(row));
+    });
+  }
+
+  _hydratePgVerificationCase(row) {
+    if (!row) return null;
+    return {
+      school_id: row.school_id,
+      case_id: row.case_id,
+      vault_id: row.vault_id,
+      session_id: row.session_id,
+      phach_id: row.phach_id,
+      student_sbd: row.student_sbd,
+      status: row.status,
+      composite_risk: Number(row.composite_risk || 0),
+      trigger_signals: Array.isArray(row.trigger_signals_json) ? row.trigger_signals_json : [],
+      psychometric: row.psychometric_json || {},
+      defense_note: row.defense_note || "",
+      resolved_by_uid: row.resolved_by_uid || "",
+      resolved_at: row.resolved_at ? new Date(row.resolved_at).toISOString() : null,
+      created_at: row.created_at ? new Date(row.created_at).toISOString() : null
+    };
+  }
+
+  async upsertVerificationCase(ctx, vCase) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const caseId = vCase.case_id || ("VC-" + crypto.randomUUID().slice(0, 12).toUpperCase());
+      const sql = buildUpsertSql("verification_cases") + " RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        caseId,
+        String(vCase.vault_id || ""),
+        String(vCase.session_id),
+        String(vCase.phach_id || ""),
+        String(vCase.student_sbd || ""),
+        vCase.status || "PENDING_VERIFICATION",
+        Number(vCase.composite_risk || 0),
+        JSON.stringify(Array.isArray(vCase.trigger_signals) ? vCase.trigger_signals : []),
+        JSON.stringify(vCase.psychometric || {}),
+        String(vCase.defense_note || ""),
+        String(vCase.resolved_by_uid || ""),
+        vCase.resolved_at || null
+      ]);
+      return this._hydratePgVerificationCase(r.rows && r.rows[0]);
+    });
+  }
+
+  async listVerificationCases(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (filters.vault_id) { args.push(String(filters.vault_id)); where.push("vault_id = $" + args.length); }
+      if (filters.status) { args.push(String(filters.status)); where.push("status = $" + args.length); }
+      if (filters.session_id) { args.push(String(filters.session_id)); where.push("session_id = $" + args.length); }
+      const r = await c.query("SELECT * FROM verification_cases WHERE " + where.join(" AND ") + " ORDER BY composite_risk DESC", args);
+      return (r.rows || []).map(row => this._hydratePgVerificationCase(row));
+    });
+  }
+
+  async resolveVerificationCase(ctx, caseId, patch = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query(
+        `UPDATE verification_cases
+         SET status = $3, defense_note = $4, resolved_by_uid = $5, resolved_at = now()
+         WHERE school_id = $1 AND case_id = $2
+         RETURNING *`,
+        [sid, String(caseId), String(patch.status || "VERIFIED_CLEARED"), String(patch.defense_note || ""), String(patch.resolved_by_uid || ctx.uid || "")]
+      );
+      return this._hydratePgVerificationCase(r.rows && r.rows[0]);
+    });
+  }
+
 }

@@ -162,6 +162,19 @@
             <label style="margin:0;font-size:12px">Nộp bài (s):</label>
             <input id="vSubmitWinSec" type="number" value="0" min="0" max="600" style="width:66px;padding:5px 7px" onchange="document.getElementById('vQueuePreset').value='custom'" />
           </div>
+          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;margin-bottom:8px">
+            <div style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:6px">
+              🛡️ Sàn Bất Biến v8.7 (Bắt buộc bật: Khóa rời tab • Chặn dán/AI burst • Chuỗi băm SHA-256 • Hậu kiểm 5 chỉ số)
+            </div>
+            <div class="v7-row" style="margin-bottom:6px">
+              <label style="margin:0;font-size:12.5px"><input id="vRollingBeacon" type="checkbox" style="width:auto" /> 📡 Mã điểm danh 30s (chống thi hộ từ xa)</label>
+              <label style="margin:0;font-size:12.5px"><input id="vAiHoneypot" type="checkbox" checked style="width:auto" /> 🍯 Bẫy AI Honeypot tự luận</label>
+            </div>
+            <div class="v7-row" style="margin-bottom:0">
+              <input id="vSebHash" placeholder="SEB ConfigKeyHash (để trống nếu thi trình duyệt thường)" style="flex:1;min-width:190px;font-size:12px;padding:5px 8px" />
+              <input id="vSubnetList" placeholder="Dải IP trường (VD: 113.160.*, để trống nếu không giới hạn)" style="flex:1;min-width:190px;font-size:12px;padding:5px 8px" />
+            </div>
+          </div>
           <div class="v7-row">
             <button id="btnAssembleVault" class="btn btn-primary btn-sm">🔐 Lập & Niêm phong Két sắt</button>
             <button id="btnCheckMeta" class="btn btn-outline btn-sm">📋 Kiểm tra kho câu hỏi</button>
@@ -324,6 +337,31 @@
           </div>
           <div id="relayFriendly" class="v7-glass-card">Trạm Đệm LAN giúp phòng máy thi mượt ngay cả khi đứt Internet toàn trường.</div>
           <details class="v7-tech-raw"><summary>🔍 Xem chi tiết JSON Relay</summary><div id="relayOut" class="v7-out">Chưa thao tác Campus Relay.</div></details>
+        </div>
+      </div>
+
+      <div class="v7-grid2" style="margin-top:12px">
+        <div class="card">
+          <h3 style="margin-top:0">📡 Mã Điểm Danh Phòng Thi Xoay Vòng 30s (Chống Thi Hộ)</h3>
+          <div class="v7-row">
+            <button id="btnLoadBeacon" type="button" class="btn btn-primary btn-sm">🔄 Lấy mã Beacon 30s</button>
+            <label style="margin:0;font-size:12.5px"><input id="chkBeaconAuto" type="checkbox" style="width:auto" /> ⏱️ Tự động xoay 30s (chiếu bảng)</label>
+          </div>
+          <div style="background:#0f172a;color:#f8fafc;border-radius:12px;padding:16px;text-align:center;margin-top:6px">
+            <div style="font-size:12px;color:#94a3b8;font-weight:700">MÃ XÁC THỰC HIỆN DIỆN TRONG PHÒNG THI</div>
+            <div id="beaconCodeBig" style="font-size:42px;font-weight:900;letter-spacing:8px;color:#38bdf8;margin:6px 0">------</div>
+            <div id="beaconTtlHint" style="font-size:12.5px;color:#cbd5e1">Bấm "Lấy mã Beacon 30s" sau khi chọn Két sắt & Ca thi.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0">⚖️ Hậu kiểm Tâm trắc 5 Chỉ số & Bảo vệ Điểm 2 Phút</h3>
+          <div class="v7-row">
+            <button id="btnRunPsychometrics" type="button" class="btn btn-primary btn-sm">🧠 Chạy Hậu kiểm 5 Chỉ số</button>
+            <button id="btnLoadVerifCases" type="button" class="btn btn-outline btn-sm">📋 Tải DS Chờ xác thực</button>
+          </div>
+          <div id="verifSummaryBox" class="v7-glass-card" style="font-size:12.5px">Hệ thống tự động phát hiện Bẫy AI Honeypot, giả mạo chuỗi băm, Time-Z, nghịch lý Guttman, trùng đáp án sai, đồng pha thời gian & lệch Hồ sơ dọc cá nhân.</div>
+          <div id="verifCasesWrap" style="margin-top:8px;font-size:12.5px;max-height:290px;overflow:auto"></div>
         </div>
       </div>
     </section>
@@ -636,6 +674,16 @@
           duration_min: Number($("vDur").value || 45),
           auto_stream_grading: $("vAutoStream").checked,
           is_drill: nextAssembleIsDrill,
+          exam_mode_type: "assessment",
+          security_policy: {
+            exam_mode_type: "assessment",
+            additive_enhancements: {
+              rolling_beacon_30s: Boolean($("vRollingBeacon") && $("vRollingBeacon").checked),
+              ai_dom_honeypot: Boolean(!$("vAiHoneypot") || $("vAiHoneypot").checked),
+              require_seb_config_key_hash: ($("vSebHash") ? $("vSebHash").value.trim() : ""),
+              subnet_allowlist: ($("vSubnetList") ? $("vSubnetList").value.split(",").map(s => s.trim()).filter(Boolean) : [])
+            }
+          },
           cells
         });
         currentSchoolId = r.school_id || currentSchoolId;
@@ -906,6 +954,103 @@
         };
         refreshTimeline();
       } catch (e) { $("prOut").textContent = "LỖI: " + e.message; }
+    };
+
+
+    // ---- v8.7: ROLLING BEACON 30s & HAU KIEM TAM TRAC / PENDING_VERIFICATION ----
+    let beaconPollTimer = null;
+    async function refreshRollingBeacon() {
+      const vid = ($("actVaultId") && $("actVaultId").value.trim()) || currentVaultId;
+      const shiftNo = Number(($("actShiftNo") && $("actShiftNo").value) || 1);
+      if (!vid) {
+        if ($("beaconTtlHint")) $("beaconTtlHint").textContent = "Vui lòng chọn hoặc lập Két sắt trước.";
+        return;
+      }
+      try {
+        const r = await client.getRollingBeacon(vid, shiftNo);
+        if ($("beaconCodeBig")) $("beaconCodeBig").textContent = r.beacon_code || "------";
+        if ($("beaconTtlHint")) {
+          $("beaconTtlHint").textContent = (r.enabled ? "🔒 Đang BẮT BUỘC khi vào phòng" : "ℹ️ Két sắt chưa bật bắt buộc Beacon") +
+            " • Còn hiệu lực " + (r.ttl_sec || 30) + "s (Ca " + shiftNo + ")";
+        }
+      } catch (e) {
+        if ($("beaconTtlHint")) $("beaconTtlHint").textContent = "Lỗi tải Beacon: " + e.message;
+      }
+    }
+    if ($("btnLoadBeacon")) $("btnLoadBeacon").onclick = refreshRollingBeacon;
+    if ($("chkBeaconAuto")) $("chkBeaconAuto").onchange = () => {
+      if (beaconPollTimer) { clearInterval(beaconPollTimer); beaconPollTimer = null; }
+      if ($("chkBeaconAuto").checked) {
+        refreshRollingBeacon();
+        beaconPollTimer = setInterval(() => {
+          if ($("paneProctor") && $("paneProctor").classList.contains("active")) refreshRollingBeacon();
+        }, 5000);
+      }
+    };
+
+    function renderVerifCases(cases = []) {
+      const wrap = $("verifCasesWrap");
+      if (!wrap) return;
+      if (!cases.length) {
+        wrap.innerHTML = '<div style="color:#15803d;font-weight:700">✅ Không có bài thi nào cần xác thực bổ sung.</div>';
+        return;
+      }
+      wrap.innerHTML = cases.map(vc => {
+        const sigs = (vc.trigger_signals || []).map(s => '<span style="display:inline-block;background:#fee2e2;color:#991b1b;padding:1px 6px;border-radius:99px;font-size:11px;font-weight:700;margin:1px">' + escHtml(s) + '</span>').join(" ");
+        const ev = vc.evidence_summary || {};
+        const stBadge = vc.status === "VERIFIED_CLEARED"
+          ? '<span style="color:#15803d;font-weight:800">✅ Đã xác thực đạt</span>'
+          : (vc.status === "CONFIRMED_VIOLATION"
+            ? '<span style="color:#b91c1c;font-weight:800">🚨 Xác nhận vi phạm</span>'
+            : (vc.status === "RETEST_REQUIRED" ? '<span style="color:#b45309;font-weight:800">🔁 Thi lại</span>' : '<span style="color:#1d4ed8;font-weight:800">⏳ Chờ xác thực 2p</span>'));
+        return '<div style="border:1px solid #cbd5e1;border-radius:9px;padding:8px 10px;margin-bottom:6px;background:#fff">' +
+          '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">' +
+            '<div><b>SBD: ' + escHtml(vc.student_sbd) + '</b> • Phách: <code>' + escHtml(vc.phach_id) + '</code> • Rủi ro: <b style="color:#b91c1c">' + Number(vc.composite_risk || 0) + '/100</b></div>' +
+            '<div>' + stBadge + '</div>' +
+          '</div>' +
+          '<div style="margin:4px 0">' + sigs + '</div>' +
+          '<div style="font-size:11.5px;color:#475569;margin-bottom:6px">Chuỗi băm: #' + Number(ev.last_ev_seq || 0) + ' • Tamper=' + (ev.tamper_flag ? 'CÓ' : 'Không') + ' • Honeypot=' + (ev.honeypot_hit ? 'DÍNH' : 'Không') + (vc.defense_note ? (' • Ghi chú: ' + escHtml(vc.defense_note)) : '') + '</div>' +
+          '<div style="display:flex;gap:5px;flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-ok btn-sm js-verif-act" data-cid="' + escHtml(vc.case_id) + '" data-st="VERIFIED_CLEARED">✅ Giữ điểm (Đạt 2p)</button>' +
+            '<button type="button" class="btn btn-danger btn-sm js-verif-act" data-cid="' + escHtml(vc.case_id) + '" data-st="CONFIRMED_VIOLATION">🚨 Xác nhận vi phạm</button>' +
+            '<button type="button" class="btn btn-outline btn-sm js-verif-act" data-cid="' + escHtml(vc.case_id) + '" data-st="RETEST_REQUIRED">🔁 Thi lại</button>' +
+          '</div></div>';
+      }).join("");
+      wrap.querySelectorAll(".js-verif-act").forEach(btn => {
+        btn.onclick = async () => {
+          const cid = btn.dataset.cid;
+          const st = btn.dataset.st;
+          const note = prompt("Nhập ghi chú kết quả đối chất / bảo vệ điểm 2 phút:", st === "VERIFIED_CLEARED" ? "Thí sinh trình bày đúng bước giải trong 2 phút" : "Xác nhận bất thường theo sổ cái chuỗi băm") || "";
+          try {
+            await client.resolveVerificationCase(cid, { status: st, defense_note: note, subject_code: ($("vSubject") && $("vSubject").value.trim().toUpperCase()) || "ALL" });
+            showAlert("Đã cập nhật trạng thái hồ sơ xác thực (" + st + ")", "ok");
+            if ($("btnLoadVerifCases")) $("btnLoadVerifCases").click();
+          } catch (e) { showAlert("Lỗi chốt hồ sơ: " + e.message, "err"); }
+        };
+      });
+    }
+
+    if ($("btnLoadVerifCases")) $("btnLoadVerifCases").onclick = async () => {
+      const vid = ($("actVaultId") && $("actVaultId").value.trim()) || currentVaultId;
+      try {
+        const r = await client.listVerificationCases(vid || "");
+        if ($("verifSummaryBox")) $("verifSummaryBox").innerHTML = "📋 Tìm thấy <b>" + Number(r.count || 0) + " hồ sơ</b> thuộc diện hậu kiểm / chờ xác thực.";
+        renderVerifCases(r.cases || []);
+      } catch (e) { if ($("verifSummaryBox")) $("verifSummaryBox").textContent = "Lỗi tải hồ sơ xác thực: " + e.message; }
+    };
+
+    if ($("btnRunPsychometrics")) $("btnRunPsychometrics").onclick = async () => {
+      const vid = ($("actVaultId") && $("actVaultId").value.trim()) || currentVaultId;
+      if (!vid) return showAlert("Vui lòng chọn Két sắt trước khi chạy hậu kiểm!", "err");
+      try {
+        const subCode = ($("vSubject") && $("vSubject").value.trim().toUpperCase()) || "ALL";
+        const r = await client.runPsychometrics(vid, { subject_code: subCode });
+        if ($("verifSummaryBox")) {
+          $("verifSummaryBox").className = "v7-glass-card " + ((r.flagged_count || 0) > 0 ? "warn" : "ok");
+          $("verifSummaryBox").innerHTML = "🧠 Đã phân tích <b>" + Number(r.total_analyzed || 0) + " bài nộp</b> → Gắn cờ chờ xác thực: <b>" + Number(r.flagged_count || 0) + " bài</b>.";
+        }
+        if ($("btnLoadVerifCases")) $("btnLoadVerifCases").click();
+      } catch (e) { showAlert("Lỗi chạy hậu kiểm tâm trắc: " + e.message, "err"); }
     };
 
     $("btnRelayHealth").onclick = async () => {

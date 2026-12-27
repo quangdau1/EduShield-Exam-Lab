@@ -117,7 +117,12 @@ const syntaxTargets = [
   "tools/check-static.mjs",
   "tools/test-core.mjs",
   "tests/stage_h_clean_shell_v80_gate.mjs",
-  "tests/stage_i_real_postgres_v85_gate.mjs"
+  "tests/stage_i_real_postgres_v85_gate.mjs",
+  "services/cloud-core/src/integrity-v87.js",
+  "services/cloud-core/src/psychometrics-v87.js",
+  "portal/shared/integrity-shield-v87.js",
+  "tests/stage_v87_root_integrity_gate.mjs",
+  "tests/stage_v87_multidevice_browser_gate.mjs"
 ];
 for (const rel of syntaxTargets) {
   const full = path.join(root, rel);
@@ -145,24 +150,26 @@ console.log("  [OK] Toan bo cu phap JS/MJS & index-v2.html hop le.");
 
 if (verify) {
   const gates = [
-    ["1/18", "Golden Corpus Gate", "tests/golden_gate.mjs"],
-    ["2/18", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
-    ["3/18", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
-    ["4/18", "Phase 3 Gate", "tests/phase3_gate.mjs"],
-    ["5/18", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
-    ["6/18", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
-    ["7/18", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
-    ["8/18", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
-    ["9/18", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
-    ["10/18", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
-    ["11/18", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"],
-    ["12/18", "Stage C Managed Cloud Readiness, CORS & Deploy Blueprint Gate (v7.5)", "tests/stage_c_deploy_gate.mjs"],
-    ["13/18", "Stage D v7.6 Glass-Box UX Gate (6-Char Room, Rescue QR, 3-Essay Calibration & VnEdu Copy)", "tests/stage_d_ux_v76_gate.mjs"],
-    ["14/18", "Stage E v7.7 Hardening Gate (Zero-Login QR Join, Async Pool <50ms, N+1=0, LAN ES-XXXX, URL Scrub & RBAC Tabs)", "tests/stage_e_hardening_v77_gate.mjs"],
-    ["15/18", "Stage F v7.8 Resilience & Anti-Cheat Gate (Single-Session, LAN Essay, Idempotent+Deadline, F5 Resume, Rate-Limit & Radar)", "tests/stage_f_resilience_v78_gate.mjs"],
-    ["16/18", "Stage G v7.9 Production Survival Gate (PG Parity + Room Dir, LAN WAL, AI Reconcile, OOM 413, CSV Sanitize & Canvas JPEG)", "tests/stage_g_production_survival_v79_gate.mjs"],
-    ["17/18", "Stage H v8.0 Clean Shell Gate (Static Check, Zero-Firebase exam-v7.html, Multi-Portal CSDL Bo GD&DT/SMAS/K12 & PG Roster)", "tests/stage_h_clean_shell_v80_gate.mjs"],
-    ["18/18", "Stage I v8.5 Real PostgreSQL Engine + FORCE RLS + Concurrency Gate", "tests/stage_i_real_postgres_v85_gate.mjs"]
+    ["1/20", "Golden Corpus Gate", "tests/golden_gate.mjs"],
+    ["2/20", "Browser DOM Gate", "tests/browser_dom_gate.mjs"],
+    ["3/20", "Precheck Gate (12/12)", "tests/precheck_gate.mjs"],
+    ["4/20", "Phase 3 Gate", "tests/phase3_gate.mjs"],
+    ["5/20", "Variant Draw Lock Gate", "tests/variant_draw_gate.mjs"],
+    ["6/20", "Multidisciplinary & Exam DOM Gate (v6.2)", "tests/multidisciplinary_gate.mjs"],
+    ["7/20", "Security, RLS & Cloud Core Gate (v7.0-Core)", "tests/security_isolation_gate.mjs"],
+    ["8/20", "3-Tier Essay Grading, QR Scan & Anchor Calibration Gate (v7.1)", "tests/essay_grading_gate.mjs"],
+    ["9/20", "Scale, Parametric, Stimulus, Item Analytics & Campus Relay Gate (v7.2)", "tests/scale_resilience_gate.mjs"],
+    ["10/20", "Stage A Adapters Gate: Postgres RLS, Firebase RS256, Gemini AI & CAS/S3 (v7.3)", "tests/stage_a_adapters_gate.mjs"],
+    ["11/20", "Stage B UI Chrome E2E Gate (Portal v7 + Exam Room Watermark/Essay/PIN)", "tests/stage_b_ui_gate.mjs"],
+    ["12/20", "Stage C Managed Cloud Readiness, CORS & Deploy Blueprint Gate (v7.5)", "tests/stage_c_deploy_gate.mjs"],
+    ["13/20", "Stage D v7.6 Glass-Box UX Gate (6-Char Room, Rescue QR, 3-Essay Calibration & VnEdu Copy)", "tests/stage_d_ux_v76_gate.mjs"],
+    ["14/20", "Stage E v7.7 Hardening Gate (Zero-Login QR Join, Async Pool <50ms, N+1=0, LAN ES-XXXX, URL Scrub & RBAC Tabs)", "tests/stage_e_hardening_v77_gate.mjs"],
+    ["15/20", "Stage F v7.8 Resilience & Anti-Cheat Gate (Single-Session, LAN Essay, Idempotent+Deadline, F5 Resume, Rate-Limit & Radar)", "tests/stage_f_resilience_v78_gate.mjs"],
+    ["16/20", "Stage G v7.9 Production Survival Gate (PG Parity + Room Dir, LAN WAL, AI Reconcile, OOM 413, CSV Sanitize & Canvas JPEG)", "tests/stage_g_production_survival_v79_gate.mjs"],
+    ["17/20", "Stage H v8.0 Clean Shell Gate (Static Check, Zero-Firebase exam-v7.html, Multi-Portal CSDL Bo GD&DT/SMAS/K12 & PG Roster)", "tests/stage_h_clean_shell_v80_gate.mjs"],
+    ["18/20", "Stage I v8.5 Real PostgreSQL Engine + FORCE RLS + Concurrency Gate", "tests/stage_i_real_postgres_v85_gate.mjs"],
+    ["19/20", "Stage J v8.7 Root Integrity + Evidence SHA-256 Chain + 5 Psychometrics (PostgreSQL 16)", "tests/stage_v87_root_integrity_gate.mjs"],
+    ["20/20", "Stage K v8.7 6-Device Real Browser Anti-Cheat & Anti-AI Gate (Flow A + Flow B)", "tests/stage_v87_multidevice_browser_gate.mjs"]
   ];
   for (const [idx, title, file] of gates) {
     console.log(`\n>>> [${idx}] ${title}...`);
@@ -172,5 +179,5 @@ if (verify) {
       process.exit(1);
     }
   }
-  console.log("\n=== TAT CA 18/18 CONG KIEM DINH DAT 100% ===");
+  console.log("\n=== TAT CA 20/20 CONG KIEM DINH DAT 100% ===");
 }

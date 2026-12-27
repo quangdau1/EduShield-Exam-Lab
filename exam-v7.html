@@ -8,105 +8,14 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
   <link rel="stylesheet" href="./portal/shared/question-view.css">
-  <style>
-    :root { --primary:#0f766e; --primary-dark:#115e59; --bg:#f1f5f9; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#cbd5e1; --danger:#dc2626; --ok:#16a34a; --warn:#b45309; --exam-fs:16px; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:linear-gradient(135deg,#ecfeff 0%,#f1f5f9 55%,#eef2ff 100%); color:var(--text); min-height:100vh; }
-    .join-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px; }
-    .join-card { width:100%; max-width:500px; background:var(--card); border-radius:18px; padding:26px 24px; box-shadow:0 16px 38px rgba(15,23,42,.1); border:1px solid #e2e8f0; }
-    .join-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; }
-    .join-card h1 { margin:0; font-size:22px; color:#0f172a; }
-    .ver-pill { font-size:12px; font-weight:700; background:#ccfbf1; color:#0f766e; padding:4px 10px; border-radius:999px; }
-    .join-card .sub { margin:0 0 16px; font-size:13.5px; color:var(--muted); line-height:1.45; }
-    .v7-panel { background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:14px; }
-    .v7-panel > summary { cursor:pointer; font-weight:700; color:#0f766e; font-size:14.5px; list-style:none; }
-    .v7-grid { display:grid; gap:10px; margin-top:10px; }
-    .field-lbl { display:block; font-size:12.5px; font-weight:700; color:#334155; margin-bottom:4px; }
-    .v7-row { display:grid; grid-template-columns:1fr 1fr 78px; gap:8px; }
-    .v7-flex { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-    input, select { width:100%; padding:11px 12px; border-radius:10px; border:1.5px solid var(--border); font-size:15px; background:#fff; color:var(--text); transition:border-color .15s, box-shadow .15s; }
-    input:focus, select:focus { outline:none; border-color:var(--primary); box-shadow:0 0 0 3px rgba(15,118,110,.15); }
-    #v7VaultId { font-weight:800; letter-spacing:1.2px; text-transform:uppercase; font-size:17px; }
-    .btn-main { width:100%; min-height:48px; padding:12px 16px; border:none; border-radius:12px; background:var(--primary); color:#fff; font-weight:800; font-size:16px; cursor:pointer; transition:background .15s, transform .1s; }
-    .btn-main:hover { background:var(--primary-dark); }
-    .btn-main:active { transform:scale(.99); }
-    .btn-warn { min-height:42px; padding:9px 14px; border:none; border-radius:10px; background:#b45309; color:#fff; font-weight:700; font-size:14px; cursor:pointer; white-space:nowrap; }
-    .sub-box { margin-top:10px; border:1px dashed #cbd5e1; border-radius:12px; padding:10px 12px; background:#fff; }
-    .sub-box summary { cursor:pointer; font-size:13px; font-weight:700; color:#475569; user-select:none; }
-    .sub-box .inner { display:grid; gap:8px; margin-top:10px; }
-    .home-link { display:inline-block; margin-top:14px; font-size:13px; color:#64748b; text-decoration:none; }
-    .home-link:hover { color:#0f766e; text-decoration:underline; }
-
-    #examScreen { display:none; max-width:960px; margin:0 auto; padding-bottom:64px; }
-    .top-hud { position:sticky; top:0; z-index:45; background:#0f172a; color:#f8fafc; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; box-shadow:0 3px 14px rgba(0,0,0,.18); }
-    .hud-left { display:flex; flex-direction:column; gap:2px; min-width:180px; }
-    .hud-meta { font-size:12.5px; color:#cbd5e1; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .hud-right { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .hud-badge { background:#1e293b; border:1px solid #334155; padding:6px 12px; border-radius:999px; font-weight:800; font-size:16px; font-variant-numeric:tabular-nums; }
-    .hud-fs-btn { background:#1e293b; color:#e2e8f0; border:1px solid #475569; border-radius:8px; padding:6px 10px; font-weight:700; font-size:13px; cursor:pointer; min-height:36px; }
-    .btn-submit { background:#059669; color:#fff; border:none; border-radius:10px; padding:8px 16px; min-height:40px; font-weight:800; font-size:14.5px; cursor:pointer; }
-    .btn-submit:hover { background:#047857; }
-    .btn-submit:disabled { opacity:.6; cursor:not-allowed; }
-
-    .palette-bar { position:sticky; top:60px; z-index:40; background:#ffffffef; backdrop-filter:blur(6px); border-bottom:1px solid #e2e8f0; padding:8px 16px; display:none; align-items:center; gap:10px; flex-wrap:wrap; }
-    .palette-progress { font-size:13px; font-weight:700; color:#0f766e; white-space:nowrap; }
-    .palette-list { display:flex; gap:6px; flex-wrap:wrap; flex:1; }
-    .pal-btn { min-width:34px; height:34px; padding:0 8px; border-radius:8px; border:1.5px solid #cbd5e1; background:#fff; color:#334155; font-weight:700; font-size:13px; cursor:pointer; }
-    .pal-btn.done { background:#dcfce7; border-color:#16a34a; color:#166534; }
-    .pal-btn.partial { background:#fef3c7; border-color:#d97706; color:#92400e; }
-
-    .exam-body { padding:16px; display:grid; gap:16px; font-size:var(--exam-fs); }
-    .q-card { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:18px; box-shadow:0 2px 6px rgba(15,23,42,.05); scroll-margin-top:125px; }
-    .q-header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; font-weight:800; color:#0f766e; font-size:14px; }
-    .q-type-tag { background:#f0fdfa; border:1px solid #99f6e4; color:#0f766e; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:700; }
-    .q-text { line-height:1.65; margin-bottom:12px; }
-    .opt-btn { display:block; width:100%; min-height:46px; text-align:left; padding:11px 14px; margin:7px 0; border:1.5px solid #cbd5e1; border-radius:10px; background:#fff; cursor:pointer; font-size:inherit; line-height:1.5; transition:border-color .12s, background .12s; }
-    .opt-btn:hover { background:#f8fafc; border-color:#64748b; }
-    .opt-btn.selected { background:#ccfbf1; border-color:#0f766e; color:#134e4a; font-weight:700; }
-
-    .tf-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; margin:7px 0; background:#f8fafc; }
-    .tf-stmt { flex:1; line-height:1.55; }
-    .tf-btns { display:flex; gap:6px; flex-shrink:0; }
-    .tf-choice { min-width:68px; min-height:38px; padding:6px 12px; border-radius:8px; border:1.5px solid #cbd5e1; background:#fff; font-weight:700; font-size:13.5px; cursor:pointer; color:#334155; }
-    .tf-choice.sel-true { background:#dcfce7; border-color:#16a34a; color:#166534; }
-    .tf-choice.sel-false { background:#fee2e2; border-color:#dc2626; color:#991b1b; }
-
-    .fill-input { width:100%; max-width:360px; padding:11px 13px; border:1.5px solid #94a3b8; border-radius:10px; font-size:16px; font-weight:700; }
-    .v7-essay-box { display:grid; gap:8px; }
-    .v7-phach-pill { display:inline-block; width:fit-content; background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; padding:4px 10px; border-radius:999px; font-size:12.5px; font-weight:700; }
-    .js-v7-essay-txt { width:100%; min-height:130px; padding:12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:15px; line-height:1.6; font-family:inherit; resize:vertical; }
-
-    .submit-modal-bg { position:fixed; inset:0; z-index:90; background:rgba(15,23,42,.55); display:none; align-items:center; justify-content:center; padding:16px; }
-    .submit-modal { width:100%; max-width:420px; background:#fff; border-radius:16px; padding:22px; box-shadow:0 20px 45px rgba(0,0,0,.25); }
-    .submit-modal h3 { margin:0 0 8px; font-size:18px; color:#0f172a; }
-    .submit-modal p { margin:0 0 16px; font-size:14.5px; color:#334155; line-height:1.5; }
-    .submit-modal-actions { display:flex; gap:10px; justify-content:flex-end; }
-    .btn-cancel { padding:10px 16px; border:1px solid #cbd5e1; border-radius:10px; background:#fff; color:#334155; font-weight:700; cursor:pointer; }
-
-    .es-wm-layer { position:fixed; inset:0; pointer-events:none; z-index:30; opacity:.13; display:grid; grid-template-columns:repeat(3,1fr); align-content:space-around; justify-items:center; font-weight:800; color:#334155; font-size:15px; transform:rotate(-24deg); user-select:none; }
-    .katex { font-size:1.04em !important; }
-    .katex-display .katex { font-size:1.12em !important; }
-
-    @media (max-width: 640px) {
-      .join-card { padding:20px 16px; }
-      .v7-row { grid-template-columns:1fr 1fr; }
-      .top-hud { padding:8px 12px; }
-      .palette-bar { top:auto; position:static; padding:8px 12px; }
-      .palette-list { flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; }
-      .exam-body { padding:12px; }
-      .q-card { padding:14px; }
-      .tf-row { flex-direction:column; }
-      .tf-btns { width:100%; }
-      .tf-choice { flex:1; min-height:42px; }
-    }
-  </style>
+  <link rel="stylesheet" href="./portal/shared/exam-v7.css" />
 </head>
 <body>
   <div id="loginScreen" class="join-wrap">
     <div id="joinScreen" class="join-card">
       <div class="join-head">
         <h1>🛡️ Phòng Thi EduShield</h1>
-        <span class="ver-pill">v8.5</span>
+        <span class="ver-pill">v8.7</span>
       </div>
       <p class="sub">Nhập <b>Mã phòng thi</b> do Giám thị chiếu trên bảng, <b>Số báo danh</b> và <b>Lớp</b> để bắt đầu làm bài.</p>
 
@@ -130,6 +39,10 @@
               <label class="field-lbl" for="v7ShiftNo">Ca thi</label>
               <input id="v7ShiftNo" type="number" value="1" min="0" />
             </div>
+          </div>
+          <div>
+            <label class="field-lbl" for="v7RoomBeacon">Mã điểm danh phòng thi 30s (chỉ nhập khi Giám thị chiếu trên bảng)</label>
+            <input id="v7RoomBeacon" placeholder="Để trống nếu không yêu cầu (VD: 482915)" maxlength="6" autocomplete="off" />
           </div>
 
           <button type="button" id="btnV7Start" class="btn-main">🚀 VÀO PHÒNG THI NGAY</button>
@@ -208,7 +121,18 @@
     </div>
   </div>
 
+  <div id="v7IntegrityBanner" style="display:none;position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:9990;background:#7c2d12;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:92vw;text-align:center"></div>
+
+  <div id="v7LockScreen" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(127,29,29,.97);color:#fff;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center">
+    <h2 id="v7LockTitle" style="margin:0 0 10px;font-size:24px">🚨 MÀN HÌNH ĐÃ BỊ KHÓA (SÀN BẤT BIẾN v8.7)</h2>
+    <p id="v7LockDesc" style="max-width:440px;line-height:1.6;margin:0 0 16px;font-size:15px">Hệ thống phát hiện vi phạm quy chế phòng thi và đã ghi nhận vào sổ cái bằng chứng chuỗi băm.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+      <button id="btnV7ProctorUnlock" type="button" style="padding:11px 18px;border:none;border-radius:9px;background:#fef08a;color:#713f12;font-weight:800;cursor:pointer">🔑 Giám thị mở khóa / Tiếp tục</button>
+    </div>
+  </div>
+
   <div id="esWatermarkLayer" class="es-wm-layer" aria-hidden="true"></div>
+  <script src="./portal/shared/integrity-shield-v87.js"></script>
   <script src="./portal/shared/exam-runtime-v7.js"></script>
 </body>
 </html>

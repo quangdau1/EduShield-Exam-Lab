@@ -355,6 +355,8 @@
                 Lá chắn: <b>${escapeHtml(st.shield_label || st.device_type || "—")}</b> •
                 Rủi ro: <b style="color:${(st.risk_score || 0) > 0 ? "#b91c1c" : "#15803d"}">${st.risk_score || 0}</b> •
                 Vi phạm: <b>${st.violations || 0}</b>
+                ${Number(st.ai_risk_score || 0) > 0 ? ` • <span class="badge badge-danger" style="font-size:11px">🤖 Rủi ro AI: ${Number(st.ai_risk_score)}</span>` : ""}
+                ${Number(st.ev_seq || 0) > 0 ? ` • <span class="badge badge-muted" style="font-size:11px">🔗 #${Number(st.ev_seq)}</span>` : ""}
                 ${st.a11y_exempt ? ' • <span class="badge badge-ok" style="font-size:11px">♿ Miễn trừ TN</span>' : ""}
               </div>
               ${(provTxt || offTxt) ? `<div style="font-size:13px">${provTxt}${offTxt}</div>` : ""}

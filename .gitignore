@@ -16,3 +16,5 @@ Thumbs.db
 hosting_public/
 .firebase/
 precheck_public/
+node_modules/
+_releases/

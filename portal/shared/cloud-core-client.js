@@ -127,6 +127,18 @@ export class CloudCoreClient {
   recomputeItemAnalytics(vaultId) { return this.rawFetch(this.cloudUrl, "POST", "/v1/analytics/items/recompute", { vault_id: vaultId }); }
   getAuditLogs(targetId = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/audit-logs" + (targetId ? `?target_id=${encodeURIComponent(targetId)}` : "")); }
 
+  // v8.7: Rolling Room Beacon 30s, Psychometrics 5 chi so & PENDING_VERIFICATION
+  getRollingBeacon(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/beacon?shift_no=${Number(shiftNo)}`); }
+  runPsychometrics(vaultId, payload = {}) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/psychometrics/run`, payload); }
+  listVerificationCases(vaultId = "", status = "") {
+    const q = new URLSearchParams();
+    if (vaultId) q.set("vault_id", vaultId);
+    if (status) q.set("status", status);
+    const qs = q.toString();
+    return this.rawFetch(this.cloudUrl, "GET", "/v1/verification-cases" + (qs ? "?" + qs : ""));
+  }
+  resolveVerificationCase(caseId, payload = {}) { return this.rawFetch(this.cloudUrl, "POST", `/v1/verification-cases/${encodeURIComponent(caseId)}/resolve`, payload); }
+
   // Campus Relay LAN API
   relayHealth() { return this.rawFetch(this.relayUrl, "GET", "/lan/health", null, false); }
   relayPrefetch(vaultId, shiftNo = 1) { return this.rawFetch(this.relayUrl, "POST", "/lan/admin/prefetch", { vault_id: vaultId, shift_no: Number(shiftNo), cloud_token: this.jwt }, false); }
