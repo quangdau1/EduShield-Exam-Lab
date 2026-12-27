@@ -1581,11 +1581,38 @@ export function createCloudCoreServer({
         await Promise.all(uniqueQids.map(async qid => {
           qbCache.set(qid, await store.getInternalQuestionBundle(ctx, qid));
         }));
-        // Roc phach tuyet doi: 0 BYTE student_sbd / full_name / class_id trong hang doi cham
+        // Roc phach tuyet doi: 0 BYTE student_sbd / full_name / class_id trong hang doi cham (ke ca khi HS tu ghi SBD vao bai tu luan)
+        const sbdByPhach = new Map();
+        if (vaultId) {
+          const subs = await store.listSubmissions(ctx, { vault_id: vaultId });
+          for (const s of (subs || [])) {
+            if (s && s.phach_id && s.student_sbd) sbdByPhach.set(s.phach_id, String(s.student_sbd).trim());
+          }
+        }
+        const escRe = (s) => String(s || "").replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+        const redactVal = (val, re) => {
+          if (!re || val == null) return val;
+          if (typeof val === "string") return val.replace(re, "[ĐÃ ẨN SBD]");
+          if (Array.isArray(val)) return val.map(x => redactVal(x, re));
+          if (typeof val === "object") {
+            const out = {};
+            for (const [k, v] of Object.entries(val)) out[k] = redactVal(v, re);
+            return out;
+          }
+          return val;
+        };
         const blindItems = await Promise.all(jobs.map(async j => {
           const ans = ansMap.get(`${j.phach_id}:${j.question_id}`) || (vaultId ? null : await store.getEssayAnswer(ctx, j.phach_id, j.question_id));
+          let sbd = sbdByPhach.get(j.phach_id) || "";
+          if (!sbd && !vaultId) {
+            const sub = await store.getSubmissionByPhach(ctx, j.phach_id);
+            if (sub && sub.student_sbd) sbd = String(sub.student_sbd).trim();
+          }
+          const piiRe = sbd.length >= 4 ? new RegExp(escRe(sbd), "gi") : null;
           const qb = qbCache.get(j.question_id) || null;
-          const bodyTxt = ans && ans.composite_answer && ans.composite_answer.typed_content ? ans.composite_answer.typed_content.body : "";
+          const bodyTxt = ans && ans.composite_answer && ans.composite_answer.typed_content
+            ? (typeof ans.composite_answer.typed_content === "string" ? ans.composite_answer.typed_content : (ans.composite_answer.typed_content.body || ""))
+            : "";
           const evaluation = buildExplainableEvaluation(j, bodyTxt, qb ? qb.keys : null);
           return {
             phach_id: j.phach_id,
@@ -1597,8 +1624,8 @@ export function createCloudCoreServer({
             confidence: j.confidence,
             ai_score: j.ai_score,
             final_score: j.final_score,
-            evaluation: j.evaluation || evaluation || {},
-            composite_answer: ans ? ans.composite_answer : null
+            evaluation: redactVal(j.evaluation || evaluation || {}, piiRe),
+            composite_answer: redactVal(ans ? ans.composite_answer : null, piiRe)
           };
         }));
         return sendJson(200, { ok: true, count: blindItems.length, grading_in_flight: gradingPool.pendingCount(), items: blindItems });

@@ -700,9 +700,31 @@
             studentKey = "sbd_" + studentSbd;
             const stSnap = await get(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`));
             const existing = stSnap.val();
-            if (existing && existing.device_lock && existing.device_lock !== devId && existing.state !== "submitted") {
+            if (existing && existing.device_lock && existing.device_lock !== devId && !existing.allow_switch_device && existing.state !== "submitted") {
                 btn.disabled = false; btn.innerText = "VÀO PHÒNG THI";
                 return alert(`SBD [${studentSbd}] đang thi trên thiết bị khác! Báo Giáo viên bấm "Đổi máy" nếu cần chuyển thiết bị.`);
+            }
+            window.__esDeviceEvicted = false;
+            await update(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`), {
+                sbd: studentSbd,
+                name: studentName || (existing && existing.name) || "",
+                device_lock: devId,
+                device_id: devId,
+                allow_switch_device: false,
+                updated_at: Date.now()
+            });
+            if (typeof onValue === "function") {
+                onValue(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`), (evSnap) => {
+                    const v = evSnap.val();
+                    if (!v || window.__esDeviceEvicted) return;
+                    if (v.allow_switch_device === true || (v.device_lock !== undefined && v.device_lock !== devId)) {
+                        window.__esDeviceEvicted = true;
+                        const banner = document.createElement("div");
+                        banner.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.92);color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:Segoe UI,sans-serif;";
+                        banner.innerHTML = '<div style="max-width:420px;background:#1e293b;border:2px solid #f59e0b;border-radius:16px;padding:24px"><h2 style="margin-top:0;color:#fbbf24">🔄 Đã chuyển thiết bị thi</h2><p style="line-height:1.5;font-size:15px">Giám thị đã mở quyền đổi máy hoặc bài làm đã được mở trên thiết bị mới. Thiết bị cũ này đã dừng đồng bộ để tránh xung đột.</p></div>';
+                        document.body.appendChild(banner);
+                    }
+                });
             }
             if (existing && existing.state === "submitted") {
                 btn.disabled = false; btn.innerText = "VÀO PHÒNG THI";
@@ -1349,6 +1371,8 @@
         document.getElementById("btnSubmit").style.display = "none";
         try { if (document.fullscreenElement) document.exitFullscreen?.(); } catch {}
 
+        if (window.__esDeviceEvicted) return;
+        if (window.__esDeviceEvicted) return;
         update(ref(db, `mobile_sessions/${sessionId}/students/${studentKey}`), {
             sbd: studentSbd,
             name: studentName,

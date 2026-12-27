@@ -380,7 +380,7 @@
           await writeAuditLog(currentUser, "PROCTOR_UNLOCK", `${activeSessionId}/${sbdKey}`);
         } else if (act === "switch") {
           if (!confirm(`Cho phép ${sbdKey} đổi sang thiết bị dự phòng?`)) return;
-          await update(stRef, { device_id: "", allow_switch_device: true, updated_at: serverNow() });
+          await update(stRef, { device_id: "", device_lock: "", allow_switch_device: true, switch_token: serverNow(), updated_at: serverNow() });
           await writeAuditLog(currentUser, "PROCTOR_SWITCH_DEVICE", `${activeSessionId}/${sbdKey}`);
           showMsg(`Đã mở quyền đổi máy cho ${sbdKey}.`, "ok");
         } else if (act === "a11y") {
