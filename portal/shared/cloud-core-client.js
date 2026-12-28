@@ -145,7 +145,8 @@ export class CloudCoreClient {
   approveGroupQuestion(questionId) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/approve`, {}); }
   reportGroupQuestionError(questionId, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/report-error`, { reason }); }
   reviseQuestion(questionId, payload) { return this.rawFetch(this.cloudUrl, "PUT", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}`, payload); }
-  deletePersonalQuestion(questionId) { return this.rawFetch(this.cloudUrl, "DELETE", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}`); }
+  recordQuestionUsages(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/usage/record", payload); }
+    deletePersonalQuestion(questionId) { return this.rawFetch(this.cloudUrl, "DELETE", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}`); }
   importEspkg(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/import-espkg", payload); }
   listVaults(includeDrills = false) { return this.rawFetch(this.cloudUrl, "GET", "/v1/vaults" + (includeDrills ? "?include_drills=1" : "")); }
   cleanupDrills() { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/cleanup-drills", {}); }

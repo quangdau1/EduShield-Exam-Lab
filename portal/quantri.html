@@ -590,7 +590,7 @@
           email,
           disabled: Boolean(prev.disabled),
           roles,
-          scopes: { subjects, sub_subjects, classes },
+          scopes: { ...(prev.scopes || {}), subjects, sub_subjects, classes },
           note: prev.note || "",
             created_at: prev.created_at || Date.now(),
           updated_at: Date.now()
@@ -700,5 +700,6 @@
     });
   </script>
   <script type="module" src="./shared/v45-quantri.js"></script>
+  <script type="module" src="./shared/v88-quantri-group-sync.js"></script>
 </body>
 </html>

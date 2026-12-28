@@ -1027,6 +1027,29 @@ export function createCloudCoreServer({
         return sendJson(200, { ok: true, deleted_id: qid });
       }
 
+      if (m === "POST" && p === "/v1/qbank/usage/record") {
+        const body = await readJsonBody(req);
+        const qids = Array.isArray(body.question_ids) ? body.question_ids.filter(Boolean) : [];
+        if (!qids.length) return sendJson(400, { error: "EMPTY_QUESTION_IDS" });
+        const examKind = body.exam_kind === "SCHOOL_COMMON_EXAM" ? "SCHOOL_COMMON_EXAM" : "CLASS_EXAM";
+        if (examKind === "SCHOOL_COMMON_EXAM" && !isSchoolExamAdmin(ctx)) {
+          return sendJson(403, { error: "FORBIDDEN_SCHOOL_USAGE_LOG" });
+        }
+        const sg = makeSubjectGroupKey(body.subject_group || body.subject_code || "", body.sub_subject || "");
+        const rows = qids.map(qid => ({
+          question_id: String(qid),
+          exam_kind: examKind,
+          vault_id: String(body.vault_id || body.session_id || "quick_" + Date.now()),
+          class_id: String(body.class_id || "").toUpperCase(),
+          subject_group: sg,
+          grade: Number(body.grade || 0),
+          used_by_uid: ctx.uid
+        }));
+        const saved = await store.recordQuestionUsages(ctx, rows);
+        await store.appendAudit(ctx, "QBANK_USAGE_RECORDED", String(body.vault_id || body.session_id || examKind), { exam_kind: examKind, count: saved.length, class_id: body.class_id || "" });
+        return sendJson(201, { ok: true, count: saved.length, items: saved });
+      }
+
       if (m === "POST" && p === "/v1/qbank/variants/lock") {
         const body = await readJsonBody(req);
         const updated = await store.updateVariantLock(ctx, body.question_ids || [], body.variant_group_id || null);
