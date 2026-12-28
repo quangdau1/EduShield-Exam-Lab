@@ -18,3 +18,4 @@ hosting_public/
 precheck_public/
 node_modules/
 _releases/
+_logs/
