@@ -107,8 +107,7 @@ export const SCHEMA_TABLES = {
     conflictKey: "school_id, question_id",
     columns: [
       "school_id", "question_id", "author_uid", "subject_group", "grade",
-      "tier", "school_published", "current_rev", "approvals_json", "error_reports_json", "content_hash", "content_hash"
-    ],
+      "tier", "school_published", "current_rev", "approvals_json", "error_reports_json", "content_hash"],
     updateColumns: [
       "subject_group", "grade", "tier", "school_published",
       "current_rev", "approvals_json", "error_reports_json"

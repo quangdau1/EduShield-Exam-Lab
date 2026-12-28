@@ -1,32 +1,34 @@
 {
-    "name":  "edushield-platform",
-    "version":  "8.0.0-clean-shell",
-    "type":  "module",
-    "private":  true,
-    "description":  "EduShield Exam \u0026 Assessment Platform — Clean Shell Architecture",
-    "scripts":  {
-                    "check":  "node tools/check-static.mjs",
-                    "test:core":  "node tools/test-core.mjs",
-                    "test:chaos":  "node tools/test-v78-specialty-chaos-audit.mjs",
-                    "release":  "node tools/build-release.mjs --verify",
-                    "test:pg":  "node tests/stage_i_real_postgres_v85_gate.mjs",
-                    "test:live":  "node tests/stage_live_prod_e2e_v85.mjs",
-                    "test:accounts":  "node tests/stage_live_accounts_e2e_v85.mjs",
-                    "test:math-exam":  "node tests/stage_live_math_exam_e2e_v85.mjs",
-                    "test:math-phase2":  "node tests/stage_live_math_exam_phase2_v85.mjs",
-                    "test:math-phase3":  "node tests/stage_live_math_exam_phase3_v85.mjs",
-                    "test:math-phase4":  "node tests/stage_live_math_exam_phase4_v85.mjs",
-                    "test:math-phase5":  "node tests/stage_live_math_exam_phase5_v85.mjs",
-                    "test:math-phase6":  "node tests/stage_live_math_exam_phase6_v85.mjs",
-                    "test:queue-stress":  "node tests/stage_live_queue_stress_v86.mjs",
-                    "test:accept-v861":  "node tests/stage_live_acceptance_v861.mjs",
-                    "test:v87":  "node tests/stage_v87_root_integrity_gate.mjs",
-                    "test:v87-devices":  "node tests/stage_v87_multidevice_browser_gate.mjs",
-                    "test:qbank":  "node tests/stage_v88_qbank_multiround_suite.mjs",
-                    "test:qbank:live":  "node tests/stage_v88_qbank_multiround_suite.mjs --live"
-                },
-    "dependencies":  {
-                         "embedded-postgres":  "^19.0.0-beta.20",
-                         "pg":  "^8.23.1"
-                     }
+  "name": "edushield-platform",
+  "version": "8.0.0-clean-shell",
+  "type": "module",
+  "private": true,
+  "description": "EduShield Exam & Assessment Platform — Clean Shell Architecture",
+  "scripts": {
+    "check": "node tools/check-static.mjs",
+    "test:core": "node tools/test-core.mjs",
+    "test:chaos": "node tools/test-v78-specialty-chaos-audit.mjs",
+    "release": "node tools/build-release.mjs --verify",
+    "test:pg": "node tests/stage_i_real_postgres_v85_gate.mjs",
+    "test:live": "node tests/stage_live_prod_e2e_v85.mjs",
+    "test:accounts": "node tests/stage_live_accounts_e2e_v85.mjs",
+    "test:math-exam": "node tests/stage_live_math_exam_e2e_v85.mjs",
+    "test:math-phase2": "node tests/stage_live_math_exam_phase2_v85.mjs",
+    "test:math-phase3": "node tests/stage_live_math_exam_phase3_v85.mjs",
+    "test:math-phase4": "node tests/stage_live_math_exam_phase4_v85.mjs",
+    "test:math-phase5": "node tests/stage_live_math_exam_phase5_v85.mjs",
+    "test:math-phase6": "node tests/stage_live_math_exam_phase6_v85.mjs",
+    "test:queue-stress": "node tests/stage_live_queue_stress_v86.mjs",
+    "test:accept-v861": "node tests/stage_live_acceptance_v861.mjs",
+    "test:v87": "node tests/stage_v87_root_integrity_gate.mjs",
+    "test:v87-devices": "node tests/stage_v87_multidevice_browser_gate.mjs",
+    "test:qbank": "node tests/stage_v88_qbank_multiround_suite.mjs",
+    "test:qbank:live": "node tests/stage_v88_qbank_multiround_suite.mjs --live",
+    "test:qbank:fast": "node tests/stage_v88_qbank_multiround_suite.mjs --fast",
+    "test:qbank:r7": "node tests/stage_v88_qbank_multiround_suite.mjs --round=7"
+  },
+  "dependencies": {
+    "embedded-postgres": "^19.0.0-beta.20",
+    "pg": "^8.23.1"
+  }
 }

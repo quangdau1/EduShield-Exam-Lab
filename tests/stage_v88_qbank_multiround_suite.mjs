@@ -18,10 +18,12 @@ import {
   scanExistingDuplicates
 } from "../portal/shared/qbank-dedup.js";
 import { parseStructuredRubricFromHdg } from "../portal/shared/rubric-parser.js";
+import { runRound7RealPgAndBrowser } from "./stage_v88_qbank_round7_pg_browser.mjs";
 
 const ARGS = process.argv.slice(2);
 const ONLY_ROUND = Number((ARGS.find(a => a.startsWith("--round=")) || "").split("=")[1] || 0);
 const RUN_LIVE = ARGS.includes("--live");
+const FAST_MODE = ARGS.includes("--fast");
 
 const SECRET = "edushield-v88-multiround-secret";
 const SCHOOL_A = "11111111-1111-4111-8111-111111111111";
@@ -677,6 +679,15 @@ await runRound(6, "HIEU NANG TAI HANG LOAT, HOP DONG GIAO DIEN & LIVE PRODUCTION
     env.close();
   }
 });
+
+// ============================================================================
+// VONG 7: POSTGRESQL 16 THAT (FORCE RLS) + E2E TRINH DUYET THAT (CHROME/EDGE CDP)
+// ============================================================================
+if (!FAST_MODE || ONLY_ROUND === 7) {
+  await runRound(7, "POSTGRESQL 16 THAT (FORCE RLS) + E2E TRINH DUYET THAT (CDP)", async (check) => {
+    await runRound7RealPgAndBrowser(check);
+  });
+}
 
 // ============================================================================
 // BANG TONG HOP DA VONG
