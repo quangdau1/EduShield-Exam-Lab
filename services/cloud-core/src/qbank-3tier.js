@@ -76,6 +76,51 @@ export function canTeacherAccessTier3Scope(ctx, subjectGroup, grade) {
   return scopes.includes(`${sg}:${gr}`);
 }
 
+export function normalizeTextForContentHash(raw) {
+  return String(raw || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export function computeQuestionContentHash({ q_type = "mc", stem_html = "", options_json = null, answer_payload = {} } = {}) {
+  const normStem = normalizeTextForContentHash(stem_html);
+  const qt = String(q_type || "mc").trim().toLowerCase();
+  let normOpts = [];
+  if (Array.isArray(options_json)) {
+    normOpts = options_json.map(o => {
+      if (typeof o === "string") return normalizeTextForContentHash(o);
+      if (o && typeof o === "object") return normalizeTextForContentHash(o.html || o.text || o.label || "");
+      return "";
+    });
+  }
+  const ap = answer_payload && typeof answer_payload === "object" ? answer_payload : {};
+  const payload = JSON.stringify({
+    t: qt,
+    s: normStem,
+    o: normOpts,
+    a: {
+      ci: ap.correct_index ?? null,
+      tf: Array.isArray(ap.tf_answers) ? ap.tf_answers.map(Boolean) : null,
+      sa: ap.short_answer != null ? normalizeTextForContentHash(ap.short_answer) : null
+    }
+  });
+  return crypto.createHash("sha256").update(payload).digest("hex");
+}
+
+export async function isTreeAdminForSubjectGroup(store, ctx, subjectGroup) {
+  if (isSchoolExamAdmin(ctx)) return true;
+  const sg = makeSubjectGroupKey(subjectGroup);
+  if (!sg) return false;
+  const sc = Array.isArray(ctx?.scopes) ? ctx.scopes : [];
+  const hasDeptLeadScope = sc.includes("dept_lead") || sc.includes("dept_head") || sc.some(s => s && typeof s === "object" && (s.type === "dept_lead" || s.type === "dept_head"));
+  if (hasDeptLeadScope && getUserSubjectGroups(ctx).includes(sg)) return true;
+  const rows = await store.listSubjectGroupMembers(ctx, { subject_group: sg, user_uid: ctx.uid, active_only: true });
+  return rows.some(r => String(r.role_in_group || "").toLowerCase() === "lead");
+}
+
 export async function isMemberOfSubjectGroup(store, ctx, subjectGroup) {
   const sg = makeSubjectGroupKey(subjectGroup);
   if (!sg) return false;
@@ -129,6 +174,7 @@ export function formatTierQuestionBundle(state, bundle, opts = {}) {
     variant_group_id: meta.variant_group_id || null,
     estimated_sec: Number(meta.estimated_sec || 90),
     precheck_sha256: meta.precheck_sha256 || "",
+    content_hash: state.content_hash || "",
     approvals: state.approvals || [],
     error_reports: state.error_reports || [],
     consensus: opts.consensus || null,

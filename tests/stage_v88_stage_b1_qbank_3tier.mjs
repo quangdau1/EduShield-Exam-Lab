@@ -137,16 +137,20 @@ try {
   const revByAuthor = await req("PUT", `/v1/qbank/tier/questions/${q1Id}`, tGvToan1, { stem_html: "Câu 1 (đã sửa chuẩn): Nghiệm của phương trình 2x - 4 = 0 với x ∈ R là?" });
   const reApp = await req("POST", `/v1/qbank/tier/questions/${q1Id}/approve`, tGvToan2, {});
   const t1After = await req("GET", "/v1/qbank/tier/personal?subject_group=TOAN&grade=8", tGvToan1);
+  const t2After = await req("GET", "/v1/qbank/tier/group?subject_group=TOAN&grade=8", tGvToan1);
   const t3After = await req("GET", "/v1/qbank/tier/school?subject_group=TOAN&grade=8", tGvToan2);
-  const q1T1 = t1After.data.items.find(x => x.question_id === q1Id);
+  const t3Mine = await req("GET", "/v1/qbank/tier/school?subject_group=TOAN&grade=8&mine_only=1", tGvToan1);
+  const q1InT1 = t1After.data.items.some(x => x.question_id === q1Id);
+  const q1InT2 = t2After.data.items.some(x => x.question_id === q1Id);
   const q1T3 = t3After.data.items.find(x => x.question_id === q1Id);
+  const q1Mine = t3Mine.data.items.find(x => x.question_id === q1Id);
   check(
-    "B1-6: Bao loi -> tam dung Tang 3 (con 1 cau) -> chan nguoi khac sua 403 -> tac gia sua rev=2 -> 100% duyet lai -> dong bo 3 tang",
+    "B1-6: Bao loi -> tam dung Tang 3 -> tac gia sua rev=2 -> 100% duyet lai -> Zero-Copy (roi T1 & T2, duy nhat o T3 + mine_only)",
     repErr.data.state.tier === "NEEDS_REVISION" && t3Paused.data.count === 1 &&
     revByOther.status === 403 && revByAuthor.data.state.current_rev === 2 && revByAuthor.data.state.tier === "GROUP_PENDING" &&
     reApp.data.state.tier === "GROUP_APPROVED" && reApp.data.state.school_published === true &&
-    q1T1.stem_html.includes("đã sửa chuẩn") && q1T3.stem_html.includes("đã sửa chuẩn") && q1T3.current_rev === 2,
-    JSON.stringify({ paused: t3Paused.data.count, revOther: revByOther.status, revAuth: revByAuthor.data.state, reApp: reApp.data.state })
+    !q1InT1 && !q1InT2 && q1T3 && q1T3.stem_html.includes("đã sửa chuẩn") && q1T3.current_rev === 2 && Boolean(q1Mine),
+    JSON.stringify({ paused: t3Paused.data.count, q1InT1, q1InT2, q1T3: q1T3?.current_rev, q1Mine: Boolean(q1Mine) })
   );
 
   // B1-7: Mon chi co 1 giao vien duy nhat (Am nhac) -> chia se dat dong thuan 1/1 ngay lap tuc

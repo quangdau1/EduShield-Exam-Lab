@@ -21,7 +21,9 @@ import { gradeObjectiveSubmission } from "./grader.js";
 import {
   makeSubjectGroupKey, isSchoolExamAdmin, getUserSubjectGroups, getUserTeachingScopes,
   canTeacherAccessTier3Scope, isMemberOfSubjectGroup, evaluateGroupConsensus,
-  formatTierQuestionBundle, buildUsageExclusionSet, createErrorReportEntry
+  formatTierQuestionBundle, buildUsageExclusionSet, createErrorReportEntry,
+  computeQuestionContentHash,
+  isTreeAdminForSubjectGroup
 } from "./qbank-3tier.js";
 import { INTEROP_PROFILES, parseRosterCsv, exportGradesVnEduCsv, exportGradesByProfileCsv, formatScoreDecimal } from "./interop.js";
 import { parseStructuredRubricFromHdg } from "../../../packages/core/rubric-parser.js";
@@ -763,7 +765,16 @@ export function createCloudCoreServer({
         const rawSubTrack = body.sub_subject || (body.espkg && body.espkg.meta && body.espkg.meta.sub_subject) || "";
         const sg = makeSubjectGroupKey(body.subject_group || rawSub, rawSubTrack);
         const grade = Number(body.grade || (body.espkg && body.espkg.meta && body.espkg.meta.grade) || 8);
+        const existingStates = await store.listQbankTierStates(ctx, { subject_group: sg, grade });
+        const seenContentHashes = new Set();
+        for (const es of existingStates) {
+          if (!es.content_hash) continue;
+          if (es.tier !== "PERSONAL" || es.author_uid === ctx.uid) {
+            seenContentHashes.add(es.content_hash);
+          }
+        }
         const created = [];
+        const skippedDuplicates = [];
         for (const it of itemsIn) {
           const src = (it && it.source && typeof it.source === "object") ? it.source : {};
           const comp = (it && it.compiled && typeof it.compiled === "object") ? it.compiled : {};
@@ -779,7 +790,26 @@ export function createCloudCoreServer({
           const tfAns = qType === "tf"
             ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : (Array.isArray(src.tf_answers) ? src.tf_answers : [])))
             : undefined;
-          const preHash = String(it.precheck_sha256 || (body.espkg && body.espkg.integrity_sha256) || sha256Hex(canonicalJson({ stem: it.stem_html || it.stem || "", sg, grade, uid: ctx.uid })));
+          const stemHtmlVal = it.stem_html || it.stem || comp.stem_html || src.stem_html || "";
+          const optsVal = qType === "tf" ? stripOptionSecrets("tf", rawTf) : rawOpts;
+          const ansPayloadVal = it.answer_payload || {
+            correct_index: correctIdx,
+            tf_answers: tfAns,
+            short_answer: shortAns,
+            accepted: it.accepted || src.accepted || (shortAns != null ? [shortAns] : [])
+          };
+          const contentHash = computeQuestionContentHash({
+            q_type: qType,
+            stem_html: stemHtmlVal,
+            options_json: optsVal,
+            answer_payload: ansPayloadVal
+          });
+          if (seenContentHashes.has(contentHash)) {
+            skippedDuplicates.push({ stem_preview: stemHtmlVal.replace(/<[^>]+>/g, " ").trim().slice(0, 90), content_hash: contentHash });
+            continue;
+          }
+          seenContentHashes.add(contentHash);
+          const preHash = String(it.precheck_sha256 || (body.espkg && body.espkg.integrity_sha256) || sha256Hex(canonicalJson({ stem: stemHtmlVal, sg, grade, uid: ctx.uid, h: contentHash })));
           const meta = await store.insertSplitQuestion(ctx, {
             meta: {
               scope_id: "personal:" + ctx.uid,
@@ -787,7 +817,7 @@ export function createCloudCoreServer({
               grade,
               subject_code: sg.split(":")[0],
               sub_subject: sg.includes(":") ? sg.split(":")[1] : null,
-              folder_path: it.folder_path || src.folder_path || body.folder_path || ["Kho cá nhân"],
+              folder_path: (Array.isArray(it.folder_path) && it.folder_path.length ? it.folder_path : (Array.isArray(src.folder_path) && src.folder_path.length ? src.folder_path : (Array.isArray(body.folder_path) && body.folder_path.length ? body.folder_path : ["Chưa phân loại"]))),
               q_type: qType,
               taxonomy_tags: { bloom: it.level || src.level || (it.taxonomy_tags && it.taxonomy_tags.bloom) || "NB", ...(it.taxonomy_tags || {}) },
               variant_group_id: it.variant_group_id || src.variant_group_id || null,
@@ -827,27 +857,36 @@ export function createCloudCoreServer({
             school_published: false,
             current_rev: 1,
             approvals: [],
-            error_reports: []
+            error_reports: [],
+            content_hash: contentHash
           });
           const bundle = await store.getInternalQuestionBundle(ctx, meta.id);
           created.push(formatTierQuestionBundle(tierState, bundle, { includeBody: true, canEdit: true, canDelete: true }));
         }
         await store.appendAudit(ctx, "QBANK_PERSONAL_IMPORT", sg, { count: created.length, grade });
-        return sendJson(201, { ok: true, tier: "PERSONAL", subject_group: sg, grade, imported_count: created.length, items: created });
+        return sendJson(201, { ok: true, tier: "PERSONAL", subject_group: sg, grade, imported_count: created.length, skipped_duplicates: skippedDuplicates.length, duplicates: skippedDuplicates, items: created });
       }
 
       if (m === "GET" && p === "/v1/qbank/tier/personal") {
-        // TANG 1: Tuyet doi chi chinh tac gia thay kho ca nhan cua minh (ke ca BGH/To truong cung khong xem duoc cua nguoi khac)
+        // TANG 1 (ZERO-COPY DISJOINT): Chi tra cau dang o trang thai PERSONAL cua chinh tac gia (T1 ^ T2 = T1 ^ T3 = rong)
         const sg = url.searchParams.get("subject_group") ? makeSubjectGroupKey(url.searchParams.get("subject_group")) : undefined;
         const grade = url.searchParams.get("grade") || undefined;
-        const states = await store.listQbankTierStates(ctx, { author_uid: ctx.uid, subject_group: sg, grade });
+        const allMine = await store.listQbankTierStates(ctx, { author_uid: ctx.uid, subject_group: sg, grade });
+        const summaryCounts = { personal: 0, group_pending: 0, needs_revision: 0, school_published: 0 };
+        for (const s of allMine) {
+          if (s.tier === "PERSONAL") summaryCounts.personal++;
+          else if (s.tier === "GROUP_PENDING") summaryCounts.group_pending++;
+          else if (s.tier === "NEEDS_REVISION") summaryCounts.needs_revision++;
+          else if (s.tier === "GROUP_APPROVED" && s.school_published) summaryCounts.school_published++;
+        }
+        const states = allMine.filter(s => s.tier === "PERSONAL");
         const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, states.map(s => s.question_id));
         const items = states.map(st => formatTierQuestionBundle(st, bundlesMap[st.question_id], {
           includeBody: true,
-          canEdit: st.tier === "PERSONAL" || st.tier === "NEEDS_REVISION",
-          canDelete: st.tier === "PERSONAL"
+          canEdit: true,
+          canDelete: true
         }));
-        return sendJson(200, { ok: true, tier: "PERSONAL", count: items.length, items });
+        return sendJson(200, { ok: true, tier: "PERSONAL", count: items.length, summary_counts: summaryCounts, items });
       }
 
       if (m === "GET" && p === "/v1/qbank/tier/group") {
@@ -860,7 +899,7 @@ export function createCloudCoreServer({
         const states = await store.listQbankTierStates(ctx, {
           subject_group: sg,
           grade,
-          tiers: ["GROUP_PENDING", "GROUP_APPROVED", "NEEDS_REVISION"]
+          tiers: ["GROUP_PENDING", "NEEDS_REVISION"]
         });
         const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, states.map(s => s.question_id));
         const items = [];
@@ -881,8 +920,45 @@ export function createCloudCoreServer({
         const sg = url.searchParams.get("subject_group") ? makeSubjectGroupKey(url.searchParams.get("subject_group"), url.searchParams.get("sub_subject") || "") : "";
         const gradeParam = url.searchParams.get("grade") || "";
         const mode = url.searchParams.get("mode") || "teacher";
+        const mineOnly = url.searchParams.get("mine_only") === "1" || url.searchParams.get("mine_only") === "true";
         const excludeUsedIn = url.searchParams.get("exclude_used_in") || "";
         const excludeClassId = url.searchParams.get("exclude_class_id") || "";
+
+        if (mode === "coverage") {
+          if (!isSchoolExamAdmin(ctx) && !(sg && await isMemberOfSubjectGroup(store, ctx, sg))) {
+            return sendJson(403, { error: "FORBIDDEN_SCHOOL_COVERAGE" });
+          }
+          const states = await store.listQbankTierStates(ctx, {
+            subject_group: sg || undefined,
+            grade: gradeParam || undefined,
+            tier: "GROUP_APPROVED",
+            school_published: true
+          });
+          const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, states.map(s => s.question_id));
+          const byFolder = {};
+          const byBloom = {};
+          const byType = {};
+          for (const st of states) {
+            const b = bundlesMap[st.question_id];
+            const fp = (b?.meta?.folder_path || ["Chưa phân loại"]).join(" / ");
+            const bl = String(b?.meta?.taxonomy_tags?.bloom || "NB").toUpperCase();
+            const qt = String(b?.meta?.q_type || "mc").toLowerCase();
+            byFolder[fp] = (byFolder[fp] || 0) + 1;
+            byBloom[bl] = (byBloom[bl] || 0) + 1;
+            byType[qt] = (byType[qt] || 0) + 1;
+          }
+          return sendJson(200, {
+            ok: true,
+            tier: "SCHOOL",
+            mode: "coverage",
+            subject_group: sg || null,
+            grade: gradeParam ? Number(gradeParam) : null,
+            total_count: states.length,
+            by_folder: byFolder,
+            by_bloom: byBloom,
+            by_type: byType
+          });
+        }
 
         if (mode === "matrix") {
           if (!isSchoolExamAdmin(ctx)) return sendJson(403, { error: "FORBIDDEN_SCHOOL_MATRIX" });
@@ -919,10 +995,10 @@ export function createCloudCoreServer({
         });
         const usages = (excludeUsedIn || excludeClassId) ? await store.listQuestionUsages(ctx, { subject_group: sg, grade: Number(gradeParam) }) : [];
         const exSet = buildUsageExclusionSet(usages, { excludeExamKind: excludeUsedIn, excludeClassId });
-        const filtered = states.filter(s => !exSet.has(s.question_id));
+        const filtered = states.filter(s => !exSet.has(s.question_id) && (!mineOnly || s.author_uid === ctx.uid));
         const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, filtered.map(s => s.question_id));
         const items = filtered.map(st => formatTierQuestionBundle(st, bundlesMap[st.question_id], { includeBody: true, canEdit: false, canDelete: false }));
-        return sendJson(200, { ok: true, tier: "SCHOOL", subject_group: sg, grade: Number(gradeParam), excluded_count: states.length - filtered.length, count: items.length, items });
+        return sendJson(200, { ok: true, tier: "SCHOOL", subject_group: sg, grade: Number(gradeParam), mine_only: mineOnly, excluded_count: states.length - filtered.length, count: items.length, items });
       }
 
       const mTierShare = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)\/share$/);
@@ -934,8 +1010,35 @@ export function createCloudCoreServer({
         if (st.tier !== "PERSONAL" && st.tier !== "NEEDS_REVISION") {
           return sendJson(409, { error: "INVALID_TIER_TRANSITION", current_tier: st.tier });
         }
+        const shareBody = await readJsonBody(req).catch(() => ({}));
+        const curBundle = await store.getInternalQuestionBundle(ctx, qid);
+        let curFolder = curBundle?.meta?.folder_path || ["Chưa phân loại"];
+        if (Array.isArray(shareBody.folder_path) && shareBody.folder_path.length) {
+          await store.updateQuestionRevision(ctx, qid, { metaPatch: { folder_path: shareBody.folder_path } });
+          curFolder = shareBody.folder_path;
+        }
+        const stdTreeNodes = await store.listQbankTreeNodes(ctx, { subject_group: st.subject_group, grade: st.grade });
+        if (stdTreeNodes.length > 0) {
+          const isUnassigned = !curFolder.length || curFolder[0] === "Chưa phân loại" || curFolder[0] === "Kho cá nhân" || curFolder[0] === "Chung";
+          if (isUnassigned) {
+            return sendJson(400, { error: "MUST_ASSIGN_STANDARD_FOLDER", message: "Vui lòng gán câu hỏi vào 1 nhánh Chương/Bài chuẩn của Tổ trước khi gửi thẩm định." });
+          }
+        }
+        const cHash = st.content_hash || computeQuestionContentHash({
+          q_type: curBundle?.meta?.q_type,
+          stem_html: curBundle?.content?.stem_html,
+          options_json: curBundle?.content?.options_json,
+          answer_payload: curBundle?.keys?.answer_payload
+        });
+        if (cHash) {
+          const dupStates = await store.listQbankTierStates(ctx, { subject_group: st.subject_group, grade: st.grade, content_hash: cHash });
+          const conflict = dupStates.find(d => d.question_id !== qid && d.tier !== "PERSONAL");
+          if (conflict) {
+            return sendJson(409, { error: "DUPLICATE_IN_SHARED_BANK", duplicate_question_id: conflict.question_id, duplicate_tier: conflict.tier });
+          }
+        }
         const approvals = [{ uid: ctx.uid, name: ctx.name || ctx.email || ctx.uid, rev: st.current_rev, approved_at: new Date().toISOString() }];
-        const nextDraft = { ...st, tier: "GROUP_PENDING", school_published: false, approvals };
+        const nextDraft = { ...st, tier: "GROUP_PENDING", school_published: false, approvals, content_hash: cHash || st.content_hash || "" };
         const cons = await evaluateGroupConsensus(store, ctx, nextDraft);
         if (cons.consensus_reached) {
           nextDraft.tier = "GROUP_APPROVED";
@@ -1015,7 +1118,8 @@ export function createCloudCoreServer({
           },
           metaPatch: {
             taxonomy_tags: body.taxonomy_tags,
-            estimated_sec: body.estimated_sec
+            estimated_sec: body.estimated_sec,
+            folder_path: Array.isArray(body.folder_path) && body.folder_path.length ? body.folder_path : undefined
           }
         });
         if (!updated) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
@@ -1036,13 +1140,20 @@ export function createCloudCoreServer({
             schoolPub = true;
           }
         }
+        const newContentHash = computeQuestionContentHash({
+          q_type: updated.meta?.q_type,
+          stem_html: updated.content?.stem_html,
+          options_json: updated.content?.options_json,
+          answer_payload: updated.keys?.answer_payload
+        });
         const saved = await store.upsertQbankTierState(ctx, {
           ...st,
           tier: nextTier,
           school_published: schoolPub,
           current_rev: updated.rev,
           approvals,
-          error_reports: resolvedReports
+          error_reports: resolvedReports,
+          content_hash: newContentHash
         });
         await store.appendAudit(ctx, "QBANK_AUTHOR_REVISE", qid, { new_rev: updated.rev, tier: saved.tier, school_published: saved.school_published });
         return sendJson(200, { ok: true, state: saved, consensus: cons, question: formatTierQuestionBundle(saved, updated, { includeBody: true, consensus: cons, canEdit: saved.tier === "PERSONAL", canDelete: saved.tier === "PERSONAL" }) });
@@ -1058,6 +1169,187 @@ export function createCloudCoreServer({
         if (!okDel) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
         await store.appendAudit(ctx, "QBANK_PERSONAL_DELETE", qid, { subject_group: st.subject_group });
         return sendJson(200, { ok: true, deleted_id: qid });
+      }
+
+      const mTierReject = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)\/reject$/);
+      if (m === "POST" && mTierReject) {
+        const qid = mTierReject[1];
+        const body = await readJsonBody(req);
+        const reason = String(body.reason || "").trim();
+        if (!reason) return sendJson(400, { error: "MISSING_REJECT_REASON" });
+        const st = await store.getQbankTierState(ctx, qid);
+        if (!st) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        const isMember = await isMemberOfSubjectGroup(store, ctx, st.subject_group);
+        if (!isMember) return sendJson(403, { error: "FORBIDDEN_SUBJECT_GROUP" });
+        if (st.tier !== "GROUP_PENDING") return sendJson(409, { error: "ONLY_PENDING_CAN_REJECT_TO_PERSONAL", current_tier: st.tier });
+        const entry = { ...createErrorReportEntry(ctx, reason, st.current_rev), kind: "REJECT_TO_PERSONAL" };
+        const saved = await store.upsertQbankTierState(ctx, {
+          ...st,
+          tier: "PERSONAL",
+          school_published: false,
+          approvals: [],
+          error_reports: [...(st.error_reports || []), entry]
+        });
+        await store.appendAudit(ctx, "QBANK_GROUP_REJECT_TO_PERSONAL", qid, { subject_group: st.subject_group, reason });
+        return sendJson(200, { ok: true, state: saved });
+      }
+
+      const mTierClone = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)\/clone-variant$/);
+      if (m === "POST" && mTierClone) {
+        const srcQid = mTierClone[1];
+        const body = await readJsonBody(req).catch(() => ({}));
+        const srcState = await store.getQbankTierState(ctx, srcQid);
+        if (!srcState) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        if (srcState.tier !== "GROUP_APPROVED" || !srcState.school_published) {
+          return sendJson(409, { error: "ONLY_SCHOOL_SEALED_CAN_CLONE_VARIANT", current_tier: srcState.tier });
+        }
+        const okScope = canTeacherAccessTier3Scope(ctx, srcState.subject_group, srcState.grade)
+          || await isMemberOfSubjectGroup(store, ctx, srcState.subject_group);
+        if (!okScope) return sendJson(403, { error: "FORBIDDEN_CLONE_VARIANT" });
+        const srcBundle = await store.getInternalQuestionBundle(ctx, srcQid);
+        if (!srcBundle) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        const vgId = srcBundle.meta?.variant_group_id || ("VG-" + crypto.randomUUID().slice(0, 10).toUpperCase());
+        if (!srcBundle.meta?.variant_group_id) {
+          await store.updateVariantLock(ctx, [srcQid], vgId);
+        }
+        const nextStem = body.stem_html !== undefined
+          ? String(body.stem_html)
+          : (String(srcBundle.content?.stem_html || "") + " [Biến thể mới — sửa số liệu trước khi gửi Nhóm]");
+        const nextOpts = body.options_json !== undefined ? body.options_json : (srcBundle.content?.options_json || null);
+        const nextAns = body.answer_payload !== undefined ? body.answer_payload : (srcBundle.keys?.answer_payload || {});
+        const nextHdg = body.hdg_html !== undefined ? String(body.hdg_html) : String(srcBundle.keys?.hdg_html || "");
+        const cHash = computeQuestionContentHash({
+          q_type: srcBundle.meta?.q_type || "mc",
+          stem_html: nextStem,
+          options_json: nextOpts,
+          answer_payload: nextAns
+        });
+        const newMeta = await store.insertSplitQuestion(ctx, {
+          meta: {
+            scope_id: "personal:" + ctx.uid,
+            pool_visibility: "open_practice",
+            grade: srcState.grade,
+            subject_code: srcBundle.meta.subject_code,
+            sub_subject: srcBundle.meta.sub_subject || null,
+            folder_path: Array.isArray(body.folder_path) && body.folder_path.length ? body.folder_path : (srcBundle.meta.folder_path || ["Chưa phân loại"]),
+            q_type: srcBundle.meta.q_type || "mc",
+            taxonomy_tags: body.taxonomy_tags || srcBundle.meta.taxonomy_tags || { bloom: "NB" },
+            variant_group_id: vgId,
+            exclusion_group_id: srcBundle.meta.exclusion_group_id || null,
+            estimated_sec: Number(srcBundle.meta.estimated_sec || 90),
+            precheck_sha256: sha256Hex(canonicalJson({ parent: srcQid, stem: nextStem, uid: ctx.uid, ts: Date.now() })),
+            status: "approved",
+            approval_mode: "personal",
+            author_uid: ctx.uid,
+            reviewer_uid: null
+          },
+          content: {
+            stem_html: nextStem,
+            options_json: nextOpts,
+            asset_hashes: srcBundle.content?.asset_hashes || [],
+            essay_input_modes: srcBundle.content?.essay_input_modes || ["typed", "direct_photo", "paper_scan"],
+            autofix_log: []
+          },
+          keys: {
+            answer_payload: nextAns,
+            structured_rubric: srcBundle.keys?.structured_rubric || null,
+            hdg_html: nextHdg
+          }
+        });
+        const newTierState = await store.upsertQbankTierState(ctx, {
+          question_id: newMeta.id,
+          author_uid: ctx.uid,
+          subject_group: srcState.subject_group,
+          grade: srcState.grade,
+          tier: "PERSONAL",
+          school_published: false,
+          current_rev: 1,
+          approvals: [],
+          error_reports: [],
+          content_hash: cHash
+        });
+        const newBundle = await store.getInternalQuestionBundle(ctx, newMeta.id);
+        await store.appendAudit(ctx, "QBANK_CLONE_VARIANT", newMeta.id, { source_question_id: srcQid, variant_group_id: vgId });
+        return sendJson(201, {
+          ok: true,
+          source_question_id: srcQid,
+          variant_group_id: vgId,
+          question: formatTierQuestionBundle(newTierState, newBundle, { includeBody: true, canEdit: true, canDelete: true })
+        });
+      }
+
+      if (m === "POST" && p === "/v1/qbank/tier/questions/bulk-folder") {
+        const body = await readJsonBody(req);
+        const qids = Array.isArray(body.question_ids) ? body.question_ids.filter(Boolean) : [];
+        const folderPath = Array.isArray(body.folder_path) ? body.folder_path.map(s => String(s || "").trim()).filter(Boolean) : [];
+        if (!qids.length || !folderPath.length) return sendJson(400, { error: "MISSING_QUESTION_IDS_OR_FOLDER_PATH" });
+        let updatedCount = 0;
+        for (const qid of qids) {
+          const st = await store.getQbankTierState(ctx, qid);
+          if (!st) continue;
+          const canMove = (st.author_uid === ctx.uid && st.tier === "PERSONAL")
+            || await isTreeAdminForSubjectGroup(store, ctx, st.subject_group);
+          if (!canMove) continue;
+          const upd = await store.updateQuestionRevision(ctx, qid, { metaPatch: { folder_path: folderPath } });
+          if (upd) {
+            await store.upsertQbankTierState(ctx, { ...st, current_rev: upd.rev });
+            updatedCount++;
+          }
+        }
+        await store.appendAudit(ctx, "QBANK_BULK_FOLDER", folderPath.join("/"), { updated_count: updatedCount });
+        return sendJson(200, { ok: true, updated_count: updatedCount, folder_path: folderPath });
+      }
+
+      if (m === "GET" && p === "/v1/qbank/tree") {
+        const sg = makeSubjectGroupKey(url.searchParams.get("subject_group") || url.searchParams.get("subject_code") || "", url.searchParams.get("sub_subject") || "");
+        const grade = url.searchParams.get("grade") || undefined;
+        const nodes = await store.listQbankTreeNodes(ctx, { subject_group: sg || undefined, grade });
+        const canManage = sg ? await isTreeAdminForSubjectGroup(store, ctx, sg) : isSchoolExamAdmin(ctx);
+        return sendJson(200, { ok: true, subject_group: sg || null, grade: grade ? Number(grade) : null, can_manage_tree: canManage, count: nodes.length, nodes });
+      }
+
+      if (m === "POST" && p === "/v1/qbank/tree") {
+        const body = await readJsonBody(req);
+        const sg = makeSubjectGroupKey(body.subject_group || body.subject_code || "", body.sub_subject || "");
+        const grade = Number(body.grade || 0);
+        const title = String(body.title || "").trim();
+        if (!sg || !grade || !title) return sendJson(400, { error: "MISSING_TREE_FIELDS" });
+        const canManage = await isTreeAdminForSubjectGroup(store, ctx, sg);
+        if (!canManage) return sendJson(403, { error: "FORBIDDEN_TREE_ADMIN_ONLY" });
+        const parentId = String(body.parent_id || "").trim();
+        let depth = 1;
+        if (parentId) {
+          const existing = await store.listQbankTreeNodes(ctx, { subject_group: sg, grade });
+          const parent = existing.find(n => n.node_id === parentId);
+          if (!parent) return sendJson(404, { error: "PARENT_NODE_NOT_FOUND" });
+          depth = Number(parent.depth || 1) + 1;
+          if (depth > 4) return sendJson(400, { error: "MAX_TREE_DEPTH_4_EXCEEDED" });
+        }
+        const saved = await store.upsertQbankTreeNode(ctx, {
+          node_id: body.node_id || undefined,
+          subject_group: sg,
+          grade,
+          parent_id: parentId,
+          title,
+          sort_order: Number(body.sort_order ?? 0),
+          depth,
+          created_by: ctx.uid
+        });
+        await store.appendAudit(ctx, "QBANK_TREE_UPSERT", saved.node_id, { subject_group: sg, grade, title, depth });
+        return sendJson(200, { ok: true, node: saved });
+      }
+
+      const mTreeDel = p.match(/^\/v1\/qbank\/tree\/([^/]+)$/);
+      if (m === "DELETE" && mTreeDel) {
+        const nodeId = decodeURIComponent(mTreeDel[1]);
+        const allNodes = await store.listQbankTreeNodes(ctx, {});
+        const target = allNodes.find(n => n.node_id === nodeId);
+        if (!target) return sendJson(404, { error: "TREE_NODE_NOT_FOUND" });
+        const canManage = await isTreeAdminForSubjectGroup(store, ctx, target.subject_group);
+        if (!canManage) return sendJson(403, { error: "FORBIDDEN_TREE_ADMIN_ONLY" });
+        const resDel = await store.deleteQbankTreeNode(ctx, nodeId);
+        await store.appendAudit(ctx, "QBANK_TREE_DELETE", nodeId, { subject_group: target.subject_group, deleted_count: resDel.deleted_ids.length });
+        return sendJson(200, { ok: true, ...resDel });
       }
 
       if (m === "POST" && p === "/v1/qbank/usage/record") {

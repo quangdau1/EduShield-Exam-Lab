@@ -107,7 +107,7 @@ export const SCHEMA_TABLES = {
     conflictKey: "school_id, question_id",
     columns: [
       "school_id", "question_id", "author_uid", "subject_group", "grade",
-      "tier", "school_published", "current_rev", "approvals_json", "error_reports_json"
+      "tier", "school_published", "current_rev", "approvals_json", "error_reports_json", "content_hash", "content_hash"
     ],
     updateColumns: [
       "subject_group", "grade", "tier", "school_published",
@@ -145,6 +145,15 @@ export const SCHEMA_TABLES = {
       "subject_code", "status", "conflict_warning", "conflict_reason",
       "activated_at", "released_at", "created_by"
     ]
+  },
+  qbank_tree_nodes: {
+    table: "qbank_tree_nodes",
+    conflictKey: "school_id, node_id",
+    columns: [
+      "school_id", "node_id", "subject_group", "grade",
+      "parent_id", "title", "sort_order", "depth", "created_by"
+    ],
+    updateColumns: ["subject_group", "grade", "parent_id", "title", "sort_order", "depth", "created_by"]
   }
 };
 

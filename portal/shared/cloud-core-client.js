@@ -141,8 +141,14 @@ export class CloudCoreClient {
   listPersonalQuestions(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/tier/personal" + (q ? `?${q}` : "")); }
   listGroupQuestions(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/tier/group" + (q ? `?${q}` : "")); }
   listSchoolQuestions(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/tier/school" + (q ? `?${q}` : "")); }
-  shareQuestionToGroup(questionId) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/share`, {}); }
+  shareQuestionToGroup(questionId, payload = {}) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/share`, payload); }
   approveGroupQuestion(questionId) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/approve`, {}); }
+  rejectGroupQuestion(questionId, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/reject`, { reason }); }
+  cloneVariantQuestion(questionId, payload = {}) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/clone-variant`, payload); }
+  bulkMoveQuestionFolder(questionIds, folderPath) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/tier/questions/bulk-folder", { question_ids: questionIds, folder_path: folderPath }); }
+  listQbankTree(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/tree" + (q ? `?${q}` : "")); }
+  upsertQbankTreeNode(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/tree", payload); }
+  deleteQbankTreeNode(nodeId) { return this.rawFetch(this.cloudUrl, "DELETE", `/v1/qbank/tree/${encodeURIComponent(nodeId)}`); }
   reportGroupQuestionError(questionId, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/report-error`, { reason }); }
   reviseQuestion(questionId, payload) { return this.rawFetch(this.cloudUrl, "PUT", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}`, payload); }
   recordQuestionUsages(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/usage/record", payload); }

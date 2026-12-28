@@ -30,6 +30,7 @@ export class MemoryRlsStore {
     this.verificationCases = new Map();   // `${school_id}:${case_id}` -> case
     this.subjectGroupMembers = new Map(); // `${school_id}:${subject_group}:${user_uid}`
     this.qbankTierStates = new Map();     // `${school_id}:${question_id}`
+    this.qbankTreeNodes = new Map();      // `${school_id}:${node_id}`
     this.questionUsageLogs = new Map();   // `${school_id}:${usage_id}`
     this.examRoomPlans = new Map();       // `${school_id}:${plan_id}`
     this.proctorDutyLocks = new Map();    // `${school_id}:${duty_id}`
@@ -677,6 +678,7 @@ export class MemoryRlsStore {
       current_rev: Number(state.current_rev ?? prev.current_rev ?? 1),
       approvals: this._clone(Array.isArray(state.approvals) ? state.approvals : (prev.approvals || [])),
       error_reports: this._clone(Array.isArray(state.error_reports) ? state.error_reports : (prev.error_reports || [])),
+      content_hash: String(state.content_hash !== undefined ? state.content_hash : (prev.content_hash || "")),
       updated_at: new Date().toISOString()
     };
     this.qbankTierStates.set(key, this._clone(rec));
@@ -701,6 +703,7 @@ export class MemoryRlsStore {
       if (filters.tier && row.tier !== filters.tier) continue;
       if (Array.isArray(filters.tiers) && filters.tiers.length && !filters.tiers.includes(row.tier)) continue;
       if (filters.school_published !== undefined && Boolean(row.school_published) !== Boolean(filters.school_published)) continue;
+      if (filters.content_hash && row.content_hash !== String(filters.content_hash)) continue;
       out.push(this._clone(row));
     }
     return out.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
@@ -902,6 +905,60 @@ export class MemoryRlsStore {
       }
     }
     return null;
+  }
+
+  upsertQbankTreeNode(ctx, node) {
+    const school_id = this._requireSchool(ctx);
+    const node_id = String(node.node_id || ("NODE-" + crypto.randomUUID().slice(0, 10).toUpperCase()));
+    const key = `${school_id}:${node_id}`;
+    const prev = this.qbankTreeNodes.get(key) || {};
+    const rec = {
+      school_id,
+      node_id,
+      subject_group: String(node.subject_group || prev.subject_group || "").trim().toUpperCase(),
+      grade: Number(node.grade ?? prev.grade ?? 8),
+      parent_id: String(node.parent_id !== undefined ? node.parent_id : (prev.parent_id || "")),
+      title: String(node.title || prev.title || "").trim(),
+      sort_order: Number(node.sort_order ?? prev.sort_order ?? 0),
+      depth: Number(node.depth ?? prev.depth ?? 1),
+      created_by: String(node.created_by || prev.created_by || ctx.uid || ""),
+      updated_at: new Date().toISOString()
+    };
+    this.qbankTreeNodes.set(key, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listQbankTreeNodes(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const sg = filters.subject_group ? String(filters.subject_group).trim().toUpperCase() : "";
+    const out = [];
+    for (const row of this.qbankTreeNodes.values()) {
+      if (row.school_id !== school_id) continue;
+      if (sg && row.subject_group !== sg) continue;
+      if (filters.grade !== undefined && filters.grade !== null && filters.grade !== "" && Number(row.grade) !== Number(filters.grade)) continue;
+      if (filters.parent_id !== undefined && row.parent_id !== String(filters.parent_id)) continue;
+      out.push(this._clone(row));
+    }
+    return out.sort((a, b) => (Number(a.depth) - Number(b.depth)) || (Number(a.sort_order) - Number(b.sort_order)) || String(a.title).localeCompare(String(b.title), "vi"));
+  }
+
+  deleteQbankTreeNode(ctx, nodeId) {
+    const school_id = this._requireSchool(ctx);
+    const id = String(nodeId || "");
+    if (!id || !this.qbankTreeNodes.has(`${school_id}:${id}`)) return { deleted_ids: [] };
+    const toDelete = new Set([id]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const row of this.qbankTreeNodes.values()) {
+        if (row.school_id === school_id && row.parent_id && toDelete.has(row.parent_id) && !toDelete.has(row.node_id)) {
+          toDelete.add(row.node_id);
+          added = true;
+        }
+      }
+    }
+    for (const delId of toDelete) this.qbankTreeNodes.delete(`${school_id}:${delId}`);
+    return { deleted_ids: [...toDelete] };
   }
 
 }
@@ -1708,6 +1765,7 @@ export class PostgresRlsStore {
       current_rev: Number(row.current_rev || 1),
       approvals: Array.isArray(row.approvals_json) ? row.approvals_json : [],
       error_reports: Array.isArray(row.error_reports_json) ? row.error_reports_json : [],
+      content_hash: row.content_hash || "",
       updated_at: row.updated_at
     };
   }
@@ -1752,7 +1810,8 @@ export class PostgresRlsStore {
         Boolean(state.school_published),
         Number(state.current_rev || 1),
         JSON.stringify(Array.isArray(state.approvals) ? state.approvals : []),
-        JSON.stringify(Array.isArray(state.error_reports) ? state.error_reports : [])
+        JSON.stringify(Array.isArray(state.error_reports) ? state.error_reports : []),
+        String(state.content_hash || "")
       ]);
       return this._hydratePgTierState(r.rows && r.rows[0]);
     });
@@ -1776,6 +1835,7 @@ export class PostgresRlsStore {
       if (filters.tier) { args.push(String(filters.tier)); where.push("tier = $" + args.length); }
       if (Array.isArray(filters.tiers) && filters.tiers.length) { args.push(filters.tiers); where.push("tier = ANY($" + args.length + "::text[])"); }
       if (filters.school_published !== undefined) { args.push(Boolean(filters.school_published)); where.push("school_published = $" + args.length); }
+      if (filters.content_hash) { args.push(String(filters.content_hash)); where.push("content_hash = $" + args.length); }
       const r = await c.query("SELECT * FROM qbank_tier_state WHERE " + where.join(" AND ") + " ORDER BY updated_at DESC", args);
       return (r.rows || []).map(row => this._hydratePgTierState(row));
     });
@@ -1817,14 +1877,16 @@ export class PostgresRlsStore {
          SET verified_rev = $3,
              taxonomy_tags = COALESCE($4::jsonb, taxonomy_tags),
              estimated_sec = COALESCE($5::int, estimated_sec),
-             status = COALESCE($6::text, status)
+             status = COALESCE($6::text, status),
+             folder_path = COALESCE($7::text[], folder_path)
          WHERE school_id = $1 AND id = $2
          RETURNING *`,
         [
           sid, questionId, nextRev,
           metaPatch.taxonomy_tags ? JSON.stringify(metaPatch.taxonomy_tags) : null,
           metaPatch.estimated_sec !== undefined ? Number(metaPatch.estimated_sec) : null,
-          metaPatch.status ? String(metaPatch.status) : null
+          metaPatch.status ? String(metaPatch.status) : null,
+          Array.isArray(metaPatch.folder_path) ? metaPatch.folder_path.map(String) : null
         ]
       );
       return {
@@ -1985,6 +2047,64 @@ export class PostgresRlsStore {
         [sid, uid]
       );
       return (r.rows && r.rows[0]) || null;
+    });
+  }
+
+  async upsertQbankTreeNode(ctx, node) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const nodeId = String(node.node_id || ("NODE-" + crypto.randomUUID().slice(0, 10).toUpperCase()));
+      const sql = buildUpsertSql("qbank_tree_nodes") + " RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        nodeId,
+        String(node.subject_group || "").trim().toUpperCase(),
+        Number(node.grade || 8),
+        String(node.parent_id || ""),
+        String(node.title || "").trim(),
+        Number(node.sort_order || 0),
+        Number(node.depth || 1),
+        String(node.created_by || ctx.uid || "")
+      ]);
+      return (r.rows && r.rows[0]) || null;
+    });
+  }
+
+  async listQbankTreeNodes(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (filters.subject_group) { args.push(String(filters.subject_group).trim().toUpperCase()); where.push("subject_group = $" + args.length); }
+      if (filters.grade !== undefined && filters.grade !== null && filters.grade !== "") { args.push(Number(filters.grade)); where.push("grade = $" + args.length); }
+      if (filters.parent_id !== undefined) { args.push(String(filters.parent_id)); where.push("parent_id = $" + args.length); }
+      const r = await c.query(
+        "SELECT * FROM qbank_tree_nodes WHERE " + where.join(" AND ") + " ORDER BY depth ASC, sort_order ASC, title ASC",
+        args
+      );
+      return r.rows || [];
+    });
+  }
+
+  async deleteQbankTreeNode(ctx, nodeId) {
+    const id = String(nodeId || "");
+    if (!id) return { deleted_ids: [] };
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const allRes = await c.query("SELECT node_id, parent_id FROM qbank_tree_nodes WHERE school_id = $1", [sid]);
+      const rows = allRes.rows || [];
+      if (!rows.some(r => r.node_id === id)) return { deleted_ids: [] };
+      const toDelete = new Set([id]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const r of rows) {
+          if (r.parent_id && toDelete.has(r.parent_id) && !toDelete.has(r.node_id)) {
+            toDelete.add(r.node_id);
+            added = true;
+          }
+        }
+      }
+      const delArr = [...toDelete];
+      await c.query("DELETE FROM qbank_tree_nodes WHERE school_id = $1 AND node_id = ANY($2::text[])", [sid, delArr]);
+      return { deleted_ids: delArr };
     });
   }
 
