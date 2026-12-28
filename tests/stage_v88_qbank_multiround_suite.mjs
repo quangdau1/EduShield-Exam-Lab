@@ -22,6 +22,7 @@ import { runRound7RealPgAndBrowser } from "./stage_v88_qbank_round7_pg_browser.m
 import { runRound8UnusedFlows } from "./stage_v88_qbank_round8_unused_flows.mjs";
 import { runRound9CouncilV7 } from "./stage_v88_qbank_round9_council_v7.mjs";
 import { runRound10ExamLoop } from "./stage_v88_qbank_round10_exam_loop.mjs";
+import { runRound11Quantri } from "./stage_v88_qbank_round11_quantri.mjs";
 
 const ARGS = process.argv.slice(2);
 const ONLY_ROUND = Number((ARGS.find(a => a.startsWith("--round=")) || "").split("=")[1] || 0);
@@ -716,6 +717,15 @@ if (!FAST_MODE || ONLY_ROUND === 9) {
 if (!FAST_MODE || ONLY_ROUND === 10) {
   await runRound(10, "KHEP KIN PHONG THI (GIAM THI.HTML & BAOCAO.HTML)", async (check) => {
     await runRound10ExamLoop(check);
+  });
+}
+
+// ============================================================================
+// VONG 11: QUAN TRI HE THONG (QUANTRI.HTML & GROUP SYNC)
+// ============================================================================
+if (!FAST_MODE || ONLY_ROUND === 11) {
+  await runRound(11, "QUAN TRI HE THONG (QUANTRI.HTML & V88-QUANTRI-GROUP-SYNC.JS)", async (check) => {
+    await runRound11Quantri(check);
   });
 }
 

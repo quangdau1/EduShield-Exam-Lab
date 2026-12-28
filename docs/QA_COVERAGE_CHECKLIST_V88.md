@@ -13,7 +13,7 @@ Cập nhật: 2026-12-28
 - [x] **Vòng 8 (8/8 PASS):** Khóa Giám thị động (/v1/duty/activate, /v1/duty/list, v88-index-duty-guard.js), Hội đồng (room-plans, assemble-direct-word), thao tác UI Ngân hàng (CRUD cây, Soạn mới, edit/clone/report, hàng loạt, Xuất Word .doc + CLASS_EXAM) & Kiểm tra nhanh (Gộp đa lớp, Phòng sống, Dùng lại đề cũ)
 - [x] **Vòng 9 (8/8 PASS):** Trung tâm Điều hành v7 (Diễn tập 60s, Đập kính Break-glass, Chấm tự luận 3 tầng + Auto-calibrate + Scan QR Phách, Hậu kiểm 5 chỉ số, Xuất VnEdu/SMAS)
 - [x] **Vòng 10 (6/6 PASS — index-v2.html & exam-v7.html MISSING in portal/):** Khép kín Phòng thi (Học sinh làm 4 dạng câu -> Trạm Giám thị mù đề & QR Offline -> Báo cáo Phân môn/Chủ nhiệm/Phiếu điểm A4)
-- [ ] **Vòng 11:** Quản trị Hệ thống (GDPT 2018, Kho HS Excel, Nhập GV hàng loạt, Phân công Lớp×Môn & Đồng bộ Tổ chuyên môn PG16, Audit Log)
+- [x] **Vòng 11 (6/6 PASS — quantri.html & v88-quantri-group-sync.js):** Quản trị Hệ thống (GDPT 2018, Kho HS Excel, Nhập GV hàng loạt, Phân công Lớp×Môn & Đồng bộ Tổ chuyên môn PG16, Audit Log)
 
 ## Danh mục chức năng theo phân hệ
 ### 1. Ngân hàng 3 tầng (portal/nganhang.html)
