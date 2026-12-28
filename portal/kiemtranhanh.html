@@ -82,14 +82,14 @@
           </div>
 
           <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;margin-bottom:12px">
-            <b>📄 Bước A — Chọn Đề thi (Word .docx / .txt hoặc chọn từ Két sắt)</b>
+            <b>📄 Bước A — Chọn Đề thi (File Word .docx/.txt, Ngân hàng T1+T3, hoặc dùng lại đề cũ của tôi)</b>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
               <input id="qDocxFile" type="file" accept=".docx,.txt" style="max-width:260px;background:#fff" />
               <button id="btnParseQuickDocx" type="button" class="btn btn-primary btn-sm">📥 Nạp tệp đề</button>
             </div>
-            <div id="vaultPickRow" class="hidden" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <select id="qVaultSelect" style="flex:1;min-width:200px"></select>
-              <button id="btnLoadVaultQuick" type="button" class="btn btn-outline btn-sm">Lấy từ Két sắt</button>
+            <div id="reuseExamRow" class="hidden" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <select id="qReuseExamSelect" style="flex:1;min-width:200px"></select>
+              <button id="btnReuseMyExam" type="button" class="btn btn-outline btn-sm">♻️ Dùng lại đề cũ của tôi</button>
             </div>
             <div id="qPaperStatus" style="font-size:13px;font-weight:600;margin-top:8px;color:#475569">Chưa nạp đề nào.</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
@@ -101,17 +101,22 @@
           </div>
 
           <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;margin-bottom:12px">
-            <b>👥 Bước B — Chọn Danh sách Học sinh (1 lớp)</b>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
-              <select id="qClassSelect" style="flex:1;min-width:170px"></select>
-              <button id="btnPickBankClass" type="button" class="btn btn-ok btn-sm">⚡ Lấy từ Kho HS cả năm</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <b>👥 Bước B — Chọn các lớp dùng chung đề (có thể chọn 1 lớp, nhiều lớp hoặc cả khối)</b>
+              <div id="qGradeQuickBtns" style="display:flex;gap:5px;flex-wrap:wrap"></div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+            <div id="qClassChecklist" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;max-height:140px;overflow-y:auto;padding:6px;background:#fff;border:1px solid #e2e8f0;border-radius:8px"></div>
+            <select id="qClassSelect" class="hidden"></select>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px;cursor:pointer;color:#1e293b">
+              <input id="qMergeMultiClass" type="checkbox" style="width:auto" />
+              <span>Gộp tất cả lớp đã chọn vào <b>1 phòng thi cùng giờ</b> (mặc định tắt: tạo <b>mỗi lớp 1 phòng riêng</b> cùng bộ đề gốc, tự xáo mã đề riêng từng lớp)</span>
+            </label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">
               <input id="qStuFile" type="file" accept=".xlsx,.xls,.csv,.txt" style="max-width:230px;background:#fff" />
-              <button id="btnLoadQuickStu" type="button" class="btn btn-outline btn-sm">📥 Nạp Excel riêng</button>
+              <button id="btnLoadQuickStu" type="button" class="btn btn-outline btn-sm">📥 Hoặc nạp Excel riêng</button>
               <button id="btnDlQuickStuTpl" type="button" class="btn btn-outline btn-sm">Mẫu Excel</button>
             </div>
-            <div id="qRosterStatus" style="font-size:13px;font-weight:600;margin-top:8px;color:#475569">Chưa chọn lớp nào (HS vẫn có thể tự nhập SBD nếu bỏ trống).</div>
+            <div id="qRosterStatus" style="font-size:13px;font-weight:600;margin-top:8px;color:#475569">Chưa tích chọn lớp nào (HS vẫn có thể tự nhập SBD nếu bỏ trống).</div>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -191,6 +196,8 @@
     let draftedRawQuestions = []; // { title, questions, answerKeys, duration_min }
     let draftedRoster = {};  // { sbdKey: { sbd, name, dob, class_name } }
     let draftedClassName = "";
+    let selectedClasses = new Set();
+    let excelCustomRoster = null;
 
     let activeSid = "";
     let activeMeta = {};
@@ -276,29 +283,108 @@
         ...Object.keys(tMap),
         ...Object.keys((currentProfile && currentProfile.scopes && currentProfile.scopes.classes) || {}).filter(k => currentProfile.scopes.classes[k]).map(k => k.toUpperCase())
       ]);
-      const clsNames = Object.keys(bankByClass).sort().filter(c => !allowClsSet || allowClsSet.size === 0 || allowClsSet.has(c));
+      const clsNames = Object.keys(bankByClass).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).filter(c => !allowClsSet || allowClsSet.size === 0 || allowClsSet.has(c));
       $("qClassSelect").innerHTML = clsNames.length
         ? clsNames.map(c => `<option value="${escapeHtml(c)}">Lớp ${escapeHtml(c)} (${bankByClass[c].length} HS)</option>`).join("")
-        : '<option value="">(Kho HS cả năm chưa có dữ liệu — hãy nạp Excel ở Quản trị hoặc bên dưới)</option>';
+        : '<option value="">(Chưa có lớp)</option>';
+
+      renderClassChecklist(clsNames);
     }
 
-    async function loadVaultOptionsIfAllowed() {
-      if (!hasAnyRole(currentProfile, ["sys_admin", "exam_board", "dept_head"])) return;
-      try {
-        const snap = await get(ref(db, "mobile_vault/catalog"));
-        if (!snap.exists()) return;
-        const exams = Object.values(snap.val()).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0));
-        if (!exams.length) return;
-        $("qVaultSelect").innerHTML = exams.map(ex =>
-          `<option value="${escapeHtml(ex.examId)}">[${escapeHtml(ex.subject || "")}] ${escapeHtml(ex.title || ex.examId)}</option>`
-        ).join("");
-        $("vaultPickRow").classList.remove("hidden");
-      } catch {}
+    function updateSelectedRosterPreview() {
+      if (excelCustomRoster && Object.keys(excelCustomRoster).length) return;
+      const chosen = [...selectedClasses].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      if (!chosen.length) {
+        draftedRoster = {};
+        draftedClassName = "";
+        $("qRosterStatus").innerHTML = '<span style="color:#475569">Chưa tích chọn lớp nào (HS vẫn có thể tự nhập SBD nếu bỏ trống).</span>';
+        return;
+      }
+      let totalStu = 0;
+      const merged = {};
+      for (const cls of chosen) {
+        for (const st of (bankByClass[cls] || [])) {
+          merged[st.sbdKey] = { sbd: st.sbd, name: st.name, dob: st.dob, class_name: st.class_name };
+          totalStu++;
+        }
+      }
+      draftedRoster = merged;
+      draftedClassName = chosen.join(", ");
+      if ($("qClassSelect")) $("qClassSelect").value = chosen[0];
+      const mergeOne = Boolean($("qMergeMultiClass")?.checked);
+      const modeTxt = chosen.length > 1
+        ? (mergeOne ? "gộp 1 phòng thi cùng giờ" : `tạo ${chosen.length} phòng riêng (mỗi lớp 1 phòng, xáo đề riêng)`)
+        : "1 phòng kiểm tra";
+      $("qRosterStatus").innerHTML = `<span style="color:#15803d">✅ Đã chọn <b>${chosen.length} lớp</b> (${escapeHtml(chosen.join(", "))} • ${totalStu} HS) → <b>${modeTxt}</b>.</span>`;
+    }
+
+    function renderClassChecklist(clsNames) {
+      const box = $("qClassChecklist");
+      const quickBar = $("qGradeQuickBtns");
+      if (!box) return;
+      if (!clsNames.length) {
+        box.innerHTML = '<span style="font-size:12.5px;color:#64748b">Kho HS cả năm chưa có lớp thuộc phân công của bạn — hãy nạp Excel bên dưới hoặc kiểm tra phân công ở Quản trị.</span>';
+        if (quickBar) quickBar.innerHTML = "";
+        return;
+      }
+      const grades = [...new Set(clsNames.map(c => (String(c).match(/^(\d+)/) || [])[1]).filter(Boolean))].sort((a, b) => Number(a) - Number(b));
+      if (quickBar) {
+        quickBar.innerHTML =
+          grades.map(g => `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11.5px" data-pick-grade="${escapeHtml(g)}">Cả khối ${escapeHtml(g)}</button>`).join("") +
+          `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11.5px" data-pick-grade="__ALL__">Tất cả</button>` +
+          `<button type="button" class="btn btn-outline btn-sm" style="padding:2px 7px;font-size:11.5px" data-pick-grade="__NONE__">Bỏ chọn</button>`;
+        quickBar.querySelectorAll("[data-pick-grade]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            excelCustomRoster = null;
+            const g = btn.dataset.pickGrade;
+            if (g === "__NONE__") selectedClasses.clear();
+            else if (g === "__ALL__") clsNames.forEach(c => selectedClasses.add(c));
+            else {
+              const inGrade = clsNames.filter(c => String(c).startsWith(g));
+              const allOn = inGrade.every(c => selectedClasses.has(c));
+              inGrade.forEach(c => { if (allOn) selectedClasses.delete(c); else selectedClasses.add(c); });
+            }
+            box.querySelectorAll("input[data-cls-chk]").forEach(inp => { inp.checked = selectedClasses.has(inp.dataset.clsChk); });
+            updateSelectedRosterPreview();
+          });
+        });
+      }
+      box.innerHTML = clsNames.map(c => {
+        const cnt = (bankByClass[c] || []).length;
+        const checked = selectedClasses.has(c) ? "checked" : "";
+        return `<label style="display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid #cbd5e1;border-radius:999px;background:#f8fafc;cursor:pointer;font-size:12.5px;margin:0">
+          <input type="checkbox" data-cls-chk="${escapeHtml(c)}" ${checked} style="width:auto" />
+          <b>${escapeHtml(c)}</b> <span style="color:#64748b">(${cnt})</span>
+        </label>`;
+      }).join("");
+      box.querySelectorAll("input[data-cls-chk]").forEach(inp => {
+        inp.addEventListener("change", () => {
+          excelCustomRoster = null;
+          if (inp.checked) selectedClasses.add(inp.dataset.clsChk);
+          else selectedClasses.delete(inp.dataset.clsChk);
+          updateSelectedRosterPreview();
+        });
+      });
+    }
+
+    function refreshReuseExamOptions() {
+      const list = Object.values(myQuickMap || {})
+        .filter(s => Array.isArray(s.paper_questions) && s.paper_questions.length && s.answer_keys)
+        .sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+      const row = $("reuseExamRow");
+      const sel = $("qReuseExamSelect");
+      if (!row || !sel) return;
+      if (!list.length) { row.classList.add("hidden"); return; }
+      sel.innerHTML = list.slice(0, 30).map(s =>
+        `<option value="${escapeHtml(s.sessionId)}">[${escapeHtml(s.class_name || s.subject || "KT")}] ${escapeHtml(s.title || s.sessionId)} (${s.paper_questions.length} câu • ${s.duration_min || 15}p)</option>`
+      ).join("");
+      row.classList.remove("hidden");
     }
 
     async function loadMyQuickSessions() {
       const snap = await get(ref(db, `mobile_quick_exams/${currentUser.uid}`));
       myQuickMap = snap.exists() ? snap.val() : {};
+      refreshReuseExamOptions();
       const list = Object.values(myQuickMap).sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
       $("mySessionsList").innerHTML = list.map(s => {
         const isAct = s.sessionId === activeSid;
@@ -477,72 +563,125 @@
       updateLiveClock();
     }
 
+    function shuffleBySeed(arr, seedStr) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < seedStr.length; i++) { h ^= seedStr.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+      const out = arr.slice();
+      for (let i = out.length - 1; i > 0; i--) {
+        h = (Math.imul(h, 1664525) + 1013904223) >>> 0;
+        const j = h % (i + 1);
+        [out[i], out[j]] = [out[j], out[i]];
+      }
+      return out;
+    }
+
     async function createQuickSession(startImmediately) {
       if (!draftedPaper || !(draftedPaper.questions || []).length) {
-        return showMsg("Vui lòng nạp tệp đề (.docx / .txt) hoặc chọn đề từ Két sắt ở Bước A trước.", "warn");
+        return showMsg("Vui lòng nạp tệp đề (.docx / .txt), rút từ Ngân hàng T1+T3 hoặc chọn lại đề cũ của bạn ở Bước A trước.", "warn");
       }
-      const title = $("qTitle").value.trim() || draftedPaper.title || "Bài kiểm tra nhanh";
+      const baseTitle = $("qTitle").value.trim() || draftedPaper.title || "Bài kiểm tra nhanh";
       const subj = $("qSubject").value || "KT";
       const durMin = Math.max(3, Number($("qDuration").value) || 15);
       const profile = $("qProfile").value || "assessment";
       const pin = $("qPin").value.trim() || "5678";
       const orgScope = $("qScope").value || "subject_teacher";
-      const clsPrefix = draftedClassName || $("qClassSelect").value || subj;
+      const mergeMulti = Boolean($("qMergeMultiClass")?.checked);
 
-      const sid = await generateShortRoomCode(`${subj.slice(0, 2)}${clsPrefix.slice(0, 2)}`);
+      // Xac dinh danh sach phong can tao (Phuong an A: moi lop 1 phong rieng; bat mergeMulti -> gop 1 phong)
+      const chosenClasses = [...selectedClasses].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      const roomPlans = [];
+      if (excelCustomRoster && Object.keys(excelCustomRoster).length) {
+        roomPlans.push({ className: draftedClassName || "RIENG", title: baseTitle, roster: excelCustomRoster, classIds: [draftedClassName || "RIENG"] });
+      } else if (!chosenClasses.length) {
+        roomPlans.push({ className: "", title: baseTitle, roster: {}, classIds: [] });
+      } else if (mergeMulti || chosenClasses.length === 1) {
+        const merged = {};
+        for (const cls of chosenClasses) {
+          for (const st of (bankByClass[cls] || [])) {
+            merged[st.sbdKey] = { sbd: st.sbd, name: st.name, dob: st.dob, class_name: st.class_name };
+          }
+        }
+        const clsLabel = chosenClasses.join(", ");
+        const titleForRoom = chosenClasses.length > 1 ? `${baseTitle} (${clsLabel})` : baseTitle;
+        roomPlans.push({ className: clsLabel, title: titleForRoom, roster: merged, classIds: chosenClasses });
+      } else {
+        for (const cls of chosenClasses) {
+          const rObj = {};
+          for (const st of (bankByClass[cls] || [])) {
+            rObj[st.sbdKey] = { sbd: st.sbd, name: st.name, dob: st.dob, class_name: st.class_name };
+          }
+          roomPlans.push({ className: cls, title: `${baseTitle} — Lớp ${cls}`, roster: rObj, classIds: [cls] });
+        }
+      }
+
       const nowSrv = serverNow();
       const pinHash = await sha256Hex(pin);
       const endAt = startImmediately ? (nowSrv + durMin * 60000) : 0;
-      const clientQs = toClientQuestions(draftedPaper.questions);
       const ownerMeta = buildOwnerMeta(currentUser.uid, orgScope, currentUser.uid);
+      const createdSessions = [];
 
-      // 1. Ghi meta TRUOC de khoa owner_only ap dung ngay lap tuc
-      await set(ref(db, `mobile_sessions/${sid}/meta`), {
-        title,
-        status: startImmediately ? "running" : "waiting",
-        exam_profile: profile,
-        exam_mode: "docx",
-        exam_version: String(nowSrv),
-        pin_hash: pinHash,
-        require_hard_lock: profile === "assessment",
-        grace_budget_sec: 15,
-        duration_min: durMin,
-        started_at: startImmediately ? nowSrv : 0,
-        end_at: endAt,
-        extra_min: 0,
-        zero_answer_leak: true,
-        two_tier_score: true,
-        official_published: false,
-        updated_at: nowSrv,
-        ...ownerMeta
-      });
+      for (let ri = 0; ri < roomPlans.length; ri++) {
+        const plan = roomPlans[ri];
+        const clsPrefix = (plan.className || subj).replace(/[^A-Za-z0-9]/g, "");
+        const sid = await generateShortRoomCode(`${subj.slice(0, 2)}${clsPrefix.slice(0, 2)}`);
+        // Neu tao nhieu phong rieng cung 1 bo de -> tu xao thu tu cau theo ma phong (giu nguyen qKey de cham chinh xac 100%)
+        const roomPaperQs = roomPlans.length > 1
+          ? shuffleBySeed(draftedPaper.questions, `${sid}:${ri}:${nowSrv}`)
+          : draftedPaper.questions;
+        const clientQs = toClientQuestions(roomPaperQs);
 
-      // 2. Ghi noi dung de sach (khong dap an) + roster + info + kho rieng
-      await Promise.all([
-        set(ref(db, `mobile_sessions/${sid}/exam_content`), startImmediately ? {
-          exam_version: String(nowSrv),
-          docx_exam: { title, duration_min: durMin, zero_answer_leak: true, end_at: endAt, questions: clientQs }
-        } : null),
-        set(ref(db, `mobile_sessions/${sid}/roster`), draftedRoster),
-        set(ref(db, `mobile_sessions/${sid}/info`), { title, subject: subj, class_name: draftedClassName, ...ownerMeta, created_at: nowSrv }),
-        set(ref(db, `mobile_quick_exams/${currentUser.uid}/${sid}`), {
-          sessionId: sid,
-          title,
-          subject: subj,
-          class_name: draftedClassName,
-          duration_min: durMin,
+        await set(ref(db, `mobile_sessions/${sid}/meta`), {
+          title: plan.title,
           status: startImmediately ? "running" : "waiting",
-          created_at: nowSrv,
-          ...ownerMeta,
-          paper_questions: draftedPaper.questions,
-          answer_keys: draftedPaper.answerKeys,
-          roster: draftedRoster
-        })
-      ]);
+          exam_profile: profile,
+          exam_mode: "docx",
+          exam_version: String(nowSrv),
+          pin_hash: pinHash,
+          require_hard_lock: profile === "assessment",
+          grace_budget_sec: 15,
+          duration_min: durMin,
+          started_at: startImmediately ? nowSrv : 0,
+          end_at: endAt,
+          extra_min: 0,
+          zero_answer_leak: true,
+          two_tier_score: true,
+          official_published: false,
+          updated_at: nowSrv,
+          ...ownerMeta
+        });
 
-      showMsg(`Đã mở phòng kiểm tra nhanh [${sid}] (Khóa kín chỉ mình bạn thấy)!`, "ok");
+        await Promise.all([
+          set(ref(db, `mobile_sessions/${sid}/exam_content`), startImmediately ? {
+            exam_version: String(nowSrv),
+            docx_exam: { title: plan.title, duration_min: durMin, zero_answer_leak: true, end_at: endAt, questions: clientQs }
+          } : null),
+          set(ref(db, `mobile_sessions/${sid}/roster`), plan.roster),
+          set(ref(db, `mobile_sessions/${sid}/info`), { title: plan.title, subject: subj, class_name: plan.className, ...ownerMeta, created_at: nowSrv }),
+          set(ref(db, `mobile_quick_exams/${currentUser.uid}/${sid}`), {
+            sessionId: sid,
+            title: plan.title,
+            subject: subj,
+            class_name: plan.className,
+            duration_min: durMin,
+            status: startImmediately ? "running" : "waiting",
+            created_at: nowSrv,
+            ...ownerMeta,
+            paper_questions: roomPaperQs,
+            answer_keys: draftedPaper.answerKeys,
+            roster: plan.roster
+          })
+        ]);
+        createdSessions.push({ sessionId: sid, className: plan.className, classIds: plan.classIds });
+      }
+
+      window.dispatchEvent(new CustomEvent("es:quick-sessions-created", { detail: { sessions: createdSessions } }));
+      if (createdSessions.length > 1) {
+        showMsg(`Đã tạo ${createdSessions.length} phòng riêng dùng chung 1 bộ đề (${createdSessions.map(x => `${x.className}: ${x.sessionId}`).join(" • ")}) — tự xáo mã đề độc lập!`, "ok");
+      } else {
+        showMsg(`Đã mở phòng kiểm tra nhanh [${createdSessions[0].sessionId}] (Khóa kín chỉ mình bạn thấy)!`, "ok");
+      }
       await loadMyQuickSessions();
-      openLiveSession(sid);
+      openLiveSession(createdSessions[0].sessionId);
     }
 
     // === SU KIEN NUT ===
@@ -564,45 +703,33 @@
       }
     });
 
-    $("btnLoadVaultQuick").addEventListener("click", async () => {
-      const exId = $("qVaultSelect").value;
-      if (!exId) return;
-      try {
-        const [pS, kS] = await Promise.all([
-          get(ref(db, `mobile_vault/papers/${exId}`)),
-          get(ref(db, `mobile_vault/answer_keys/${exId}`))
-        ]);
-        if (!pS.exists() || !kS.exists()) return showMsg("Không đọc được đề/đáp án từ Két sắt (có thể đề đã niêm phong ngoài quyền của bạn).", "warn");
-        const p = pS.val(), k = kS.val();
-        draftedPaper = { title: p.title || exId, questions: p.questions || [], answerKeys: k.keys || k.answerKeys || k };
-        const akObj = draftedPaper.answerKeys || {};
-        draftedRawQuestions = (draftedPaper.questions || []).map((q, idx) => {
-          const ak = (Array.isArray(akObj) ? akObj[idx] : (akObj[q.id] || akObj[q.qid] || akObj[String(idx)] || akObj["q_" + idx])) || {};
-          const merged = { ...q };
-          if (merged.type === "mc" && merged.correct_index === undefined) merged.correct_index = ak.correct_index ?? ak.correct;
-          if (merged.type === "tf" && !merged.tf_answers) merged.tf_answers = ak.tf_answers || ak.answers;
-          if (merged.type !== "mc" && merged.type !== "tf" && !merged.short_answer) merged.short_answer = ak.short_answer || ak.answer || "";
-          return merged;
-        });
-        window.dispatchEvent(new CustomEvent("es:quick-paper", { detail: { source: "vault", rawQuestions: draftedRawQuestions } }));
-        if (!$("qTitle").value.trim()) $("qTitle").value = draftedPaper.title;
-        if (p.duration_min) $("qDuration").value = p.duration_min;
-        $("qPaperStatus").innerHTML = `<span style="color:#15803d">✅ Đã lấy đề "${escapeHtml(draftedPaper.title)}" (${draftedPaper.questions.length} câu) từ Két sắt.</span>`;
-      } catch (e) {
-        showMsg("Lỗi lấy đề từ Két sắt: " + e.message, "err");
+    $("btnReuseMyExam").addEventListener("click", () => {
+      const sid = $("qReuseExamSelect")?.value;
+      const rec = sid ? myQuickMap[sid] : null;
+      if (!rec || !Array.isArray(rec.paper_questions) || !rec.paper_questions.length) {
+        return showMsg("Không tìm thấy dữ liệu đề trong phòng kiểm tra cũ này.", "warn");
       }
+      draftedPaper = {
+        title: (rec.title || sid).replace(/\s*—\s*Lớp\s+[^—]+$/, ""),
+        questions: rec.paper_questions,
+        answerKeys: rec.answer_keys || {}
+      };
+      const akObj = draftedPaper.answerKeys || {};
+      draftedRawQuestions = (draftedPaper.questions || []).map((q, idx) => {
+        const ak = (Array.isArray(akObj) ? akObj[idx] : (akObj[q.qKey] || akObj[q.id] || akObj[q.qid] || akObj[String(idx)])) || {};
+        const merged = { ...q };
+        if (merged.type === "mc" && merged.correct_index === undefined) merged.correct_index = ak.correct_index ?? ak.correct;
+        if (merged.type === "tf" && !merged.tf_answers) merged.tf_answers = ak.tf_answers || ak.answers;
+        if (merged.type !== "mc" && merged.type !== "tf" && !merged.short_answer) merged.short_answer = ak.short_answer || ak.answer || "";
+        return merged;
+      });
+      window.dispatchEvent(new CustomEvent("es:quick-paper", { detail: { source: "reuse", rawQuestions: draftedRawQuestions } }));
+      if (!$("qTitle").value.trim()) $("qTitle").value = draftedPaper.title;
+      if (rec.duration_min) $("qDuration").value = rec.duration_min;
+      $("qPaperStatus").innerHTML = `<span style="color:#15803d">♻️ Đã nạp lại đề "${escapeHtml(draftedPaper.title)}" (${draftedPaper.questions.length} câu) từ phòng kiểm tra trước của bạn.</span>`;
     });
 
-    $("btnPickBankClass").addEventListener("click", () => {
-      const cls = $("qClassSelect").value;
-      if (!cls || !bankByClass[cls]) return showMsg("Lớp này chưa có dữ liệu trong Kho HS dùng chung.", "warn");
-      draftedRoster = {};
-      bankByClass[cls].forEach(st => {
-        draftedRoster[st.sbdKey] = { sbd: st.sbd, name: st.name, dob: st.dob, class_name: st.class_name };
-      });
-      draftedClassName = cls;
-      $("qRosterStatus").innerHTML = `<span style="color:#15803d">✅ Đã lấy Lớp ${escapeHtml(cls)} (${bankByClass[cls].length} học sinh) từ Kho dùng chung.</span>`;
-    });
+    $("qMergeMultiClass").addEventListener("change", updateSelectedRosterPreview);
 
     $("btnLoadQuickStu").addEventListener("click", async () => {
       const f = $("qStuFile").files[0];
@@ -619,6 +746,9 @@
           if (!k) return;
           draftedRoster[k] = { sbd: st.sbd, name: st.name || "", dob: st.dob || "", class_name: (st.class_name || "").toUpperCase() };
         });
+        excelCustomRoster = { ...draftedRoster };
+        selectedClasses.clear();
+        document.querySelectorAll("input[data-cls-chk]").forEach(c => { c.checked = false; });
         draftedClassName = (list[0].class_name || "RIENG").toUpperCase();
         $("qRosterStatus").innerHTML = `<span style="color:#15803d">✅ Đã nạp ${Object.keys(draftedRoster).length} HS (Lớp ${escapeHtml(draftedClassName)}) từ tệp Excel.</span>`;
       } catch (e) {
@@ -750,10 +880,11 @@
       schoolData = scSnap.exists() ? scSnap.val() : {};
       bankByClass = groupStudentBankByClass(bankObj);
       populateScopeAndDropdowns();
-      await Promise.all([loadVaultOptionsIfAllowed(), loadMyQuickSessions()]);
+      await loadMyQuickSessions();
     });
   
     window.__esQuickPaperHost = {
+      getSelectedClasses: () => [...selectedClasses],
       getRaw: () => ({ title: (draftedPaper && draftedPaper.title) || ($("qTitle") && $("qTitle").value.trim()) || "Đề kiểm tra", questions: draftedRawQuestions }),
       applyNormalized: (qs) => {
         draftedRawQuestions = qs;
