@@ -92,6 +92,36 @@ export const SCHEMA_TABLES = {
       "status", "composite_risk", "trigger_signals_json", "psychometric_json",
       "defense_note", "resolved_by_uid", "resolved_at"
     ]
+  },
+  subject_group_members: {
+    table: "subject_group_members",
+    conflictKey: "school_id, subject_group, user_uid",
+    columns: [
+      "school_id", "subject_group", "user_uid", "display_name",
+      "role_in_group", "is_active"
+    ],
+    updateColumns: ["display_name", "role_in_group", "is_active"]
+  },
+  qbank_tier_state: {
+    table: "qbank_tier_state",
+    conflictKey: "school_id, question_id",
+    columns: [
+      "school_id", "question_id", "author_uid", "subject_group", "grade",
+      "tier", "school_published", "current_rev", "approvals_json", "error_reports_json"
+    ],
+    updateColumns: [
+      "subject_group", "grade", "tier", "school_published",
+      "current_rev", "approvals_json", "error_reports_json"
+    ]
+  },
+  question_usage_log: {
+    table: "question_usage_log",
+    conflictKey: "school_id, usage_id",
+    columns: [
+      "school_id", "usage_id", "question_id", "exam_kind", "vault_id",
+      "class_id", "subject_group", "grade", "used_by_uid"
+    ],
+    updateColumns: ["exam_kind", "vault_id", "class_id", "subject_group", "grade", "used_by_uid"]
   }
 };
 

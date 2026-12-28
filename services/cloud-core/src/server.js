@@ -18,6 +18,11 @@ import {
 import { MemoryRlsStore } from "./store-rls.js";
 import { assembleMultiShiftVaults } from "./assembler.js";
 import { gradeObjectiveSubmission } from "./grader.js";
+import {
+  makeSubjectGroupKey, isSchoolExamAdmin, getUserSubjectGroups, getUserTeachingScopes,
+  canTeacherAccessTier3Scope, isMemberOfSubjectGroup, evaluateGroupConsensus,
+  formatTierQuestionBundle, buildUsageExclusionSet, createErrorReportEntry
+} from "./qbank-3tier.js";
 import { INTEROP_PROFILES, parseRosterCsv, exportGradesVnEduCsv, exportGradesByProfileCsv, formatScoreDecimal } from "./interop.js";
 import { parseStructuredRubricFromHdg } from "../../../packages/core/rubric-parser.js";
 import { mergeCompositeAnswer, processScanBatch, evaluateEssayJobAsync } from "./essay-engine.js";
@@ -679,6 +684,349 @@ export function createCloudCoreServer({
         return sendJson(200, { ok: true, blind_filtered: isHomeroomOnly, count: items.length, items });
       }
 
+      // ---- 2B. v8.8: NGAN HANG 3 TANG (PERSONAL -> GROUP 100% CONSENSUS -> SCHOOL AUTO-SYNC) ----
+      if (m === "POST" && p === "/v1/qbank/groups/members") {
+        const body = await readJsonBody(req);
+        const sg = makeSubjectGroupKey(body.subject_group || body.subject_code, body.sub_subject);
+        if (!sg) return sendJson(400, { error: "MISSING_SUBJECT_GROUP" });
+        const canManage = isSchoolExamAdmin(ctx) || (hasScope(ctx, "dept_lead") && getUserSubjectGroups(ctx).includes(sg));
+        if (!canManage) return sendJson(403, { error: "FORBIDDEN_GROUP_MEMBER_ADMIN" });
+        const members = Array.isArray(body.members) ? body.members : [body];
+        const saved = [];
+        for (const mem of members) {
+          if (!mem || !mem.user_uid) continue;
+          saved.push(await store.upsertSubjectGroupMember(ctx, {
+            subject_group: sg,
+            user_uid: String(mem.user_uid),
+            display_name: mem.display_name || "",
+            role_in_group: mem.role_in_group || "member",
+            is_active: mem.is_active !== false
+          }));
+        }
+        await store.appendAudit(ctx, "QBANK_GROUP_MEMBERS_SYNC", sg, { count: saved.length });
+        return sendJson(200, { ok: true, subject_group: sg, members: saved });
+      }
+
+      if (m === "GET" && p === "/v1/qbank/groups/members") {
+        const sg = makeSubjectGroupKey(url.searchParams.get("subject_group") || url.searchParams.get("subject_code") || "", url.searchParams.get("sub_subject") || "");
+        if (sg && !isSchoolExamAdmin(ctx)) {
+          const okMem = await isMemberOfSubjectGroup(store, ctx, sg);
+          if (!okMem) return sendJson(403, { error: "FORBIDDEN_SUBJECT_GROUP" });
+        }
+        const activeOnly = url.searchParams.get("active_only") === "1";
+        const items = await store.listSubjectGroupMembers(ctx, { subject_group: sg || undefined, active_only: activeOnly });
+        return sendJson(200, { ok: true, count: items.length, items });
+      }
+
+      if (m === "POST" && p === "/v1/qbank/personal/import") {
+        const body = await readJsonBody(req);
+        const itemsIn = Array.isArray(body.items) ? body.items : (body.espkg && Array.isArray(body.espkg.items) ? body.espkg.items : []);
+        if (!itemsIn.length) return sendJson(400, { error: "EMPTY_QUESTIONS" });
+        if (body.espkg) {
+          const ver = await verifyEspkg(body.espkg);
+          if (!ver.ok || !ver.audit_passed) return sendJson(400, { error: "ESPKG_ZERO_TRUST_REJECTED", details: ver });
+        }
+        const rawSub = String(body.subject_code || (body.espkg && body.espkg.meta && body.espkg.meta.subject_code) || "TOAN").toUpperCase();
+        const rawSubTrack = body.sub_subject || (body.espkg && body.espkg.meta && body.espkg.meta.sub_subject) || "";
+        const sg = makeSubjectGroupKey(body.subject_group || rawSub, rawSubTrack);
+        const grade = Number(body.grade || (body.espkg && body.espkg.meta && body.espkg.meta.grade) || 8);
+        const created = [];
+        for (const it of itemsIn) {
+          const src = (it && it.source && typeof it.source === "object") ? it.source : {};
+          const comp = (it && it.compiled && typeof it.compiled === "object") ? it.compiled : {};
+          const qType = String(it.type || it.q_type || src.type || "mc").toLowerCase();
+          const rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : (Array.isArray(src.tf_statements) ? src.tf_statements : []);
+          const rawOpts = (Array.isArray(it.options) && it.options.length)
+            ? it.options
+            : ((Array.isArray(it.options_json) && it.options_json.length) ? it.options_json : ((Array.isArray(comp.options) && comp.options.length) ? comp.options : (Array.isArray(src.options) ? src.options : [])));
+          const correctIdx = it.correct_index !== undefined ? it.correct_index : src.correct_index;
+          const shortAns = it.short_answer !== undefined ? it.short_answer : src.short_answer;
+          const hdg = it.hdg || it.hdg_html || comp.hdg || src.hdg || "";
+          const rubricTxt = it.essay_rubric || src.essay_rubric || "";
+          const tfAns = qType === "tf"
+            ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : (Array.isArray(src.tf_answers) ? src.tf_answers : [])))
+            : undefined;
+          const preHash = String(it.precheck_sha256 || (body.espkg && body.espkg.integrity_sha256) || sha256Hex(canonicalJson({ stem: it.stem_html || it.stem || "", sg, grade, uid: ctx.uid })));
+          const meta = await store.insertSplitQuestion(ctx, {
+            meta: {
+              scope_id: "personal:" + ctx.uid,
+              pool_visibility: "open_practice",
+              grade,
+              subject_code: sg.split(":")[0],
+              sub_subject: sg.includes(":") ? sg.split(":")[1] : null,
+              folder_path: it.folder_path || src.folder_path || body.folder_path || ["Kho cá nhân"],
+              q_type: qType,
+              taxonomy_tags: { bloom: it.level || src.level || (it.taxonomy_tags && it.taxonomy_tags.bloom) || "NB", ...(it.taxonomy_tags || {}) },
+              variant_group_id: it.variant_group_id || src.variant_group_id || null,
+              exclusion_group_id: it.exclusion_group_id || src.exclusion_group_id || null,
+              estimated_sec: Number(it.estimated_sec || src.estimated_sec || 90),
+              precheck_sha256: preHash,
+              stem_hash: it.stem_hash || (it.fingerprints && it.fingerprints.stem_hash) || null,
+              status: "approved",
+              approval_mode: "personal",
+              author_uid: ctx.uid,
+              reviewer_uid: null
+            },
+            content: {
+              stem_html: it.stem_html || it.stem || comp.stem_html || src.stem_html || "",
+              options_json: qType === "tf" ? stripOptionSecrets("tf", rawTf) : rawOpts,
+              asset_hashes: it.asset_hashes || src.asset_hashes || [],
+              essay_input_modes: it.essay_input_modes || src.essay_input_modes || ["typed", "direct_photo", "paper_scan"],
+              autofix_log: it.autofix_log || []
+            },
+            keys: {
+              answer_payload: it.answer_payload || {
+                correct_index: correctIdx,
+                tf_answers: tfAns,
+                short_answer: shortAns,
+                accepted: it.accepted || src.accepted || (shortAns != null ? [shortAns] : [])
+              },
+              structured_rubric: it.structured_rubric || (qType === "essay" ? parseStructuredRubricFromHdg(hdg || rubricTxt, it.max_pts || 1.0) : null),
+              hdg_html: hdg
+            }
+          });
+          const tierState = await store.upsertQbankTierState(ctx, {
+            question_id: meta.id,
+            author_uid: ctx.uid,
+            subject_group: sg,
+            grade,
+            tier: "PERSONAL",
+            school_published: false,
+            current_rev: 1,
+            approvals: [],
+            error_reports: []
+          });
+          const bundle = await store.getInternalQuestionBundle(ctx, meta.id);
+          created.push(formatTierQuestionBundle(tierState, bundle, { includeBody: true, canEdit: true, canDelete: true }));
+        }
+        await store.appendAudit(ctx, "QBANK_PERSONAL_IMPORT", sg, { count: created.length, grade });
+        return sendJson(201, { ok: true, tier: "PERSONAL", subject_group: sg, grade, imported_count: created.length, items: created });
+      }
+
+      if (m === "GET" && p === "/v1/qbank/tier/personal") {
+        // TANG 1: Tuyet doi chi chinh tac gia thay kho ca nhan cua minh (ke ca BGH/To truong cung khong xem duoc cua nguoi khac)
+        const sg = url.searchParams.get("subject_group") ? makeSubjectGroupKey(url.searchParams.get("subject_group")) : undefined;
+        const grade = url.searchParams.get("grade") || undefined;
+        const states = await store.listQbankTierStates(ctx, { author_uid: ctx.uid, subject_group: sg, grade });
+        const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, states.map(s => s.question_id));
+        const items = states.map(st => formatTierQuestionBundle(st, bundlesMap[st.question_id], {
+          includeBody: true,
+          canEdit: st.tier === "PERSONAL" || st.tier === "NEEDS_REVISION",
+          canDelete: st.tier === "PERSONAL"
+        }));
+        return sendJson(200, { ok: true, tier: "PERSONAL", count: items.length, items });
+      }
+
+      if (m === "GET" && p === "/v1/qbank/tier/group") {
+        // TANG 2: Khoa chat theo dung Mon / Phan mon — ngoai nhom mon bi chan 403
+        const sg = makeSubjectGroupKey(url.searchParams.get("subject_group") || url.searchParams.get("subject_code") || "", url.searchParams.get("sub_subject") || "");
+        if (!sg) return sendJson(400, { error: "MISSING_SUBJECT_GROUP" });
+        const isMember = await isMemberOfSubjectGroup(store, ctx, sg);
+        if (!isMember) return sendJson(403, { error: "FORBIDDEN_SUBJECT_GROUP" });
+        const grade = url.searchParams.get("grade") || undefined;
+        const states = await store.listQbankTierStates(ctx, {
+          subject_group: sg,
+          grade,
+          tiers: ["GROUP_PENDING", "GROUP_APPROVED", "NEEDS_REVISION"]
+        });
+        const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, states.map(s => s.question_id));
+        const items = [];
+        for (const st of states) {
+          const cons = await evaluateGroupConsensus(store, ctx, st);
+          items.push(formatTierQuestionBundle(st, bundlesMap[st.question_id], {
+            includeBody: true,
+            consensus: cons,
+            canEdit: st.author_uid === ctx.uid && st.tier === "NEEDS_REVISION",
+            canDelete: false
+          }));
+        }
+        return sendJson(200, { ok: true, tier: "GROUP", subject_group: sg, count: items.length, items });
+      }
+
+      if (m === "GET" && p === "/v1/qbank/tier/school") {
+        // TANG 3: Tu dong day tu Tang 2. GVBM chi xem/lay dung cap (Mon/Phan mon, Khoi) duoc phan cong (khong sua/xoa).
+        const sg = url.searchParams.get("subject_group") ? makeSubjectGroupKey(url.searchParams.get("subject_group"), url.searchParams.get("sub_subject") || "") : "";
+        const gradeParam = url.searchParams.get("grade") || "";
+        const mode = url.searchParams.get("mode") || "teacher";
+        const excludeUsedIn = url.searchParams.get("exclude_used_in") || "";
+        const excludeClassId = url.searchParams.get("exclude_class_id") || "";
+
+        if (mode === "matrix") {
+          if (!isSchoolExamAdmin(ctx)) return sendJson(403, { error: "FORBIDDEN_SCHOOL_MATRIX" });
+          const states = await store.listQbankTierStates(ctx, {
+            subject_group: sg || undefined,
+            grade: gradeParam || undefined,
+            tier: "GROUP_APPROVED",
+            school_published: true
+          });
+          const usages = excludeUsedIn ? await store.listQuestionUsages(ctx, { exam_kind: excludeUsedIn }) : [];
+          const exSet = buildUsageExclusionSet(usages, { excludeExamKind: excludeUsedIn, excludeClassId });
+          const filtered = states.filter(s => !exSet.has(s.question_id));
+          const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, filtered.map(s => s.question_id));
+          // Che do mu hoan toan (0 byte noi dung / dap an) cho Hoi dong thi
+          const metaOnly = filtered.map(st => formatTierQuestionBundle(st, bundlesMap[st.question_id], { includeBody: false, canEdit: false, canDelete: false }));
+          return sendJson(200, { ok: true, tier: "SCHOOL", mode: "matrix", excluded_count: states.length - filtered.length, count: metaOnly.length, items: metaOnly });
+        }
+
+        // Che do giao vien lay de cho lop rieng & chua bai (duoc xem noi dung, cam sua/xoa)
+        if (!sg || !gradeParam) return sendJson(400, { error: "MISSING_SUBJECT_GROUP_OR_GRADE" });
+        const allowed = canTeacherAccessTier3Scope(ctx, sg, gradeParam);
+        if (!allowed) {
+          return sendJson(403, {
+            error: "FORBIDDEN_TEACHING_SCOPE",
+            message: `Tài khoản không được phân công giảng dạy ${sg} Khối ${gradeParam}`,
+            allowed_teaching_scopes: getUserTeachingScopes(ctx)
+          });
+        }
+        const states = await store.listQbankTierStates(ctx, {
+          subject_group: sg,
+          grade: Number(gradeParam),
+          tier: "GROUP_APPROVED",
+          school_published: true
+        });
+        const usages = (excludeUsedIn || excludeClassId) ? await store.listQuestionUsages(ctx, { subject_group: sg, grade: Number(gradeParam) }) : [];
+        const exSet = buildUsageExclusionSet(usages, { excludeExamKind: excludeUsedIn, excludeClassId });
+        const filtered = states.filter(s => !exSet.has(s.question_id));
+        const bundlesMap = await store.getInternalQuestionBundlesBatch(ctx, filtered.map(s => s.question_id));
+        const items = filtered.map(st => formatTierQuestionBundle(st, bundlesMap[st.question_id], { includeBody: true, canEdit: false, canDelete: false }));
+        return sendJson(200, { ok: true, tier: "SCHOOL", subject_group: sg, grade: Number(gradeParam), excluded_count: states.length - filtered.length, count: items.length, items });
+      }
+
+      const mTierShare = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)\/share$/);
+      if (m === "POST" && mTierShare) {
+        const qid = mTierShare[1];
+        const st = await store.getQbankTierState(ctx, qid);
+        if (!st) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        if (st.author_uid !== ctx.uid) return sendJson(403, { error: "FORBIDDEN_NOT_AUTHOR" });
+        if (st.tier !== "PERSONAL" && st.tier !== "NEEDS_REVISION") {
+          return sendJson(409, { error: "INVALID_TIER_TRANSITION", current_tier: st.tier });
+        }
+        const approvals = [{ uid: ctx.uid, name: ctx.name || ctx.email || ctx.uid, rev: st.current_rev, approved_at: new Date().toISOString() }];
+        const nextDraft = { ...st, tier: "GROUP_PENDING", school_published: false, approvals };
+        const cons = await evaluateGroupConsensus(store, ctx, nextDraft);
+        if (cons.consensus_reached) {
+          nextDraft.tier = "GROUP_APPROVED";
+          nextDraft.school_published = true;
+        }
+        const saved = await store.upsertQbankTierState(ctx, nextDraft);
+        await store.appendAudit(ctx, "QBANK_SHARE_TO_GROUP", qid, { subject_group: st.subject_group, tier: saved.tier, school_published: saved.school_published, consensus: cons });
+        return sendJson(200, { ok: true, state: saved, consensus: cons });
+      }
+
+      const mTierApprove = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)\/approve$/);
+      if (m === "POST" && mTierApprove) {
+        const qid = mTierApprove[1];
+        const st = await store.getQbankTierState(ctx, qid);
+        if (!st) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        const isMember = await isMemberOfSubjectGroup(store, ctx, st.subject_group);
+        if (!isMember) return sendJson(403, { error: "FORBIDDEN_SUBJECT_GROUP" });
+        if (st.tier !== "GROUP_PENDING") return sendJson(409, { error: "QUESTION_NOT_PENDING_REVIEW", current_tier: st.tier });
+        const approvals = (st.approvals || []).filter(a => !(a.uid === ctx.uid && Number(a.rev) === Number(st.current_rev)));
+        approvals.push({ uid: ctx.uid, name: ctx.name || ctx.email || ctx.uid, rev: st.current_rev, approved_at: new Date().toISOString() });
+        const nextState = { ...st, approvals };
+        const cons = await evaluateGroupConsensus(store, ctx, nextState);
+        if (cons.consensus_reached) {
+          nextState.tier = "GROUP_APPROVED";
+          nextState.school_published = true;
+        }
+        const saved = await store.upsertQbankTierState(ctx, nextState);
+        await store.appendAudit(ctx, "QBANK_GROUP_APPROVE", qid, { subject_group: st.subject_group, rev: st.current_rev, consensus: cons, auto_synced_tier3: saved.school_published });
+        return sendJson(200, { ok: true, state: saved, consensus: cons });
+      }
+
+      const mTierErr = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)\/report-error$/);
+      if (m === "POST" && mTierErr) {
+        const qid = mTierErr[1];
+        const body = await readJsonBody(req);
+        const reason = String(body.reason || "").trim();
+        if (!reason) return sendJson(400, { error: "MISSING_ERROR_REASON" });
+        const st = await store.getQbankTierState(ctx, qid);
+        if (!st) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        const isMember = await isMemberOfSubjectGroup(store, ctx, st.subject_group);
+        if (!isMember) return sendJson(403, { error: "FORBIDDEN_SUBJECT_GROUP" });
+        if (st.tier === "PERSONAL") return sendJson(403, { error: "FORBIDDEN_PERSONAL_POOL" });
+        const reports = [...(st.error_reports || []), createErrorReportEntry(ctx, reason, st.current_rev)];
+        // Tam dung boc vao de moi o ca Tang 2 & Tang 3 cho den khi tac gia sua & 100% nhom duyet lai
+        const saved = await store.upsertQbankTierState(ctx, {
+          ...st,
+          tier: "NEEDS_REVISION",
+          school_published: false,
+          approvals: [],
+          error_reports: reports
+        });
+        await store.appendAudit(ctx, "QBANK_REPORT_ERROR", qid, { subject_group: st.subject_group, reason });
+        return sendJson(200, { ok: true, state: saved });
+      }
+
+      const mTierItem = p.match(/^\/v1\/qbank\/tier\/questions\/([^/]+)$/);
+      if (m === "PUT" && mTierItem) {
+        const qid = mTierItem[1];
+        const body = await readJsonBody(req);
+        const st = await store.getQbankTierState(ctx, qid);
+        if (!st) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        if (st.author_uid !== ctx.uid) return sendJson(403, { error: "FORBIDDEN_NOT_AUTHOR" });
+        if (st.tier === "GROUP_APPROVED") return sendJson(409, { error: "MUST_REPORT_ERROR_BEFORE_EDIT" });
+
+        const updated = await store.updateQuestionRevision(ctx, qid, {
+          content: {
+            stem_html: body.stem_html,
+            options_json: body.options_json,
+            asset_hashes: body.asset_hashes,
+            essay_input_modes: body.essay_input_modes,
+            autofix_log: body.autofix_log
+          },
+          keys: {
+            answer_payload: body.answer_payload,
+            structured_rubric: body.structured_rubric,
+            hdg_html: body.hdg_html
+          },
+          metaPatch: {
+            taxonomy_tags: body.taxonomy_tags,
+            estimated_sec: body.estimated_sec
+          }
+        });
+        if (!updated) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+
+        const wasNeedsRevision = st.tier === "NEEDS_REVISION" || st.tier === "GROUP_PENDING";
+        const resolvedReports = (st.error_reports || []).map(r => ({ ...r, resolved: true }));
+        let nextTier = st.tier;
+        let schoolPub = false;
+        let approvals = [];
+        let cons = null;
+
+        if (wasNeedsRevision && body.resubmit_group !== false) {
+          nextTier = "GROUP_PENDING";
+          approvals = [{ uid: ctx.uid, name: ctx.name || ctx.email || ctx.uid, rev: updated.rev, approved_at: new Date().toISOString() }];
+          cons = await evaluateGroupConsensus(store, ctx, { ...st, current_rev: updated.rev, approvals });
+          if (cons.consensus_reached) {
+            nextTier = "GROUP_APPROVED";
+            schoolPub = true;
+          }
+        }
+        const saved = await store.upsertQbankTierState(ctx, {
+          ...st,
+          tier: nextTier,
+          school_published: schoolPub,
+          current_rev: updated.rev,
+          approvals,
+          error_reports: resolvedReports
+        });
+        await store.appendAudit(ctx, "QBANK_AUTHOR_REVISE", qid, { new_rev: updated.rev, tier: saved.tier, school_published: saved.school_published });
+        return sendJson(200, { ok: true, state: saved, consensus: cons, question: formatTierQuestionBundle(saved, updated, { includeBody: true, consensus: cons, canEdit: saved.tier === "PERSONAL", canDelete: saved.tier === "PERSONAL" }) });
+      }
+
+      if (m === "DELETE" && mTierItem) {
+        const qid = mTierItem[1];
+        const st = await store.getQbankTierState(ctx, qid);
+        if (!st) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        if (st.author_uid !== ctx.uid) return sendJson(403, { error: "FORBIDDEN_NOT_AUTHOR" });
+        if (st.tier !== "PERSONAL") return sendJson(409, { error: "CANNOT_DELETE_SHARED_QUESTION" });
+        const okDel = await store.deletePersonalQuestion(ctx, qid, ctx.uid);
+        if (!okDel) return sendJson(404, { error: "QUESTION_NOT_FOUND" });
+        await store.appendAudit(ctx, "QBANK_PERSONAL_DELETE", qid, { subject_group: st.subject_group });
+        return sendJson(200, { ok: true, deleted_id: qid });
+      }
+
       if (m === "POST" && p === "/v1/qbank/variants/lock") {
         const body = await readJsonBody(req);
         const updated = await store.updateVariantLock(ctx, body.question_ids || [], body.variant_group_id || null);
@@ -802,10 +1150,45 @@ export function createCloudCoreServer({
         if (!["OPEN_PREVIEW", "AUDITED_PREVIEW", "STRICT_BLIND"].includes(visMode)) visMode = "STRICT_BLIND";
         if (isCrossSubjectHomeroom) visMode = "STRICT_BLIND";
 
-        const metaList = await store.listQbankMeta(ctx, {
+        const rawMetaList = await store.listQbankMeta(ctx, {
           status: "approved",
           pool_visibility: isCrossSubjectHomeroom ? "open_practice" : (body.pool_visibility || undefined),
           only_auto_gradable: isCrossSubjectHomeroom
+        });
+        // v8.8: Luon chan cau dang bi bao loi NEEDS_REVISION & ap dung co chong boc trung 2 chieu
+        const tierStatesAll = await store.listQbankTierStates(ctx, {});
+        const tierById = new Map(tierStatesAll.map(t => [t.question_id, t]));
+        const examKind = body.exam_kind === "CLASS_EXAM" ? "CLASS_EXAM" : "SCHOOL_COMMON_EXAM";
+        const sourceTier = String(body.source_tier || "").toUpperCase();
+        let excludedUsageSet = new Set();
+        if (body.exclude_used_in_class_exams || body.exclude_used_in_school_exams || body.exclude_used_in_class_id) {
+          const allUsages = await store.listQuestionUsages(ctx, {});
+          if (body.exclude_used_in_class_exams) {
+            for (const qid of buildUsageExclusionSet(allUsages, { excludeExamKind: "CLASS_EXAM" })) excludedUsageSet.add(qid);
+          }
+          if (body.exclude_used_in_school_exams) {
+            for (const qid of buildUsageExclusionSet(allUsages, { excludeExamKind: "SCHOOL_COMMON_EXAM" })) excludedUsageSet.add(qid);
+          }
+          if (body.exclude_used_in_class_id) {
+            for (const qid of buildUsageExclusionSet(allUsages, { excludeClassId: body.exclude_used_in_class_id })) excludedUsageSet.add(qid);
+          }
+        }
+        const metaList = rawMetaList.filter(mItem => {
+          if (excludedUsageSet.has(mItem.id)) return false;
+          const ts = tierById.get(mItem.id);
+          if (!ts) return !sourceTier; // Tuong thich nguoc 100% voi du lieu cu khi khong bat source_tier
+          if (ts.tier === "NEEDS_REVISION") return false;
+          if (sourceTier === "PERSONAL") return ts.tier === "PERSONAL" && ts.author_uid === ctx.uid;
+          if (sourceTier === "GROUP") return ts.tier === "GROUP_APPROVED";
+          if (sourceTier === "SCHOOL") return ts.tier === "GROUP_APPROVED" && ts.school_published === true;
+          if (sourceTier === "MIXED_TEACHER") {
+            if (ts.tier === "PERSONAL") return ts.author_uid === ctx.uid;
+            if (ts.tier === "GROUP_APPROVED" && ts.school_published === true) return canTeacherAccessTier3Scope(ctx, ts.subject_group, ts.grade);
+            return false;
+          }
+          // Mac dinh thi chung khong boc cau PERSONAL cua rieng giao vien hoac cau dang cho duyet
+          if (ts.tier === "PERSONAL" || ts.tier === "GROUP_PENDING") return ts.author_uid === ctx.uid && examKind === "CLASS_EXAM";
+          return true;
         });
         const bundles = (await Promise.all(metaList.map(mItem => store.getInternalQuestionBundle(ctx, mItem.id)))).filter(Boolean);
 
@@ -903,6 +1286,26 @@ export function createCloudCoreServer({
           break_glass_approvals: [],
           created_by: ctx.uid
         });
+
+        // Ghi nhan nhat ky su dung cau hoi (phuc vu chong boc trung 2 chieu)
+        const usedQids = new Set();
+        for (const sh of (assembled.shifts || [])) for (const qid of (sh.question_ids || [])) usedQids.add(qid);
+        if (assembled.reserve && Array.isArray(assembled.reserve.question_ids)) {
+          for (const qid of assembled.reserve.question_ids) usedQids.add(qid);
+        }
+        const usageRows = [...usedQids].map(qid => {
+          const ts = tierById.get(qid);
+          return {
+            question_id: qid,
+            exam_kind: examKind,
+            vault_id: vaultId,
+            class_id: String(body.class_id || ""),
+            subject_group: ts ? ts.subject_group : "",
+            grade: ts ? ts.grade : 0,
+            used_by_uid: ctx.uid
+          };
+        });
+        if (usageRows.length) await store.recordQuestionUsages(ctx, usageRows);
 
         await store.appendAudit(ctx, "VAULT_ASSEMBLE_SEAL", vaultId, {
           visibility_mode: visMode,

@@ -28,6 +28,9 @@ export class MemoryRlsStore {
     this.evidenceLedgers = new Map();     // `${school_id}:${session_id}` -> ledger
     this.behaviorBaselines = new Map();   // `${school_id}:${sbd}:${subject}` -> baseline
     this.verificationCases = new Map();   // `${school_id}:${case_id}` -> case
+    this.subjectGroupMembers = new Map(); // `${school_id}:${subject_group}:${user_uid}`
+    this.qbankTierStates = new Map();     // `${school_id}:${question_id}`
+    this.questionUsageLogs = new Map();   // `${school_id}:${usage_id}`
     this.auditLogs = [];            // append-only frozen entries
   }
 
@@ -621,6 +624,175 @@ export class MemoryRlsStore {
     };
     this.verificationCases.set(key, this._clone(rec));
     return this._clone(rec);
+  }
+
+  // ---- v8.8: 3-TIER QBANK + GROUP CONSENSUS + USAGE DEDUP ----
+  upsertSubjectGroupMember(ctx, member) {
+    const school_id = this._requireSchool(ctx);
+    const subject_group = String(member.subject_group || "").trim().toUpperCase();
+    const user_uid = String(member.user_uid || "").trim();
+    const key = `${school_id}:${subject_group}:${user_uid}`;
+    const rec = {
+      school_id,
+      subject_group,
+      user_uid,
+      display_name: String(member.display_name || ""),
+      role_in_group: member.role_in_group === "lead" ? "lead" : "member",
+      is_active: member.is_active !== false,
+      updated_at: new Date().toISOString()
+    };
+    this.subjectGroupMembers.set(key, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listSubjectGroupMembers(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const sg = filters.subject_group ? String(filters.subject_group).trim().toUpperCase() : "";
+    const out = [];
+    for (const row of this.subjectGroupMembers.values()) {
+      if (row.school_id !== school_id) continue;
+      if (sg && row.subject_group !== sg) continue;
+      if (filters.active_only && !row.is_active) continue;
+      if (filters.user_uid && row.user_uid !== String(filters.user_uid)) continue;
+      out.push(this._clone(row));
+    }
+    return out.sort((a, b) => a.user_uid.localeCompare(b.user_uid));
+  }
+
+  upsertQbankTierState(ctx, state) {
+    const school_id = this._requireSchool(ctx);
+    const qid = String(state.question_id);
+    const key = `${school_id}:${qid}`;
+    const prev = this.qbankTierStates.get(key) || {};
+    const rec = {
+      school_id,
+      question_id: qid,
+      author_uid: String(state.author_uid || prev.author_uid || ctx.uid || ""),
+      subject_group: String(state.subject_group || prev.subject_group || "").trim().toUpperCase(),
+      grade: Number(state.grade ?? prev.grade ?? 8),
+      tier: String(state.tier || prev.tier || "PERSONAL"),
+      school_published: Boolean(state.school_published ?? prev.school_published ?? false),
+      current_rev: Number(state.current_rev ?? prev.current_rev ?? 1),
+      approvals: this._clone(Array.isArray(state.approvals) ? state.approvals : (prev.approvals || [])),
+      error_reports: this._clone(Array.isArray(state.error_reports) ? state.error_reports : (prev.error_reports || [])),
+      updated_at: new Date().toISOString()
+    };
+    this.qbankTierStates.set(key, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  getQbankTierState(ctx, questionId) {
+    const school_id = this._requireSchool(ctx);
+    const rec = this.qbankTierStates.get(`${school_id}:${questionId}`);
+    return rec ? this._clone(rec) : null;
+  }
+
+  listQbankTierStates(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const sg = filters.subject_group ? String(filters.subject_group).trim().toUpperCase() : "";
+    const out = [];
+    for (const row of this.qbankTierStates.values()) {
+      if (row.school_id !== school_id) continue;
+      if (sg && row.subject_group !== sg) continue;
+      if (filters.grade !== undefined && filters.grade !== null && filters.grade !== "" && Number(row.grade) !== Number(filters.grade)) continue;
+      if (filters.author_uid && row.author_uid !== String(filters.author_uid)) continue;
+      if (filters.tier && row.tier !== filters.tier) continue;
+      if (Array.isArray(filters.tiers) && filters.tiers.length && !filters.tiers.includes(row.tier)) continue;
+      if (filters.school_published !== undefined && Boolean(row.school_published) !== Boolean(filters.school_published)) continue;
+      out.push(this._clone(row));
+    }
+    return out.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  }
+
+  updateQuestionRevision(ctx, questionId, { content = {}, keys = {}, metaPatch = {} } = {}) {
+    const school_id = this._requireSchool(ctx);
+    const meta = this.qbankMeta.get(questionId);
+    if (!meta || meta.school_id !== school_id) return null;
+    const prevRev = Number(meta.verified_rev || 1);
+    const nextRev = prevRev + 1;
+    const prevContent = this.qbankContent.get(`${questionId}:v${prevRev}`) || {};
+    const prevKeys = this.qbankKeys.get(`${questionId}:v${prevRev}`) || {};
+
+    const newContent = {
+      question_id: questionId,
+      rev: nextRev,
+      school_id,
+      stem_html: content.stem_html !== undefined ? String(content.stem_html) : String(prevContent.stem_html || ""),
+      options_json: content.options_json !== undefined ? this._clone(content.options_json) : this._clone(prevContent.options_json || null),
+      asset_hashes: Array.isArray(content.asset_hashes) ? [...content.asset_hashes] : [...(prevContent.asset_hashes || [])],
+      essay_input_modes: Array.isArray(content.essay_input_modes) ? [...content.essay_input_modes] : [...(prevContent.essay_input_modes || [])],
+      autofix_log: Array.isArray(content.autofix_log) ? this._clone(content.autofix_log) : this._clone(prevContent.autofix_log || [])
+    };
+    const newKeys = {
+      question_id: questionId,
+      rev: nextRev,
+      school_id,
+      answer_payload: keys.answer_payload !== undefined ? this._clone(keys.answer_payload) : this._clone(prevKeys.answer_payload || {}),
+      structured_rubric: keys.structured_rubric !== undefined ? this._clone(keys.structured_rubric) : this._clone(prevKeys.structured_rubric || null),
+      hdg_html: keys.hdg_html !== undefined ? String(keys.hdg_html) : String(prevKeys.hdg_html || "")
+    };
+    meta.verified_rev = nextRev;
+    if (metaPatch.taxonomy_tags) meta.taxonomy_tags = this._clone(metaPatch.taxonomy_tags);
+    if (metaPatch.estimated_sec !== undefined) meta.estimated_sec = Number(metaPatch.estimated_sec);
+    if (metaPatch.status) meta.status = String(metaPatch.status);
+    if (metaPatch.folder_path && Array.isArray(metaPatch.folder_path)) meta.folder_path = [...metaPatch.folder_path];
+
+    this.qbankContent.set(`${questionId}:v${nextRev}`, newContent);
+    this.qbankKeys.set(`${questionId}:v${nextRev}`, newKeys);
+    this.qbankMeta.set(questionId, meta);
+    return { meta: this._clone(meta), content: this._clone(newContent), keys: this._clone(newKeys), rev: nextRev };
+  }
+
+  deletePersonalQuestion(ctx, questionId, authorUid) {
+    const school_id = this._requireSchool(ctx);
+    const meta = this.qbankMeta.get(questionId);
+    if (!meta || meta.school_id !== school_id) return false;
+    if (String(meta.author_uid) !== String(authorUid)) return false;
+    this.qbankMeta.delete(questionId);
+    for (const k of [...this.qbankContent.keys()]) { if (k.startsWith(questionId + ":v")) this.qbankContent.delete(k); }
+    for (const k of [...this.qbankKeys.keys()]) { if (k.startsWith(questionId + ":v")) this.qbankKeys.delete(k); }
+    this.qbankTierStates.delete(`${school_id}:${questionId}`);
+    return true;
+  }
+
+  recordQuestionUsages(ctx, usageRows = []) {
+    const school_id = this._requireSchool(ctx);
+    const saved = [];
+    for (const u of (usageRows || [])) {
+      if (!u || !u.question_id) continue;
+      const usage_id = u.usage_id || ("QU-" + crypto.randomUUID().slice(0, 12).toUpperCase());
+      const rec = {
+        school_id,
+        usage_id,
+        question_id: String(u.question_id),
+        exam_kind: u.exam_kind === "CLASS_EXAM" ? "CLASS_EXAM" : "SCHOOL_COMMON_EXAM",
+        vault_id: String(u.vault_id || ""),
+        class_id: String(u.class_id || "").toUpperCase(),
+        subject_group: String(u.subject_group || "").toUpperCase(),
+        grade: Number(u.grade || 0),
+        used_by_uid: String(u.used_by_uid || ctx.uid || ""),
+        used_at: new Date().toISOString()
+      };
+      this.questionUsageLogs.set(`${school_id}:${usage_id}`, this._clone(rec));
+      saved.push(this._clone(rec));
+    }
+    return saved;
+  }
+
+  listQuestionUsages(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const qSet = Array.isArray(filters.question_ids) && filters.question_ids.length ? new Set(filters.question_ids.map(String)) : null;
+    const out = [];
+    for (const row of this.questionUsageLogs.values()) {
+      if (row.school_id !== school_id) continue;
+      if (filters.exam_kind && row.exam_kind !== filters.exam_kind) continue;
+      if (filters.class_id && row.class_id !== String(filters.class_id).toUpperCase()) continue;
+      if (filters.subject_group && row.subject_group !== String(filters.subject_group).toUpperCase()) continue;
+      if (filters.grade && Number(row.grade) !== Number(filters.grade)) continue;
+      if (qSet && !qSet.has(row.question_id)) continue;
+      out.push(this._clone(row));
+    }
+    return out;
   }
 
 }
@@ -1410,6 +1582,201 @@ export class PostgresRlsStore {
         [sid, String(caseId), String(patch.status || "VERIFIED_CLEARED"), String(patch.defense_note || ""), String(patch.resolved_by_uid || ctx.uid || "")]
       );
       return this._hydratePgVerificationCase(r.rows && r.rows[0]);
+    });
+  }
+
+  // ---- v8.8: 3-TIER QBANK + GROUP CONSENSUS + USAGE DEDUP (POSTGRESQL 16 RLS) ----
+  _hydratePgTierState(row) {
+    if (!row) return null;
+    return {
+      school_id: row.school_id,
+      question_id: row.question_id,
+      author_uid: row.author_uid,
+      subject_group: row.subject_group,
+      grade: Number(row.grade),
+      tier: row.tier,
+      school_published: Boolean(row.school_published),
+      current_rev: Number(row.current_rev || 1),
+      approvals: Array.isArray(row.approvals_json) ? row.approvals_json : [],
+      error_reports: Array.isArray(row.error_reports_json) ? row.error_reports_json : [],
+      updated_at: row.updated_at
+    };
+  }
+
+  async upsertSubjectGroupMember(ctx, member) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const sql = buildUpsertSql("subject_group_members") + " RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        String(member.subject_group || "").trim().toUpperCase(),
+        String(member.user_uid || "").trim(),
+        String(member.display_name || ""),
+        member.role_in_group === "lead" ? "lead" : "member",
+        member.is_active !== false
+      ]);
+      return r.rows && r.rows[0];
+    });
+  }
+
+  async listSubjectGroupMembers(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (filters.subject_group) { args.push(String(filters.subject_group).trim().toUpperCase()); where.push("subject_group = $" + args.length); }
+      if (filters.active_only) { where.push("is_active = TRUE"); }
+      if (filters.user_uid) { args.push(String(filters.user_uid)); where.push("user_uid = $" + args.length); }
+      const r = await c.query("SELECT * FROM subject_group_members WHERE " + where.join(" AND ") + " ORDER BY user_uid ASC", args);
+      return r.rows || [];
+    });
+  }
+
+  async upsertQbankTierState(ctx, state) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const sql = buildUpsertSql("qbank_tier_state") + " RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        String(state.question_id),
+        String(state.author_uid || ctx.uid || ""),
+        String(state.subject_group || "").trim().toUpperCase(),
+        Number(state.grade || 8),
+        String(state.tier || "PERSONAL"),
+        Boolean(state.school_published),
+        Number(state.current_rev || 1),
+        JSON.stringify(Array.isArray(state.approvals) ? state.approvals : []),
+        JSON.stringify(Array.isArray(state.error_reports) ? state.error_reports : [])
+      ]);
+      return this._hydratePgTierState(r.rows && r.rows[0]);
+    });
+  }
+
+  async getQbankTierState(ctx, questionId) {
+    if (!isUuid(questionId)) return null;
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM qbank_tier_state WHERE school_id = $1 AND question_id = $2", [sid, questionId]);
+      return this._hydratePgTierState(r.rows && r.rows[0]);
+    });
+  }
+
+  async listQbankTierStates(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (filters.subject_group) { args.push(String(filters.subject_group).trim().toUpperCase()); where.push("subject_group = $" + args.length); }
+      if (filters.grade !== undefined && filters.grade !== null && filters.grade !== "") { args.push(Number(filters.grade)); where.push("grade = $" + args.length); }
+      if (filters.author_uid) { args.push(String(filters.author_uid)); where.push("author_uid = $" + args.length); }
+      if (filters.tier) { args.push(String(filters.tier)); where.push("tier = $" + args.length); }
+      if (Array.isArray(filters.tiers) && filters.tiers.length) { args.push(filters.tiers); where.push("tier = ANY($" + args.length + "::text[])"); }
+      if (filters.school_published !== undefined) { args.push(Boolean(filters.school_published)); where.push("school_published = $" + args.length); }
+      const r = await c.query("SELECT * FROM qbank_tier_state WHERE " + where.join(" AND ") + " ORDER BY updated_at DESC", args);
+      return (r.rows || []).map(row => this._hydratePgTierState(row));
+    });
+  }
+
+  async updateQuestionRevision(ctx, questionId, { content = {}, keys = {}, metaPatch = {} } = {}) {
+    if (!isUuid(questionId)) return null;
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const mRes = await c.query("SELECT * FROM qbank_meta WHERE school_id = $1 AND id = $2 FOR UPDATE", [sid, questionId]);
+      const meta = mRes.rows && mRes.rows[0];
+      if (!meta) return null;
+      const prevRev = Number(meta.verified_rev || 1);
+      const nextRev = prevRev + 1;
+      const cRes = await c.query("SELECT * FROM qbank_content WHERE school_id = $1 AND question_id = $2 AND rev = $3", [sid, questionId, prevRev]);
+      const kRes = await c.query("SELECT * FROM qbank_keys WHERE school_id = $1 AND question_id = $2 AND rev = $3", [sid, questionId, prevRev]);
+      const prevContent = (cRes.rows && cRes.rows[0]) || {};
+      const prevKeys = (kRes.rows && kRes.rows[0]) || {};
+
+      const stemHtml = content.stem_html !== undefined ? String(content.stem_html) : String(prevContent.stem_html || "");
+      const optsJson = content.options_json !== undefined ? content.options_json : (prevContent.options_json || null);
+      const assetHashes = Array.isArray(content.asset_hashes) ? content.asset_hashes : (prevContent.asset_hashes || []);
+      const essayModes = Array.isArray(content.essay_input_modes) ? content.essay_input_modes : (prevContent.essay_input_modes || []);
+      const autofixLog = Array.isArray(content.autofix_log) ? content.autofix_log : (prevContent.autofix_log || []);
+
+      const ansPayload = keys.answer_payload !== undefined ? keys.answer_payload : (prevKeys.answer_payload || {});
+      const rubric = keys.structured_rubric !== undefined ? keys.structured_rubric : (prevKeys.structured_rubric || null);
+      const hdgHtml = keys.hdg_html !== undefined ? String(keys.hdg_html) : String(prevKeys.hdg_html || "");
+
+      await c.query(
+        "INSERT INTO qbank_content (question_id, rev, school_id, stem_html, options_json, asset_hashes, essay_input_modes, autofix_log) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        [questionId, nextRev, sid, stemHtml, JSON.stringify(optsJson), assetHashes, essayModes, JSON.stringify(autofixLog)]
+      );
+      await c.query(
+        "INSERT INTO qbank_keys (question_id, rev, school_id, answer_payload, structured_rubric, hdg_html) VALUES ($1,$2,$3,$4,$5,$6)",
+        [questionId, nextRev, sid, JSON.stringify(ansPayload), rubric ? JSON.stringify(rubric) : null, hdgHtml]
+      );
+      const uRes = await c.query(
+        `UPDATE qbank_meta
+         SET verified_rev = $3,
+             taxonomy_tags = COALESCE($4::jsonb, taxonomy_tags),
+             estimated_sec = COALESCE($5::int, estimated_sec),
+             status = COALESCE($6::text, status)
+         WHERE school_id = $1 AND id = $2
+         RETURNING *`,
+        [
+          sid, questionId, nextRev,
+          metaPatch.taxonomy_tags ? JSON.stringify(metaPatch.taxonomy_tags) : null,
+          metaPatch.estimated_sec !== undefined ? Number(metaPatch.estimated_sec) : null,
+          metaPatch.status ? String(metaPatch.status) : null
+        ]
+      );
+      return {
+        meta: uRes.rows && uRes.rows[0],
+        content: { question_id: questionId, rev: nextRev, school_id: sid, stem_html: stemHtml, options_json: optsJson, asset_hashes: assetHashes, essay_input_modes: essayModes, autofix_log: autofixLog },
+        keys: { question_id: questionId, rev: nextRev, school_id: sid, answer_payload: ansPayload, structured_rubric: rubric, hdg_html: hdgHtml },
+        rev: nextRev
+      };
+    });
+  }
+
+  async deletePersonalQuestion(ctx, questionId, authorUid) {
+    if (!isUuid(questionId)) return false;
+    return this.withTenantTx(ctx, async (c, sid) => {
+      await c.query("DELETE FROM qbank_tier_state WHERE school_id = $1 AND question_id = $2 AND author_uid = $3", [sid, questionId, String(authorUid)]);
+      const r = await c.query("DELETE FROM qbank_meta WHERE school_id = $1 AND id = $2 AND author_uid = $3 RETURNING id", [sid, questionId, String(authorUid)]);
+      return Boolean(r.rows && r.rows.length > 0);
+    });
+  }
+
+  async recordQuestionUsages(ctx, usageRows = []) {
+    if (!Array.isArray(usageRows) || !usageRows.length) return [];
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const sql = buildUpsertSql("question_usage_log") + " RETURNING *";
+      const out = [];
+      for (const u of usageRows) {
+        if (!u || !u.question_id || !isUuid(u.question_id)) continue;
+        const usageId = u.usage_id || ("QU-" + crypto.randomUUID().slice(0, 12).toUpperCase());
+        const r = await c.query(sql, [
+          sid,
+          usageId,
+          String(u.question_id),
+          u.exam_kind === "CLASS_EXAM" ? "CLASS_EXAM" : "SCHOOL_COMMON_EXAM",
+          String(u.vault_id || ""),
+          String(u.class_id || "").toUpperCase(),
+          String(u.subject_group || "").toUpperCase(),
+          Number(u.grade || 0),
+          String(u.used_by_uid || ctx.uid || "")
+        ]);
+        if (r.rows && r.rows[0]) out.push(r.rows[0]);
+      }
+      return out;
+    });
+  }
+
+  async listQuestionUsages(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (filters.exam_kind) { args.push(String(filters.exam_kind)); where.push("exam_kind = $" + args.length); }
+      if (filters.class_id) { args.push(String(filters.class_id).toUpperCase()); where.push("class_id = $" + args.length); }
+      if (filters.subject_group) { args.push(String(filters.subject_group).toUpperCase()); where.push("subject_group = $" + args.length); }
+      if (filters.grade) { args.push(Number(filters.grade)); where.push("grade = $" + args.length); }
+      if (Array.isArray(filters.question_ids) && filters.question_ids.length) {
+        const valid = filters.question_ids.filter(isUuid);
+        if (!valid.length) return [];
+        args.push(valid);
+        where.push("question_id = ANY($" + args.length + "::uuid[])");
+      }
+      const r = await c.query("SELECT * FROM question_usage_log WHERE " + where.join(" AND "), args);
+      return r.rows || [];
     });
   }
 
