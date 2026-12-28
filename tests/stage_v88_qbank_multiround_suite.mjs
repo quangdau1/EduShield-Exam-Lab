@@ -19,6 +19,7 @@ import {
 } from "../portal/shared/qbank-dedup.js";
 import { parseStructuredRubricFromHdg } from "../portal/shared/rubric-parser.js";
 import { runRound7RealPgAndBrowser } from "./stage_v88_qbank_round7_pg_browser.mjs";
+import { runRound8UnusedFlows } from "./stage_v88_qbank_round8_unused_flows.mjs";
 
 const ARGS = process.argv.slice(2);
 const ONLY_ROUND = Number((ARGS.find(a => a.startsWith("--round=")) || "").split("=")[1] || 0);
@@ -686,6 +687,15 @@ await runRound(6, "HIEU NANG TAI HANG LOAT, HOP DONG GIAO DIEN & LIVE PRODUCTION
 if (!FAST_MODE || ONLY_ROUND === 7) {
   await runRound(7, "POSTGRESQL 16 THAT (FORCE RLS) + E2E TRINH DUYET THAT (CDP)", async (check) => {
     await runRound7RealPgAndBrowser(check);
+  });
+}
+
+// ============================================================================
+// VONG 8: CHUC NANG CHUA SU DUNG (DUTY ACTIVATE/LIST, DUTY GUARD, COUNCIL PG16, FULL UI)
+// ============================================================================
+if (!FAST_MODE || ONLY_ROUND === 8) {
+  await runRound(8, "CHUC NANG MO RONG (DUTY GUARD, COUNCIL PG16 & FULL UI ACTIONS)", async (check) => {
+    await runRound8UnusedFlows(check);
   });
 }
 
