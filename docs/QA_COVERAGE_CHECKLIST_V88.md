@@ -11,7 +11,7 @@ Cập nhật: 2026-12-28
 - [x] **Vòng 6:** Stress 120 câu, Hợp đồng UI MECE & Live Production Smoke (3/3 PASS)
 - [x] **Vòng 7:** PostgreSQL thật (FORCE RLS, NOBYPASSRLS) + E2E Trình duyệt Chrome/Edge CDP cơ bản (7/7 PASS)
 - [x] **Vòng 8 (8/8 PASS):** Khóa Giám thị động (/v1/duty/activate, /v1/duty/list, v88-index-duty-guard.js), Hội đồng (room-plans, assemble-direct-word), thao tác UI Ngân hàng (CRUD cây, Soạn mới, edit/clone/report, hàng loạt, Xuất Word .doc + CLASS_EXAM) & Kiểm tra nhanh (Gộp đa lớp, Phòng sống, Dùng lại đề cũ)
-- [ ] **Vòng 9:** Trung tâm Điều hành v7 (Diễn tập 60s, Đập kính Break-glass, Chấm tự luận 3 tầng + Auto-calibrate + Scan QR Phách, Hậu kiểm 5 chỉ số, Xuất VnEdu/SMAS)
+- [x] **Vòng 9 (8/8 PASS):** Trung tâm Điều hành v7 (Diễn tập 60s, Đập kính Break-glass, Chấm tự luận 3 tầng + Auto-calibrate + Scan QR Phách, Hậu kiểm 5 chỉ số, Xuất VnEdu/SMAS)
 - [ ] **Vòng 10:** Khép kín Phòng thi (Học sinh làm 4 dạng câu -> Trạm Giám thị mù đề & QR Offline -> Báo cáo Phân môn/Chủ nhiệm/Phiếu điểm A4)
 - [ ] **Vòng 11:** Quản trị Hệ thống (GDPT 2018, Kho HS Excel, Nhập GV hàng loạt, Phân công Lớp×Môn & Đồng bộ Tổ chuyên môn PG16, Audit Log)
 
@@ -40,9 +40,9 @@ Cập nhật: 2026-12-28
 
 ### 4. Hội đồng Thi chung & Điều hành (portal/trungtam-v7.html)
 - [x] Phân phòng cố định (/v1/council/room-plans) & Ghép đề Word trực tiếp (/v1/vaults/assemble-direct-word) trên PG16 thật (V8)
-- [ ] E2E UI Diễn tập 60s, Dọn dữ liệu, Phát đề Ca, Đập kính Break-glass
-- [ ] E2E UI Chấm tự luận 3 tầng, Auto-calibrate, Lô Scan QR Phách
-- [ ] E2E UI Hậu kiểm 5 chỉ số, Xác thực, Relay LAN, Xuất VnEdu/SMAS
+- [x] E2E UI Diễn tập 60s, Dọn dữ liệu, Phát đề Ca, Đập kính Break-glass (V9)
+- [x] E2E UI Chấm tự luận 3 tầng, Auto-calibrate, Lô Scan QR Phách & Bài mẫu neo (V9)
+- [x] E2E UI Hậu kiểm 5 chỉ số, Xác thực 2p, QR Cứu hộ PIN 6 số, Beacon, CSDL Ngành/VnEdu & Phân tích p/D, Tab 6 Phân phòng & Khóa Giám thị (V9) | [ ] Relay LAN live
 
 ### 5. Trạm Giám thị (portal/giamthi.html)
 - [ ] E2E Mù đề 100%, Phóng to QR che PIN

@@ -20,6 +20,7 @@ import {
 import { parseStructuredRubricFromHdg } from "../portal/shared/rubric-parser.js";
 import { runRound7RealPgAndBrowser } from "./stage_v88_qbank_round7_pg_browser.mjs";
 import { runRound8UnusedFlows } from "./stage_v88_qbank_round8_unused_flows.mjs";
+import { runRound9CouncilV7 } from "./stage_v88_qbank_round9_council_v7.mjs";
 
 const ARGS = process.argv.slice(2);
 const ONLY_ROUND = Number((ARGS.find(a => a.startsWith("--round=")) || "").split("=")[1] || 0);
@@ -696,6 +697,15 @@ if (!FAST_MODE || ONLY_ROUND === 7) {
 if (!FAST_MODE || ONLY_ROUND === 8) {
   await runRound(8, "CHUC NANG MO RONG (DUTY GUARD, COUNCIL PG16 & FULL UI ACTIONS)", async (check) => {
     await runRound8UnusedFlows(check);
+  });
+}
+
+// ============================================================================
+// VONG 9: TRUNG TAM DIEU HANH V7 (DIEN TAP, DAP KINH, CHAM TU LUAN, HAU KIEM, VNEDU, PHAN PHONG)
+// ============================================================================
+if (!FAST_MODE || ONLY_ROUND === 9) {
+  await runRound(9, "TRUNG TAM DIEU HANH V7 (E2E PG16 + 6 TAB HOI DONG THI CHUNG)", async (check) => {
+    await runRound9CouncilV7(check);
   });
 }
 
