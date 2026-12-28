@@ -27,7 +27,8 @@
     "test:qbank:fast": "node tests/stage_v88_qbank_multiround_suite.mjs --fast",
     "test:qbank:r7": "node tests/stage_v88_qbank_multiround_suite.mjs --round=7",
     "test:qbank:r8": "node tests/stage_v88_qbank_multiround_suite.mjs --round=8",
-    "test:qbank:r9": "node tests/stage_v88_qbank_multiround_suite.mjs --round=9"
+    "test:qbank:r9": "node tests/stage_v88_qbank_multiround_suite.mjs --round=9",
+    "test:qbank:r10": "node tests/stage_v88_qbank_multiround_suite.mjs --round=10"
   },
   "dependencies": {
     "embedded-postgres": "^19.0.0-beta.20",
