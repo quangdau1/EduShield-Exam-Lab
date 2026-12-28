@@ -44,6 +44,7 @@
     .v7-room-code { font-size:26px; font-weight:900; letter-spacing:3px; color:#1d4ed8; font-family:Consolas,monospace; }
     @media (max-width:640px){.v7-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.v7-tab{white-space:nowrap;flex-shrink:0;min-height:40px}.v7-grid2{grid-template-columns:1fr}.v7-room-code{font-size:21px}}
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -1144,5 +1145,6 @@
     window.__esV7Admin = { client, applyRoleTabFilter, connectCore, syncVaultIdInputs, renderBlindQueue, refreshVaultDropdown, refreshTimeline, getLastRescueUrl: () => lastRescueUrl, getLastVneduColumn: () => lastVneduClipboard };
     connectCore();
   </script>
+  <script type="module" src="./shared/v88-council-hub.js"></script>
 </body>
 </html>

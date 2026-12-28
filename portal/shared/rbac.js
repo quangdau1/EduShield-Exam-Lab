@@ -31,16 +31,6 @@ export const MODULES = [
     roles: ["sys_admin", "exam_board", "dept_head", "subject_teacher"]
   },
   {
-    id: "hoidong",
-    title: "Hội đồng Thi (Đa môn • Phân phòng • Chấm chính thức)",
-    desc: "Phân phòng cố định 1 lần dùng nhiều môn, phân công Giám thị, phát đề không đáp án, chốt điểm chính thức.",
-    href: "./hoidong.html",
-    icon: "🏛️",
-    ready: true,
-    phase: "Pha C",
-    roles: ["sys_admin", "exam_board"]
-  },
-  {
     id: "giamthi",
     title: "Trạm Giám Thị Phòng Thi (Mù đề 100%)",
     desc: "Siêu nhẹ, không tải đề/đáp án; hiện đủ HS vắng & đã vào, chiếu QR, khóa/mở, đổi máy, nhập QR Offline.",
@@ -71,8 +61,8 @@ export const MODULES = [
   },
   {
     id: "trungtamv7",
-    title: "Trung tâm Điều hành v7 (Két sắt • Chấm Tự luận • Relay LAN)",
-    desc: "Két sắt 3 chế độ, Đa ca Đẳng cấu, Đập kính 2 chìa, GVCN 2 luồng, Scan QR Phách, Chấm 3 tầng rọc phách, PIN 6 số & VnEdu/SMAS.",
+    title: "Hội đồng Thi chung & Trung tâm Điều hành (Két sắt • Phân phòng • Giám thị • Chấm thi)",
+    desc: "Lập Két sắt Thi chung từ Ngân hàng Tầng 3 mù (chống trùng 2 chiều) hoặc 1 tệp Word chuẩn hóa, Phân phòng Excel, Khóa Giám thị động, Rọc phách & Xuất VnEdu/SMAS.",
     href: "./trungtam-v7.html",
     icon: "🔐",
     ready: true,
