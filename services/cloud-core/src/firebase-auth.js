@@ -11,6 +11,141 @@ function b64UrlDec(str) {
 /**
  * Anh xa chinh xac ho so mobile_users/${uid} (portal/shared/rbac.js) -> Cloud Core ABAC scopes
  */
+
+function normCode(v) {
+  return String(v || "").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "");
+}
+
+function inferGradeFromClass(className) {
+  const m = String(className || "").trim().match(/^(\d{1,2})/);
+  return m ? m[1] : "";
+}
+
+function buildGroupKeys(subjectCode, tracksVal) {
+  const sub = normCode(subjectCode);
+  if (!sub) return [];
+  if (Array.isArray(tracksVal)) {
+    const clean = tracksVal.map(normCode).filter(t => t && t !== "CORE" && t !== "ALL");
+    if (clean.length) return clean.map(t => `${sub}:${t}`);
+    return [sub];
+  }
+  if (tracksVal && typeof tracksVal === "object") {
+    const clean = Object.entries(tracksVal).filter(([, v]) => Boolean(v)).map(([k]) => normCode(k)).filter(t => t && t !== "CORE" && t !== "ALL");
+    if (clean.length) return clean.map(t => `${sub}:${t}`);
+    return [sub];
+  }
+  if (typeof tracksVal === "string") {
+    const t = normCode(tracksVal);
+    if (t && t !== "CORE" && t !== "ALL" && t !== "TRUE") return [`${sub}:${t}`];
+  }
+  return [sub];
+}
+
+/**
+ * Trich danh sach Nhom mon / Phan mon doc lap (khoa Tang 2: khong xem cheo mon/phan mon)
+ * VD: ["TOAN", "TIN"] hoac ["KHTN:VATLI"]
+ */
+export function extractSubjectGroups(profile) {
+  if (!profile || typeof profile !== "object") return [];
+  const sc = profile.scopes || {};
+  const groups = new Set();
+
+  // 1) Uu tien phan cong Lop x Mon chi tiet (chinh xac ca phan mon tich hop)
+  if (sc.teaching_assignments && typeof sc.teaching_assignments === "object") {
+    for (const subObj of Object.values(sc.teaching_assignments)) {
+      if (!subObj || typeof subObj !== "object") continue;
+      for (const [sub, val] of Object.entries(subObj)) {
+        if (!val) continue;
+        for (const gk of buildGroupKeys(sub, val)) groups.add(gk);
+      }
+    }
+  }
+
+  // 2) Ket hop scopes.sub_subjects (phan mon) & scopes.subjects (mon don)
+  const rawTracks = (sc.sub_subjects && typeof sc.sub_subjects === "object")
+    ? Object.entries(sc.sub_subjects).filter(([, v]) => Boolean(v)).map(([k]) => normCode(k)).filter(Boolean)
+    : [];
+  const trackToParent = {
+    VATLI: "KHTN", VAT_LI: "KHTN", HOAHOC: "KHTN", HOA_HOC: "KHTN", SINHHOC: "KHTN", SINH_HOC: "KHTN",
+    LICHSU: "LSDL", LICH_SU: "LSDL", DIALI: "LSDL", DIA_LI: "LSDL"
+  };
+  const integratedHasTrack = new Set();
+  for (const tk of rawTracks) {
+    const parent = trackToParent[tk];
+    if (parent) {
+      groups.add(`${parent}:${tk}`);
+      integratedHasTrack.add(parent);
+    } else {
+      groups.add(tk);
+    }
+  }
+
+  if (sc.subjects && typeof sc.subjects === "object") {
+    for (const [subRaw, v] of Object.entries(sc.subjects)) {
+      if (!v) continue;
+      const sub = normCode(subRaw);
+      if (!sub) continue;
+      // Neu da khai bao phan mon chi tiet (VD KHTN:VATLI) thi KHONG mo rong thanh KHTN chung
+      const alreadyTracked = integratedHasTrack.has(sub) || [...groups].some(g => g.startsWith(sub + ":"));
+      if (!alreadyTracked) groups.add(sub);
+    }
+  }
+  return [...groups].sort();
+}
+
+/**
+ * Trich danh sach cap (Mon/Phan mon, Khoi) duoc phan cong giang day (khoa Tang 3)
+ * VD: ["TOAN:6", "TOAN:8", "TIN:8"] hoac ["KHTN:VATLI:8"]
+ */
+export function extractTeachingScopes(profile) {
+  if (!profile || typeof profile !== "object") return [];
+  const sc = profile.scopes || {};
+  const pairs = new Set();
+
+  // 1) Nguon chinh xac nhat: teaching_assignments { "8A": { "TOAN": ["core"], "KHTN": ["vatli"] } }
+  if (sc.teaching_assignments && typeof sc.teaching_assignments === "object") {
+    for (const [cls, subObj] of Object.entries(sc.teaching_assignments)) {
+      const grade = inferGradeFromClass(cls);
+      if (!grade || !subObj || typeof subObj !== "object") continue;
+      for (const [sub, val] of Object.entries(subObj)) {
+        if (!val) continue;
+        for (const gk of buildGroupKeys(sub, val)) {
+          pairs.add(`${gk}:${grade}`);
+        }
+      }
+    }
+  }
+
+  // 2) Ho tro khai bao truc tiep scopes.teaching_grades { "TOAN": ["6", "8"] }
+  if (sc.teaching_grades && typeof sc.teaching_grades === "object") {
+    for (const [gkRaw, gList] of Object.entries(sc.teaching_grades)) {
+      const gk = String(gkRaw || "").trim().toUpperCase().replace(/[^A-Z0-9_:]/g, "");
+      if (!gk) continue;
+      const arr = Array.isArray(gList) ? gList : (typeof gList === "object" && gList ? Object.keys(gList).filter(k => gList[k]) : []);
+      for (const g of arr) {
+        const gn = String(g || "").trim().replace(/[^0-9]/g, "");
+        if (gn) pairs.add(`${gk}:${gn}`);
+      }
+    }
+  }
+
+  // 3) Fallback khi truong chua nhap teaching_assignments: ghep subject_groups x khoi tu scopes.classes
+  if (pairs.size === 0 && sc.classes && typeof sc.classes === "object") {
+    const grades = new Set();
+    for (const [cls, v] of Object.entries(sc.classes)) {
+      if (!v) continue;
+      const g = inferGradeFromClass(cls);
+      if (g) grades.add(g);
+    }
+    const groups = extractSubjectGroups(profile);
+    for (const gk of groups) {
+      for (const g of grades) pairs.add(`${gk}:${g}`);
+    }
+  }
+
+  return [...pairs].sort();
+}
+
 export function mapFirebaseProfileToCloudScopes(profile) {
   if (!profile || typeof profile !== "object") return [];
   const roles = profile.roles || {};
@@ -63,6 +198,10 @@ export function mapFirebaseProfileToCloudScopes(profile) {
       }
     }
   }
+  const subjectGroups = extractSubjectGroups(profile);
+  const teachingScopes = extractTeachingScopes(profile);
+  for (const sg of subjectGroups) pushUnique({ type: "subject_group", target: sg });
+  for (const ts of teachingScopes) pushUnique({ type: "teaching_scope", target: ts });
   return out;
 }
 
@@ -191,7 +330,9 @@ export class FirebaseAuthBridge {
       school_id: String(profile.school_id || this.defaultSchoolId),
       campus_id: String(profile.campus_id || "CS1"),
       academic_year_id: String(profile.academic_year_id || this.defaultAcademicYear),
-      scopes
+      scopes,
+      subject_groups: extractSubjectGroups(profile),
+      teaching_scopes: extractTeachingScopes(profile)
     };
   }
 }

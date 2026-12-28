@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EduShield v8.5 — Trung tâm Điều hành Khảo thí</title>
+  <title>EduShield v8.7 — Trung tâm Điều hành Khảo thí</title>
   <link rel="stylesheet" href="./shared/ui.css" />
   <link rel="stylesheet" href="./shared/question-view.css" />
   <style>
@@ -50,7 +50,7 @@
     <div class="brand">
       <span>🔐</span>
       <div>
-        EduShield v8.5 — Trung tâm Điều hành Khảo thí
+        EduShield v8.7 — Trung tâm Điều hành Khảo thí
         <small>Tự động hóa Vô hình • Minh bạch như Mặt kính • Quét QR Cứu hộ • Học chuẩn chấm 3 bài đầu</small>
       </div>
     </div>
@@ -595,17 +595,25 @@
 
       try {
         const h = await client.health();
-        if (!client.jwt) {
-          try {
-            const fb = await import("./shared/firebase-core.js");
-            if (fb.auth && fb.auth.currentUser) {
-              await client.exchangeFirebaseUser(fb.auth.currentUser);
-            }
-          } catch {}
+        let authNote = "";
+        if (!client.jwt || !client.isJwtUsable(30)) {
+          const authRes = await client.ensureFirebaseAuth({ timeoutMs: 4000 });
+          if (authRes.ok) {
+            const c = authRes.claims || {};
+            const who = c.name || (authRes.user && (authRes.user.displayName || authRes.user.email)) || c.email || "";
+            const ts = Array.isArray(c.teaching_scopes) && c.teaching_scopes.length ? ` [${c.teaching_scopes.join(", ")}]` : "";
+            authNote = who ? ` • Đã xác thực: ${who}${ts}` : " • Đã xác thực phiên Cloud Core";
+          } else {
+            authNote = ` • ${authRes.message || "Chưa xác thực phiên"}`;
+          }
+        } else {
+          const c = client.getJwtClaims() || {};
+          const who = c.name || c.email || "";
+          if (who) authNote = ` • Phiên: ${who}`;
         }
-        $("connPill").className = "v7-pill ok";
-        $("connPill").textContent = `Đã kết nối Cloud Core ${h.version || "7.6.0"}`;
-        $("connMeta").textContent = `Endpoint: ${client.cloudUrl} • Kho: ${h.store_mode || "memory_rls"} • AI: ${h.ai_provider || "local"}`;
+        $("connPill").className = client.jwt ? "v7-pill ok" : "v7-pill warn";
+        $("connPill").textContent = client.jwt ? `Đã kết nối Cloud Core ${h.version || "8.7"}` : `Chưa xác thực phiên (Cloud Core ${h.version || "8.7"})`;
+        $("connMeta").textContent = `Endpoint: ${client.cloudUrl} • Kho: ${h.store_mode || "memory_rls"} • AI: ${h.ai_provider || "local"}${authNote}`;
         applyRoleTabFilter(client.jwt);
         if (client.jwt) await refreshVaultDropdown();
         return true;

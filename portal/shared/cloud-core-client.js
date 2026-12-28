@@ -35,15 +35,79 @@ export class CloudCoreClient {
     if (jwt !== undefined) this.jwt = String(jwt).trim();
   }
 
+  getJwtClaims() {
+    if (!this.jwt || !this.jwt.includes(".")) return null;
+    try {
+      const b64 = this.jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - (b64.length % 4));
+      return JSON.parse(decodeURIComponent(escape(atob(b64 + pad))));
+    } catch {
+      return null;
+    }
+  }
+
+  isJwtUsable(minRemainSec = 30) {
+    const c = this.getJwtClaims();
+    if (!c) return false;
+    if (c.exp && Number(c.exp) <= Math.floor(Date.now() / 1000) + minRemainSec) return false;
+    return true;
+  }
+
   async exchangeFirebaseUser(firebaseUser) {
     if (!firebaseUser || typeof firebaseUser.getIdToken !== "function") {
-      throw new Error("Chưa đăng nhập tài khoản Firebase.");
+      throw new Error("Tài khoản Firebase chưa đăng nhập.");
     }
     const idToken = await firebaseUser.getIdToken();
     const res = await this.rawFetch(this.cloudUrl, "POST", "/v1/auth/exchange-firebase", { firebase_id_token: idToken }, false);
     this.jwt = res.access_token;
-    this.claims = res.claims;
+    this.authUser = {
+      uid: firebaseUser.uid || "",
+      email: firebaseUser.email || "",
+      displayName: firebaseUser.displayName || ""
+    };
+    this.lastAuthError = "";
     return res;
+  }
+
+  async ensureFirebaseAuth({ timeoutMs = 4000, force = false } = {}) {
+    if (!force && this.jwt && this.isJwtUsable(30)) {
+      return { ok: true, mode: "existing_jwt", claims: this.getJwtClaims() };
+    }
+    if (this._authInFlight && !force) return await this._authInFlight;
+    this._authInFlight = (async () => {
+      try {
+        const fb = await import("./firebase-core.js");
+        if (!fb || !fb.auth) {
+          this.lastAuthError = "Không tìm thấy mô-đun Firebase Auth.";
+          return { ok: false, reason: "NO_FIREBASE_AUTH", message: this.lastAuthError };
+        }
+        let fbUser = fb.auth.currentUser;
+        if (!fbUser && typeof fb.auth.authStateReady === "function") {
+          await Promise.race([fb.auth.authStateReady(), new Promise(r => setTimeout(r, timeoutMs))]);
+          fbUser = fb.auth.currentUser;
+        }
+        if (!fbUser && typeof fb.onAuthStateChanged === "function") {
+          fbUser = await new Promise(resolve => {
+            let done = false;
+            const finish = (u) => { if (done) return; done = true; clearTimeout(timer); try { unsub(); } catch {} resolve(u || null); };
+            const timer = setTimeout(() => finish(fb.auth.currentUser || null), timeoutMs);
+            const unsub = fb.onAuthStateChanged(fb.auth, u => finish(u));
+          });
+        }
+        if (!fbUser) {
+          this.lastAuthError = "Chưa đăng nhập tài khoản nhà trường (hãy về Cổng chính đăng nhập trước).";
+          return { ok: false, reason: "NOT_SIGNED_IN", message: this.lastAuthError };
+        }
+        const res = await this.exchangeFirebaseUser(fbUser);
+        return { ok: true, mode: "firebase_exchange", user: this.authUser, claims: this.getJwtClaims(), res };
+      } catch (e) {
+        this.lastAuthError = e?.message || String(e);
+        return { ok: false, reason: "EXCHANGE_FAILED", message: this.lastAuthError };
+      } finally {
+        this._authInFlight = null;
+      }
+    })();
+    return await this._authInFlight;
   }
 
   async rawFetch(baseUrl, method, pathUrl, body = null, useAuth = true) {
