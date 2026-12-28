@@ -122,6 +122,29 @@ export const SCHEMA_TABLES = {
       "class_id", "subject_group", "grade", "used_by_uid"
     ],
     updateColumns: ["exam_kind", "vault_id", "class_id", "subject_group", "grade", "used_by_uid"]
+  },
+  exam_room_plans: {
+    table: "exam_room_plans",
+    conflictKey: "school_id, plan_id",
+    columns: [
+      "school_id", "plan_id", "academic_year_id", "title", "split_mode",
+      "total_students", "rooms_json", "created_by"
+    ],
+    updateColumns: ["academic_year_id", "title", "split_mode", "total_students", "rooms_json", "created_by"]
+  },
+  proctor_duty_locks: {
+    table: "proctor_duty_locks",
+    conflictKey: "school_id, duty_id",
+    columns: [
+      "school_id", "duty_id", "vault_id", "shift_no", "room_label",
+      "proctor_uid", "proctor_name", "subject_code", "status",
+      "conflict_warning", "conflict_reason", "activated_at", "released_at", "created_by"
+    ],
+    updateColumns: [
+      "vault_id", "shift_no", "room_label", "proctor_uid", "proctor_name",
+      "subject_code", "status", "conflict_warning", "conflict_reason",
+      "activated_at", "released_at", "created_by"
+    ]
   }
 };
 

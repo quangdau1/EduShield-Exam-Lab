@@ -31,6 +31,8 @@ export class MemoryRlsStore {
     this.subjectGroupMembers = new Map(); // `${school_id}:${subject_group}:${user_uid}`
     this.qbankTierStates = new Map();     // `${school_id}:${question_id}`
     this.questionUsageLogs = new Map();   // `${school_id}:${usage_id}`
+    this.examRoomPlans = new Map();       // `${school_id}:${plan_id}`
+    this.proctorDutyLocks = new Map();    // `${school_id}:${duty_id}`
     this.auditLogs = [];            // append-only frozen entries
   }
 
@@ -793,6 +795,113 @@ export class MemoryRlsStore {
       out.push(this._clone(row));
     }
     return out;
+  }
+
+  // ---- v8.8 STAGE C: EXAM ROOM PLANS & DYNAMIC PROCTOR DUTY LOCK ----
+  upsertExamRoomPlan(ctx, plan) {
+    const school_id = this._requireSchool(ctx);
+    const plan_id = String(plan.plan_id || ("RP-" + crypto.randomUUID().slice(0, 10).toUpperCase()));
+    const rooms = Array.isArray(plan.rooms) ? plan.rooms : [];
+    const total = Number(plan.total_students ?? rooms.reduce((s, r) => s + ((r && Array.isArray(r.students)) ? r.students.length : 0), 0));
+    const rec = {
+      school_id,
+      plan_id,
+      academic_year_id: String(plan.academic_year_id || ctx.academic_year_id || "2026-2027"),
+      title: String(plan.title || "Sơ đồ phân phòng thi"),
+      split_mode: String(plan.split_mode || "max_per_room"),
+      total_students: total,
+      rooms: this._clone(rooms),
+      created_by: String(plan.created_by || ctx.uid || ""),
+      updated_at: new Date().toISOString()
+    };
+    this.examRoomPlans.set(`${school_id}:${plan_id}`, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listExamRoomPlans(ctx) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const row of this.examRoomPlans.values()) {
+      if (row.school_id === school_id) out.push(this._clone(row));
+    }
+    return out.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  }
+
+  upsertProctorDuty(ctx, duty) {
+    const school_id = this._requireSchool(ctx);
+    const duty_id = String(duty.duty_id || ("DT-" + crypto.randomUUID().slice(0, 10).toUpperCase()));
+    const key = `${school_id}:${duty_id}`;
+    const prev = this.proctorDutyLocks.get(key) || {};
+    const status = ["SCHEDULED", "ACTIVE", "RELEASED"].includes(duty.status) ? duty.status : (prev.status || "SCHEDULED");
+    const rec = {
+      school_id,
+      duty_id,
+      vault_id: String(duty.vault_id || prev.vault_id || ""),
+      shift_no: Number(duty.shift_no ?? prev.shift_no ?? 1),
+      room_label: String(duty.room_label || prev.room_label || ""),
+      proctor_uid: String(duty.proctor_uid || prev.proctor_uid || ""),
+      proctor_name: String(duty.proctor_name || prev.proctor_name || ""),
+      subject_code: String(duty.subject_code || prev.subject_code || "").toUpperCase(),
+      status,
+      conflict_warning: Boolean(duty.conflict_warning ?? prev.conflict_warning ?? false),
+      conflict_reason: String(duty.conflict_reason ?? prev.conflict_reason ?? ""),
+      activated_at: status === "ACTIVE" ? (duty.activated_at || prev.activated_at || new Date().toISOString()) : (prev.activated_at || null),
+      released_at: status === "RELEASED" ? (duty.released_at || new Date().toISOString()) : (prev.released_at || null),
+      created_by: String(duty.created_by || prev.created_by || ctx.uid || ""),
+      updated_at: new Date().toISOString()
+    };
+    this.proctorDutyLocks.set(key, this._clone(rec));
+    return this._clone(rec);
+  }
+
+  listProctorDuties(ctx, filters = {}) {
+    const school_id = this._requireSchool(ctx);
+    const out = [];
+    for (const row of this.proctorDutyLocks.values()) {
+      if (row.school_id !== school_id) continue;
+      if (filters.vault_id && row.vault_id !== String(filters.vault_id)) continue;
+      if (filters.proctor_uid && row.proctor_uid !== String(filters.proctor_uid)) continue;
+      if (filters.status && row.status !== String(filters.status)) continue;
+      if (filters.shift_no !== undefined && filters.shift_no !== null && filters.shift_no !== "" && Number(row.shift_no) !== Number(filters.shift_no)) continue;
+      out.push(this._clone(row));
+    }
+    return out.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  }
+
+  setProctorDutiesStatus(ctx, filter = {}, nextStatus = "RELEASED") {
+    const school_id = this._requireSchool(ctx);
+    const updated = [];
+    const nowIso = new Date().toISOString();
+    for (const [k, row] of this.proctorDutyLocks.entries()) {
+      if (row.school_id !== school_id) continue;
+      if (filter.duty_id && row.duty_id !== String(filter.duty_id)) continue;
+      if (filter.vault_id && row.vault_id !== String(filter.vault_id)) continue;
+      if (filter.proctor_uid && row.proctor_uid !== String(filter.proctor_uid)) continue;
+      if (filter.shift_no !== undefined && filter.shift_no !== null && Number(row.shift_no) !== Number(filter.shift_no)) continue;
+      if (filter.only_current_status && row.status !== filter.only_current_status) continue;
+      const next = {
+        ...row,
+        status: nextStatus,
+        activated_at: nextStatus === "ACTIVE" ? (row.activated_at || nowIso) : row.activated_at,
+        released_at: nextStatus === "RELEASED" ? nowIso : row.released_at,
+        updated_at: nowIso
+      };
+      this.proctorDutyLocks.set(k, this._clone(next));
+      updated.push(this._clone(next));
+    }
+    return updated;
+  }
+
+  getActiveProctorDutyForUser(ctx, userUid) {
+    const school_id = this._requireSchool(ctx);
+    const uid = String(userUid || "");
+    if (!uid) return null;
+    for (const row of this.proctorDutyLocks.values()) {
+      if (row.school_id === school_id && row.proctor_uid === uid && row.status === "ACTIVE") {
+        return this._clone(row);
+      }
+    }
+    return null;
   }
 
 }
@@ -1777,6 +1886,105 @@ export class PostgresRlsStore {
       }
       const r = await c.query("SELECT * FROM question_usage_log WHERE " + where.join(" AND "), args);
       return r.rows || [];
+    });
+  }
+
+  // ---- v8.8 STAGE C: EXAM ROOM PLANS & DYNAMIC PROCTOR DUTY LOCK (PG 16 RLS) ----
+  async upsertExamRoomPlan(ctx, plan) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const planId = String(plan.plan_id || ("RP-" + crypto.randomUUID().slice(0, 10).toUpperCase()));
+      const rooms = Array.isArray(plan.rooms) ? plan.rooms : [];
+      const total = Number(plan.total_students ?? rooms.reduce((s, r) => s + ((r && Array.isArray(r.students)) ? r.students.length : 0), 0));
+      const sql = buildUpsertSql("exam_room_plans") + " RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        planId,
+        String(plan.academic_year_id || ctx.academic_year_id || "2026-2027"),
+        String(plan.title || "Sơ đồ phân phòng thi"),
+        String(plan.split_mode || "max_per_room"),
+        total,
+        JSON.stringify(rooms),
+        String(plan.created_by || ctx.uid || "")
+      ]);
+      const row = r.rows && r.rows[0];
+      return row ? { ...row, rooms: Array.isArray(row.rooms_json) ? row.rooms_json : [] } : null;
+    });
+  }
+
+  async listExamRoomPlans(ctx) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query("SELECT * FROM exam_room_plans WHERE school_id = $1 ORDER BY updated_at DESC", [sid]);
+      return (r.rows || []).map(row => ({ ...row, rooms: Array.isArray(row.rooms_json) ? row.rooms_json : [] }));
+    });
+  }
+
+  async upsertProctorDuty(ctx, duty) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const dutyId = String(duty.duty_id || ("DT-" + crypto.randomUUID().slice(0, 10).toUpperCase()));
+      const status = ["SCHEDULED", "ACTIVE", "RELEASED"].includes(duty.status) ? duty.status : "SCHEDULED";
+      const sql = buildUpsertSql("proctor_duty_locks") + " RETURNING *";
+      const r = await c.query(sql, [
+        sid,
+        dutyId,
+        String(duty.vault_id || ""),
+        Number(duty.shift_no ?? 1),
+        String(duty.room_label || ""),
+        String(duty.proctor_uid || ""),
+        String(duty.proctor_name || ""),
+        String(duty.subject_code || "").toUpperCase(),
+        status,
+        Boolean(duty.conflict_warning),
+        String(duty.conflict_reason || ""),
+        status === "ACTIVE" ? (duty.activated_at || new Date().toISOString()) : (duty.activated_at || null),
+        status === "RELEASED" ? (duty.released_at || new Date().toISOString()) : (duty.released_at || null),
+        String(duty.created_by || ctx.uid || "")
+      ]);
+      return r.rows && r.rows[0];
+    });
+  }
+
+  async listProctorDuties(ctx, filters = {}) {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid];
+      if (filters.vault_id) { args.push(String(filters.vault_id)); where.push("vault_id = $" + args.length); }
+      if (filters.proctor_uid) { args.push(String(filters.proctor_uid)); where.push("proctor_uid = $" + args.length); }
+      if (filters.status) { args.push(String(filters.status)); where.push("status = $" + args.length); }
+      if (filters.shift_no !== undefined && filters.shift_no !== null && filters.shift_no !== "") { args.push(Number(filters.shift_no)); where.push("shift_no = $" + args.length); }
+      const r = await c.query("SELECT * FROM proctor_duty_locks WHERE " + where.join(" AND ") + " ORDER BY updated_at DESC", args);
+      return r.rows || [];
+    });
+  }
+
+  async setProctorDutiesStatus(ctx, filter = {}, nextStatus = "RELEASED") {
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const where = ["school_id = $1"];
+      const args = [sid, String(nextStatus)];
+      if (filter.duty_id) { args.push(String(filter.duty_id)); where.push("duty_id = $" + args.length); }
+      if (filter.vault_id) { args.push(String(filter.vault_id)); where.push("vault_id = $" + args.length); }
+      if (filter.proctor_uid) { args.push(String(filter.proctor_uid)); where.push("proctor_uid = $" + args.length); }
+      if (filter.shift_no !== undefined && filter.shift_no !== null) { args.push(Number(filter.shift_no)); where.push("shift_no = $" + args.length); }
+      if (filter.only_current_status) { args.push(String(filter.only_current_status)); where.push("status = $" + args.length); }
+      const tsPatch = nextStatus === "ACTIVE"
+        ? "activated_at = COALESCE(activated_at, now()), updated_at = now()"
+        : (nextStatus === "RELEASED" ? "released_at = now(), updated_at = now()" : "updated_at = now()");
+      const r = await c.query(
+        `UPDATE proctor_duty_locks SET status = $2, ${tsPatch} WHERE ${where.join(" AND ")} RETURNING *`,
+        args
+      );
+      return r.rows || [];
+    });
+  }
+
+  async getActiveProctorDutyForUser(ctx, userUid) {
+    const uid = String(userUid || "");
+    if (!uid) return null;
+    return this.withTenantTx(ctx, async (c, sid) => {
+      const r = await c.query(
+        "SELECT * FROM proctor_duty_locks WHERE school_id = $1 AND proctor_uid = $2 AND status = 'ACTIVE' LIMIT 1",
+        [sid, uid]
+      );
+      return (r.rows && r.rows[0]) || null;
     });
   }
 

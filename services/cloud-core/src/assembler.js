@@ -283,3 +283,66 @@ export function assembleMultiShiftVaults({
     reserve: packs.find(p => p.is_reserve) || null
   };
 }
+
+export function assembleDirectWordPacks({
+  bundles = [],
+  codesPerShift = 2,
+  shuffleQuestions = true,
+  shuffleOptions = true,
+  seed = Date.now()
+}) {
+  if (!Array.isArray(bundles) || !bundles.length) {
+    return { ok: false, error: "EMPTY_DIRECT_WORD_BUNDLES" };
+  }
+  const rng = mulberry32(Number(seed) >>> 0);
+  const totalSec = bundles.reduce((s, b) => s + Number(b.meta?.estimated_sec || 90), 0);
+  const codes = [];
+  const codeCount = Math.max(1, Math.min(24, Number(codesPerShift || 2)));
+  for (let c = 1; c <= codeCount; c++) {
+    const codeName = `10${c}`;
+    const orderedBundles = shuffleQuestions ? shufflePreservingStimulusBlocks(bundles, rng) : bundles.slice();
+    const shuffledQs = orderedBundles.map((b, idx) => {
+      const q = {
+        order: idx + 1,
+        question_id: b.meta.id,
+        rev: b.meta.verified_rev,
+        q_type: b.meta.q_type,
+        subject_code: b.meta.subject_code,
+        folder_path: b.meta.folder_path,
+        taxonomy_tags: b.meta.taxonomy_tags,
+        stimulus_id: b.meta.stimulus_id || null,
+        stimulus_order: Number(b.meta.stimulus_order || 0),
+        variant_group_id: b.meta.variant_group_id || null,
+        stem_html: b.content.stem_html,
+        options_json: sanitizeStudentOptions(b.meta.q_type, b.content.options_json)
+      };
+      let option_perm = null;
+      if (shuffleOptions && q.q_type === "mc" && Array.isArray(q.options_json) && q.options_json.length > 1) {
+        const idxs = q.options_json.map((_, i) => i);
+        option_perm = seededShuffle(idxs, rng);
+        q.options_json = option_perm.map(origIdx => q.options_json[origIdx]);
+      }
+      return { cleanQuestion: q, option_perm };
+    });
+    codes.push({
+      exam_code: codeName,
+      question_ids: shuffledQs.map(x => x.cleanQuestion.question_id),
+      option_perms: Object.fromEntries(shuffledQs.filter(x => x.option_perm).map(x => [x.cleanQuestion.question_id, x.option_perm])),
+      clean_questions: shuffledQs.map(x => x.cleanQuestion)
+    });
+  }
+  return {
+    ok: true,
+    pool_depth_ratio: 1,
+    pool_depth_warning: false,
+    shifts: [{
+      shift_no: 1,
+      is_reserve: false,
+      total_estimated_sec: totalSec,
+      avg_empirical_p: 0.65,
+      question_ids: bundles.map(b => b.meta.id),
+      codes
+    }],
+    reserve: null
+  };
+}

@@ -162,7 +162,15 @@ export class CloudCoreClient {
     });
     return this.rawFetch(this.cloudUrl, "GET", `/v1/interop/grades/column?${q.toString()}`);
   }
-  assembleVault(payload) {
+  saveCouncilRoomPlan(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/council/room-plans", payload); }
+  listCouncilRoomPlans() { return this.rawFetch(this.cloudUrl, "GET", "/v1/council/room-plans"); }
+  getMyProctorDuty() { return this.rawFetch(this.cloudUrl, "GET", "/v1/duty/my-status"); }
+  listProctorDuties(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/duty/list" + (q ? `?${q}` : "")); }
+  assignProctorDuties(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/duty/assign", payload); }
+  activateProctorDuties(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/duty/activate", payload); }
+  releaseProctorDuties(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/duty/release", payload); }
+  assembleDirectWordVault(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/vaults/assemble-direct-word", payload); }
+    assembleVault(payload) {
     if (payload && !payload.queue_policy && typeof document !== "undefined") {
       const jEl = document.getElementById("vJoinWinSec");
       const sEl = document.getElementById("vSubmitWinSec");

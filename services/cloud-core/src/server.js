@@ -16,7 +16,7 @@ import {
   buildForensicWatermark
 } from "./crypto.js";
 import { MemoryRlsStore } from "./store-rls.js";
-import { assembleMultiShiftVaults } from "./assembler.js";
+import { assembleMultiShiftVaults, assembleDirectWordPacks } from "./assembler.js";
 import { gradeObjectiveSubmission } from "./grader.js";
 import {
   makeSubjectGroupKey, isSchoolExamAdmin, getUserSubjectGroups, getUserTeachingScopes,
@@ -548,6 +548,39 @@ export function createCloudCoreServer({
         const mBound = p.match(/^\/v1\/sessions\/([^/]+)\//);
         if (mBound && mBound[1] !== ctx.bound_session_id) {
           return sendJson(403, { error: "TOKEN_SESSION_MISMATCH" });
+        }
+      }
+
+      // v8.8 STAGE C: Khoa Vai tro Dong (PROCTOR_DUTY_LOCK)
+      // Khi GV dang coi thi (status=ACTIVE), chi cho phep API coi thi phong thi; chan cung Ngan hang, Xem truoc de, Dap kinh va Cham bai
+      if (!ctx.bound_session_id) {
+        const activeDuty = await store.getActiveProctorDutyForUser(ctx, ctx.uid);
+        if (activeDuty) {
+          const isDeniedSensitive =
+            p.startsWith("/v1/qbank/") ||
+            p.startsWith("/v1/grading/") ||
+            p.startsWith("/v1/essays/") ||
+            p.startsWith("/v1/analytics/") ||
+            /^\/v1\/vaults\/[^/]+\/(preview|break-glass)/.test(p);
+          const isAllowedProctorRoute =
+            p === "/v1/duty/my-status" ||
+            p === "/v1/duty/release" ||
+            p === "/v1/duty/list" ||
+            p === "/v1/sessions" ||
+            p.startsWith("/v1/sessions/") ||
+            p.startsWith("/v1/proctor/") ||
+            p.startsWith("/v1/attend/") ||
+            p.startsWith("/v1/relay/") ||
+            (m === "GET" && p === "/v1/vaults") ||
+            /^\/v1\/vaults\/[^/]+\/(release-shift|queue-policy|queue-monitor|attend-otp|monitor|verification-cases)/.test(p);
+          if (isDeniedSensitive || !isAllowedProctorRoute) {
+            await store.appendAudit(ctx, "PROCTOR_DUTY_LOCK_BLOCKED", activeDuty.duty_id, { path: p, method: m, room: activeDuty.room_label });
+            return sendJson(403, {
+              error: "PROCTOR_DUTY_LOCKED",
+              message: `Tài khoản đang trong ca coi thi (${activeDuty.room_label || activeDuty.vault_id}). Toàn bộ quyền Ngân hàng đề, Xem đề và Chấm bài bị tạm khóa cho tới khi Hội đồng kết thúc ca.`,
+              active_duty: activeDuty
+            });
+          }
         }
       }
 
@@ -1161,6 +1194,274 @@ export function createCloudCoreServer({
         });
       }
 
+      // ---- 3A. v8.8 STAGE C: PHAN PHONG CO DINH, KHOA VAI TRO DONG & LAP KET SAT TU 1 TEP WORD ----
+      if (m === "POST" && p === "/v1/council/room-plans") {
+        if (!isSchoolExamAdmin(ctx)) return sendJson(403, { error: "FORBIDDEN_COUNCIL_ONLY" });
+        const body = await readJsonBody(req);
+        const saved = await store.upsertExamRoomPlan(ctx, {
+          plan_id: body.plan_id,
+          academic_year_id: body.academic_year_id || ctx.academic_year_id || "2026-2027",
+          title: body.title || "Sơ đồ phân phòng thi",
+          split_mode: body.split_mode || "max_per_room",
+          rooms: Array.isArray(body.rooms) ? body.rooms : [],
+          created_by: ctx.uid
+        });
+        // Dong bo tu dong danh sach thi sinh theo tung phong vao class_rosters de xac thuc vao phong
+        for (const rm of (saved.rooms || [])) {
+          if (rm && rm.room_label && Array.isArray(rm.students) && rm.students.length) {
+            await store.saveRoster(ctx, String(rm.room_label), rm.students);
+          }
+        }
+        await store.appendAudit(ctx, "COUNCIL_ROOM_PLAN_SAVED", saved.plan_id, { rooms: (saved.rooms || []).length, total_students: saved.total_students });
+        return sendJson(201, { ok: true, plan: saved });
+      }
+
+      if (m === "GET" && p === "/v1/council/room-plans") {
+        if (!isSchoolExamAdmin(ctx) && !hasScope(ctx, "proctor")) return sendJson(403, { error: "FORBIDDEN_COUNCIL_READ" });
+        const plans = await store.listExamRoomPlans(ctx);
+        return sendJson(200, { ok: true, count: plans.length, items: plans });
+      }
+
+      if (m === "GET" && p === "/v1/duty/my-status") {
+        const active = await store.getActiveProctorDutyForUser(ctx, ctx.uid);
+        const allMine = await store.listProctorDuties(ctx, { proctor_uid: ctx.uid });
+        return sendJson(200, { ok: true, locked: Boolean(active), active_duty: active, duties: allMine });
+      }
+
+      if (m === "GET" && p === "/v1/duty/list") {
+        if (!isSchoolExamAdmin(ctx) && !hasScope(ctx, "proctor")) return sendJson(403, { error: "FORBIDDEN_DUTY_LIST" });
+        const vaultId = url.searchParams.get("vault_id") || undefined;
+        const status = url.searchParams.get("status") || undefined;
+        const items = await store.listProctorDuties(ctx, { vault_id: vaultId, status });
+        return sendJson(200, { ok: true, count: items.length, items });
+      }
+
+      if (m === "POST" && p === "/v1/duty/assign") {
+        if (!isSchoolExamAdmin(ctx)) return sendJson(403, { error: "FORBIDDEN_COUNCIL_ONLY" });
+        const body = await readJsonBody(req);
+        const vaultId = String(body.vault_id || "");
+        const subjectCode = String(body.subject_code || "").trim().toUpperCase();
+        const assignments = Array.isArray(body.assignments) ? body.assignments : [body];
+        if (!vaultId || !assignments.length) return sendJson(400, { error: "MISSING_VAULT_OR_ASSIGNMENTS" });
+        const saved = [];
+        for (const a of assignments) {
+          if (!a || !a.proctor_uid) continue;
+          // Tu dong canh bao neu giao vien duoc phan cong coi thi dung mon minh day
+          const taughtSubs = Array.isArray(a.proctor_subjects) ? a.proctor_subjects.map(x => String(x).toUpperCase()) : [];
+          let conflict = false;
+          let reason = "";
+          if (subjectCode && taughtSubs.some(s => s === subjectCode || s.startsWith(subjectCode + ":"))) {
+            conflict = true;
+            reason = `Giám thị đang giảng dạy môn ${subjectCode} (trùng môn thi)`;
+          } else if (subjectCode) {
+            const grpMem = await store.listSubjectGroupMembers(ctx, { user_uid: String(a.proctor_uid), active_only: true });
+            if (grpMem.some(mRow => mRow.subject_group === subjectCode || mRow.subject_group.startsWith(subjectCode + ":"))) {
+              conflict = true;
+              reason = `Giám thị thuộc Nhóm môn ${subjectCode} (trùng môn thi)`;
+            }
+          }
+          saved.push(await store.upsertProctorDuty(ctx, {
+            duty_id: a.duty_id,
+            vault_id: vaultId,
+            shift_no: Number(a.shift_no ?? body.shift_no ?? 1),
+            room_label: String(a.room_label || "Phòng 01"),
+            proctor_uid: String(a.proctor_uid),
+            proctor_name: String(a.proctor_name || a.proctor_uid),
+            subject_code: subjectCode,
+            status: body.activate_now ? "ACTIVE" : "SCHEDULED",
+            conflict_warning: conflict,
+            conflict_reason: reason,
+            created_by: ctx.uid
+          }));
+        }
+        await store.appendAudit(ctx, "PROCTOR_DUTY_ASSIGNED", vaultId, { count: saved.length, conflicts: saved.filter(x => x.conflict_warning).length });
+        return sendJson(201, { ok: true, count: saved.length, items: saved });
+      }
+
+      if (m === "POST" && p === "/v1/duty/activate") {
+        if (!isSchoolExamAdmin(ctx)) return sendJson(403, { error: "FORBIDDEN_COUNCIL_ONLY" });
+        const body = await readJsonBody(req);
+        const updated = await store.setProctorDutiesStatus(ctx, {
+          duty_id: body.duty_id,
+          vault_id: body.vault_id,
+          proctor_uid: body.proctor_uid,
+          shift_no: body.shift_no
+        }, "ACTIVE");
+        await store.appendAudit(ctx, "PROCTOR_DUTY_ACTIVATED", String(body.vault_id || body.duty_id || "all"), { count: updated.length });
+        return sendJson(200, { ok: true, count: updated.length, items: updated });
+      }
+
+      if (m === "POST" && p === "/v1/duty/release") {
+        if (!isSchoolExamAdmin(ctx)) return sendJson(403, { error: "FORBIDDEN_COUNCIL_ONLY" });
+        const body = await readJsonBody(req);
+        const updated = await store.setProctorDutiesStatus(ctx, {
+          duty_id: body.duty_id,
+          vault_id: body.vault_id,
+          proctor_uid: body.proctor_uid,
+          shift_no: body.shift_no
+        }, "RELEASED");
+        await store.appendAudit(ctx, "PROCTOR_DUTY_RELEASED", String(body.vault_id || body.duty_id || "all"), { count: updated.length });
+        return sendJson(200, { ok: true, count: updated.length, items: updated });
+      }
+
+      if (m === "POST" && p === "/v1/vaults/assemble-direct-word") {
+        if (!isSchoolExamAdmin(ctx) && !hasScope(ctx, "dept_lead")) {
+          return sendJson(403, { error: "FORBIDDEN_DIRECT_WORD_VAULT" });
+        }
+        const body = await readJsonBody(req);
+        const itemsIn = Array.isArray(body.items) ? body.items : [];
+        if (!itemsIn.length) return sendJson(400, { error: "EMPTY_WORD_QUESTIONS" });
+
+        const vaultId = crypto.randomUUID();
+        const subjectCode = String(body.subject_code || "TOAN").trim().toUpperCase();
+        const grade = Number(body.grade || 8);
+        const bundles = [];
+        for (const it of itemsIn) {
+          const qType = String(it.type || it.q_type || "mc").toLowerCase();
+          const rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : [];
+          const rawOpts = Array.isArray(it.options) ? it.options : (Array.isArray(it.options_json) ? it.options_json : []);
+          const tfAns = qType === "tf"
+            ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : []))
+            : undefined;
+          const hdg = it.hdg || it.hdg_html || "";
+          const meta = await store.insertSplitQuestion(ctx, {
+            meta: {
+              scope_id: "direct_exam:" + vaultId,
+              pool_visibility: "exam_restricted",
+              grade,
+              subject_code: subjectCode,
+              sub_subject: it.sub_subject || body.sub_subject || null,
+              folder_path: ["Đề Word trực tiếp", body.title || vaultId.slice(0, 8)],
+              q_type: qType,
+              taxonomy_tags: { bloom: it.level || "NB" },
+              stimulus_id: it.stimulus_id || null,
+              stimulus_order: Number(it.stimulus_order || 0),
+              estimated_sec: Number(it.estimated_sec || 90),
+              precheck_sha256: sha256Hex(canonicalJson({ stem: it.stem_html || it.stem || "", vaultId })),
+              status: "approved",
+              approval_mode: "direct_word_council",
+              author_uid: ctx.uid,
+              reviewer_uid: ctx.uid
+            },
+            content: {
+              stem_html: it.stem_html || it.stem || "",
+              options_json: qType === "tf" ? stripOptionSecrets("tf", rawTf) : rawOpts,
+              asset_hashes: it.asset_hashes || [],
+              essay_input_modes: it.essay_input_modes || ["typed", "direct_photo", "paper_scan"],
+              autofix_log: it.autofix_log || []
+            },
+            keys: {
+              answer_payload: it.answer_payload || {
+                correct_index: it.correct_index,
+                tf_answers: tfAns,
+                short_answer: it.short_answer,
+                accepted: it.accepted || (it.short_answer != null ? [it.short_answer] : [])
+              },
+              structured_rubric: it.structured_rubric || (qType === "essay" ? parseStructuredRubricFromHdg(hdg || it.essay_rubric || "", it.max_pts || 1.0) : null),
+              hdg_html: hdg
+            }
+          });
+          const b = await store.getInternalQuestionBundle(ctx, meta.id);
+          if (b) bundles.push(b);
+        }
+
+        const assembled = assembleDirectWordPacks({
+          bundles,
+          codesPerShift: Number(body.codes_per_shift || 2),
+          shuffleQuestions: body.shuffle_questions !== false,
+          shuffleOptions: body.shuffle_options !== false,
+          seed: body.seed || Date.now()
+        });
+        if (!assembled.ok) return sendJson(400, assembled);
+
+        let visMode = String(body.visibility_mode || "STRICT_BLIND").toUpperCase();
+        if (!["OPEN_PREVIEW", "AUDITED_PREVIEW", "STRICT_BLIND"].includes(visMode)) visMode = "STRICT_BLIND";
+
+        const livePolicies = await store.getLatestPolicies(ctx, "school");
+        const scoringPolicy = body.scoring_policy_override || (livePolicies.scoring_policy && livePolicies.scoring_policy.payload) || DEFAULT_SCORING_POLICY;
+        const policy_snapshot = {
+          policy_version: (livePolicies.scoring_policy && livePolicies.scoring_policy.policy_version) || "2026.1",
+          scoring_policy: scoringPolicy,
+          duration_min: Number(body.duration_min || 45),
+          strict_exam_no_phone: body.strict_exam_no_phone !== false,
+          essay_grading_mode: body.essay_grading_mode || "AI_DRAFT_HUMAN_APPROVE",
+          grace_sync_sec: Number(body.grace_sync_sec ?? 120),
+          security_policy: buildSecurityPolicy(body)
+        };
+
+        const shift_packs = assembled.shifts.map(s => ({
+          shift_no: s.shift_no,
+          is_reserve: false,
+          state: "SEALED",
+          exam_codes: s.codes.map(c => c.exam_code),
+          question_count: s.question_ids.length,
+          total_estimated_sec: s.total_estimated_sec,
+          avg_empirical_p: s.avg_empirical_p,
+          envelope: envelopeEncrypt(ctx.school_id, s, masterKey, `${vaultId}:shift_${s.shift_no}`)
+        }));
+
+        const roomCode = makeRoomCode(vaultId);
+        const visualSeal = makeVisualSeal({ vault_id: vaultId });
+        const queuePolicy = normalizeQueuePolicy(body.queue_policy || { preset: body.queue_preset });
+        const vault = await store.saveVault(ctx, {
+          vault_id: vaultId,
+          academic_year_id: ctx.academic_year_id || "2026-2027",
+          scope_id: "school",
+          title: body.title || `Thi chung (Đề Word) ${subjectCode} Khối ${grade}`,
+          room_code: roomCode,
+          visual_seal: visualSeal,
+          duration_min: Number(body.duration_min || 45),
+          scheduled_start_at: body.scheduled_start_at || null,
+          auto_stream_grading: body.auto_stream_grading !== false,
+          is_drill: body.is_drill === true,
+          require_roster: body.require_roster === true,
+          queue_policy: queuePolicy,
+          visibility_mode: visMode,
+          authorized_reviewer_uid: body.authorized_reviewer_uid || null,
+          seal_manifest: {
+            sealed_at: new Date().toISOString(),
+            source_mode: "DIRECT_WORD",
+            subject_code: subjectCode,
+            grade,
+            room_code: roomCode,
+            visual_seal: visualSeal,
+            title: body.title || `Thi chung (Đề Word) ${subjectCode} Khối ${grade}`,
+            duration_min: Number(body.duration_min || 45),
+            auto_stream_grading: body.auto_stream_grading !== false,
+            is_drill: body.is_drill === true,
+            require_roster: body.require_roster === true,
+            queue_policy: queuePolicy,
+            break_glass_approvals: [],
+            zero_preview_verified: visMode === "STRICT_BLIND",
+            preview_audit: [],
+            pool_depth_ratio: 1,
+            pool_depth_warning: false,
+            matrix_checksum: sha256Hex(canonicalJson({ source: "DIRECT_WORD", count: bundles.length }))
+          },
+          policy_snapshot,
+          shift_packs,
+          reserve_pack: null,
+          break_glass_approvals: [],
+          created_by: ctx.uid
+        });
+
+        await store.appendAudit(ctx, "VAULT_ASSEMBLE_DIRECT_WORD", vaultId, { subject_code: subjectCode, grade, question_count: bundles.length, codes: shift_packs[0].exam_codes });
+        return sendJson(201, {
+          ok: true,
+          source_mode: "DIRECT_WORD",
+          vault_id: vault.vault_id,
+          room_code: roomCode,
+          visual_seal: visualSeal,
+          title: vault.title,
+          duration_min: Number(body.duration_min || 45),
+          school_id: ctx.school_id,
+          visibility_mode: vault.visibility_mode,
+          seal_manifest: vault.seal_manifest,
+          policy_snapshot: vault.policy_snapshot,
+          shifts: shift_packs.map(({ envelope, ...pub }) => pub)
+        });
+      }
+
       if (m === "POST" && p === "/v1/vaults/assemble") {
         const body = await readJsonBody(req);
         const scopeId = body.scope_id || "school";
@@ -1405,7 +1706,12 @@ export function createCloudCoreServer({
         }
         await store.saveVault(ctx, vault);
         releasedRoomCache.clear();
-        await store.appendAudit(ctx, "VAULT_SHIFT_RELEASED", vaultId, { shift_no: shiftNo });
+        const activatedDuties = await store.setProctorDutiesStatus(
+          ctx,
+          { vault_id: vaultId, shift_no: shiftNo, only_current_status: "SCHEDULED" },
+          "ACTIVE"
+        );
+        await store.appendAudit(ctx, "VAULT_SHIFT_RELEASED", vaultId, { shift_no: shiftNo, activated_proctors: activatedDuties.length });
         // Giam thi bam phat de VAN MU NOI DUNG — chi nhan bien lai trang thai
         return sendJson(200, { ok: true, vault_id: vaultId, shift_no: shiftNo, state: "RELEASED" });
       }
