@@ -1,7 +1,7 @@
 import { shieldMath, unshieldMath, sanitizeRichMathText, auditQuestionMath } from "./safe-math-renderer.js";
 function sanitizeInlineMath(html) { return sanitizeRichMathText(html); }
 import { convertOleToLatex, extractMtefFromWmf, convertWmfToSvgDataUrl } from "./mathtype-converter.js";
-import { preNormalizeRawText } from "./exam-normalizer.js";
+import { preNormalizeRawText, normalizeQuestionHeaderTagOrder } from "./exam-normalizer.js";
 import { compressImageDataUrl } from "./img-compress.js";
 /**
  * EduShield Assessment Suite - Bo doc ngan hang cau hoi da dinh dang (v4.2)
@@ -844,7 +844,7 @@ export async function parseDocxFile(file, fallbackPolicy = "auto") {
     const flags = { hasOle: false };
 
     if (ln === "p") {
-      const line = renderParagraph(node, mediaMap, flags);
+      const line = normalizeQuestionHeaderTagOrder(renderParagraph(node, mediaMap, flags));
       if (!line) continue;
       if (qStartRe.test(line)) {
         if (current) blocks.push(current);
@@ -895,7 +895,7 @@ export async function parseAnyQuestionFile(file, fallbackPolicy = "auto") {
         options: q.options || [],
         correct_index: typeof q.correct_index === "number" ? q.correct_index : -1,
         pinned_indices: q.pinned_indices || [],
-        tf_statements: q.tf_statements || [],
+        tf_statements: (q.tf_statements || []).map((st, si) => ({ key: st.key || String.fromCharCode(97 + si), html: st.html || st.text || "", text: st.text || st.html || "" })),
         tf_answers: q.tf_answers || [],
         short_answer: q.short_answer || "",
         hdg: q.hdg || "",
@@ -947,7 +947,7 @@ export function splitZeroAnswerLeak(questions) {
       stem_html: q.stem_html,
       options: q.options || [],
       pinned_indices: q.pinned_indices || [],
-      tf_statements: q.tf_statements || [],
+      tf_statements: (q.tf_statements || []).map((st, si) => ({ key: st.key || String.fromCharCode(97 + si), sub_level: st.sub_level || "", html: st.html || st.text || "", text: st.text || st.html || "" })),
       reverse_check: cleanRev
     });
 

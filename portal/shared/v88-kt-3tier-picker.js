@@ -299,9 +299,9 @@ function mountKt3TierPicker() {
           options: Array.isArray(q.options_json) ? q.options_json.map(o => typeof o === "string" ? o : (o?.html || "")) : [],
           variant_group_id: q.variant_group_id || "", _raw: q
         }));
-        let res = [];
-        try { res = pickDistinctVariantQuestions(seededShuffle(wrapped, Date.now() + chosen.length), need, pickedProfiles); }
-        catch { res = seededShuffle(wrapped, Date.now()).slice(0, need); }
+        const drawRes = pickDistinctVariantQuestions(seededShuffle(wrapped, Date.now() + chosen.length), need, pickedProfiles);
+        const res = Array.isArray(drawRes?.picked) ? drawRes.picked : [];
+        if (Array.isArray(drawRes?.profiles)) pickedProfiles.push(...drawRes.profiles);
         if (res.length < need) missing += (need - res.length);
         res.forEach(r => chosen.push(r._raw || r));
       });

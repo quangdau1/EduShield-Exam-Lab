@@ -226,7 +226,12 @@ export async function analyzeDuplicates(incomingQs, existingEntries) {
 }
 
 export async function scanExistingDuplicates(entries) {
-  const live = entries.filter(([id, q]) => id !== "__meta_taxonomy" && q && !q.is_meta && q.status !== "archived");
+  const normalized = (Array.isArray(entries) ? entries : Object.entries(entries || {})).map((item, idx) => {
+    if (Array.isArray(item)) return item;
+    if (item && typeof item === "object") return [item.id || item.question_id || ("q_" + idx), item];
+    return [null, null];
+  });
+  const live = normalized.filter(([id, q]) => id && id !== "__meta_taxonomy" && q && !q.is_meta && q.status !== "archived");
   const groups = new Map();
   for (const [id, q] of live) {
     const fp = await computeQuestionFingerprints(q);

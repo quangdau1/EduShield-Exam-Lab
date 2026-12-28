@@ -38,9 +38,18 @@ export function normalizeTfAnswersArray(q) {
   });
 }
 
+export function normalizeQuestionHeaderTagOrder(line) {
+  const tagUnit = "(?:\\[(?:NB|TH|VD|VDC|PT|ToH|ĐG|DG|ST|TL)\\]|\\((?:NB|TH|VD|VDC|PT|ToH|ĐG|DG|ST|TL)\\))";
+  const re = new RegExp(
+    "^((?:<b>|\\[\\[U\\]\\]|\\s)*(?:Câu|Bài|Question)\\s*\\d+)\\s*((?:<\\/b>|\\[\\[\\/U\\]\\]|\\s)*)(" + tagUnit + "(?:\\s*" + tagUnit + ")*)\\s*([:.)])",
+    "i"
+  );
+  return String(line || "").replace(re, "$1$4$2 $3");
+}
+
 export function preNormalizeRawText(rawText) {
   let text = cleanLatexStr(String(rawText ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n"));
-  const lines = text.split("\n");
+  const lines = text.split("\n").map(normalizeQuestionHeaderTagOrder);
   // Quy chuan dau cau dang "1. ..." hoac "1) ..." neu de khong ghi chu "Cau"
   const hasCau = lines.some(l => /^\s*(?:<b>|\[\[U\]\]|\s)*(?:Câu|Bài|Question)\s*\d+\s*[:.)]/i.test(l));
   const out = [];
@@ -272,6 +281,22 @@ export function normalizeQuestions(rawQuestions, opts = {}) {
         fixedCount++;
       } else {
         q.tf_answers = normalizeTfAnswersArray(q);
+        const hasAnyTrue = q.tf_answers.some(Boolean);
+        if (!hasAnyTrue && q.hdg && q.tf_statements.length === 4) {
+          const parseTfFromHdg = (hdgTxt) => {
+            const p = stripHtml(hdgTxt);
+            const m = p.match(/a\s*[:.)-]\s*(Đúng|Sai|Đ|S|D)\b[\s,;/-]+b\s*[:.)-]\s*(Đúng|Sai|Đ|S|D)\b[\s,;/-]+c\s*[:.)-]\s*(Đúng|Sai|Đ|S|D)\b[\s,;/-]+d\s*[:.)-]\s*(Đúng|Sai|Đ|S|D)\b/i);
+            if (!m) return null;
+            return [1, 2, 3, 4].map(i => !/^s/i.test(m[i]));
+          };
+          const fromHdg = parseTfFromHdg(q.hdg);
+          if (fromHdg) {
+            q.tf_answers = fromHdg;
+            q.tf_statements = q.tf_statements.map((st, si) => ({ ...st, is_true: fromHdg[si] }));
+            attachedKeyCount++;
+            fixedCount++;
+          }
+        }
       }
     } else if (q.type === "essay") {
       if (!q.essay_rubric && q.hdg) q.essay_rubric = q.hdg;

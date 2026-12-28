@@ -1093,20 +1093,22 @@ async function openDedupModal() {
       _raw: q
     }));
     const scanRes = await scanExistingDuplicates(normEntries);
-    const pairs = Array.isArray(scanRes) ? scanRes : (scanRes?.pairs || scanRes?.duplicates || scanRes?.groups || []);
+    const dupClusters = Array.isArray(scanRes) ? scanRes : [];
     const clusters = clusterVariantGroups(normEntries);
-    const multiClusters = (Array.isArray(clusters) ? clusters : Object.values(clusters || {})).filter(c => Array.isArray(c) ? c.length > 1 : (c?.items?.length > 1));
+    const multiClusters = (Array.isArray(clusters) ? clusters : []).filter(c => (c?.members?.length || 0) > 1);
 
     let html = `<div style="font-size:13.5px;margin-bottom:10px">Đã quét <b>${pool.length}</b> câu (T1: ${STATE.itemsT1.length} • T3: ${STATE.itemsT3.length}).</div>`;
-    html += `<h4 style="margin:8px 0">1. Cặp câu trùng / gần trùng (${pairs.length})</h4>`;
-    if (!pairs.length) {
-      html += `<div class="nh-chip ok">✅ Không phát hiện cặp câu trùng nào!</div>`;
+    html += `<h4 style="margin:8px 0">1. Nhóm câu trùng đề bài (${dupClusters.length})</h4>`;
+    if (!dupClusters.length) {
+      html += `<div class="nh-chip ok">✅ Không phát hiện câu trùng nào!</div>`;
     } else {
-      html += pairs.slice(0, 40).map(p => {
-        const a = p.a || p.q1 || (Array.isArray(p) ? p[0] : null);
-        const b = p.b || p.q2 || (Array.isArray(p) ? p[1] : null);
-        const sim = p.similarity ?? p.score ?? p.jaccard;
-        return `<div class="q-box" style="font-size:12.5px"><b>Tương đồng ${sim != null ? Math.round(Number(sim) * 100) + "%" : "cao"}</b><br/>• ${escapeHtml(stripTags(a?.stem_html || "").slice(0, 110))}<br/>• ${escapeHtml(stripTags(b?.stem_html || "").slice(0, 110))}</div>`;
+      html += dupClusters.slice(0, 40).map((cl, idx) => {
+        const rows = (cl.items || []).map(x => {
+          const tierTag = x.q?._raw?.tier === "PERSONAL" ? "T1" : "T3";
+          return `• [${tierTag}] ${escapeHtml(stripTags(x.q?.stem_html || "").slice(0, 120))}`;
+        }).join("<br/>");
+        const warn = cl.hasConflict ? ' <span class="nh-chip err">⚠ LỆCH ĐÁP ÁN</span>' : '';
+        return `<div class="q-box" style="font-size:12.5px"><b>Nhóm trùng #${idx + 1} (${(cl.items || []).length} câu)</b>${warn}<br/>${rows}</div>`;
       }).join("");
     }
     html += `<h4 style="margin:14px 0 8px">2. Cụm câu họ biến thể (cùng dạng bài, đổi số: ${multiClusters.length})</h4>`;
@@ -1114,7 +1116,7 @@ async function openDedupModal() {
       html += `<div style="font-size:12.5px;color:#64748b">Chưa phát hiện cụm câu cùng dạng đổi số liệu.</div>`;
     } else {
       html += multiClusters.slice(0, 30).map((c, i) => {
-        const arr = Array.isArray(c) ? c : (c.items || []);
+        const arr = (c.members || []).map(m => m.q || m);
         return `<div class="q-box" style="font-size:12.5px"><b>Cụm #${i + 1} (${arr.length} câu):</b><br/>${arr.map(x => `• [${escapeHtml(x._raw?.tier === "PERSONAL" ? "T1" : "T3")}] ${escapeHtml(stripTags(x.stem_html || "").slice(0, 95))}`).join("<br/>")}</div>`;
       }).join("");
     }
@@ -1199,12 +1201,9 @@ function drawQuestionsForWordExport() {
       variant_group_id: q.variant_group_id || "",
       _raw: q
     }));
-    let chosen = [];
-    try {
-      chosen = pickDistinctVariantQuestions(seededShuffle(wrapped, Date.now() + picked.length), need, pickedProfiles);
-    } catch {
-      chosen = seededShuffle(wrapped, Date.now()).slice(0, need);
-    }
+    const drawRes = pickDistinctVariantQuestions(seededShuffle(wrapped, Date.now() + picked.length), need, pickedProfiles);
+    const chosen = Array.isArray(drawRes?.picked) ? drawRes.picked : [];
+    if (Array.isArray(drawRes?.profiles)) pickedProfiles.push(...drawRes.profiles);
     if (chosen.length < need) missing += (need - chosen.length);
     for (const c of chosen) {
       picked.push(c._raw || c);
