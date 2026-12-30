@@ -41,7 +41,7 @@ export function verifyJwt(token, secret) {
   try {
     const data = JSON.parse(b64UrlDec(body).toString("utf8"));
     if (data.exp && Math.floor(Date.now() / 1000) > data.exp) return null;
-    if (!data.school_id || !data.uid) return null;
+    if ((!data.school_id && !(Array.isArray(data.scopes) && data.scopes.includes("super_admin"))) || !data.uid) return null;
     return data;
   } catch {
     return null;

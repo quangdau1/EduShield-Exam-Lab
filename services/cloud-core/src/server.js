@@ -2,6 +2,8 @@ import http from "node:http";
 import { buildCorsHeaders, jsonRes, readJsonBody, sanitizeCsvCell, hasScope, isSpecialistForSubject, createSlidingRateLimiter } from "./middleware/guards.js";
 import { createAsyncGradingPool, createEssayReconciler } from "./workers/grading-pool.js";
 import { createQueueGate, normalizeQueuePolicy } from "./queue-gate.js";
+import { createPlatformService } from "./modules/platform/service.js";
+import { handlePlatformRoutes } from "./modules/platform/routes.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -127,6 +129,7 @@ export function createCloudCoreServer({
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
   const queueGate = createQueueGate({ secret: jwtSecret });
+  const platformService = createPlatformService({ pgPool: store && store.pool ? store.pool : null });
   const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
   const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
   const setCacheWithCap = (map, key, val, maxCap = 12000) => {
@@ -553,7 +556,12 @@ export function createCloudCoreServer({
         }
       }
 
-      // v8.8 STAGE C: Khoa Vai tro Dong (PROCTOR_DUTY_LOCK)
+      // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
+    if (p.startsWith("/v1/platform/")) {
+      const handled = await handlePlatformRoutes({ req, m, p, url, ctx, sendJson, platformService, store });
+      if (handled) return;
+    }
+    // v8.8 STAGE C: Khoa Vai tro Dong (PROCTOR_DUTY_LOCK)
       // Khi GV dang coi thi (status=ACTIVE), chi cho phep API coi thi phong thi; chan cung Ngan hang, Xem truoc de, Dap kinh va Cham bai
       if (!ctx.bound_session_id) {
         const activeDuty = await store.getActiveProctorDutyForUser(ctx, ctx.uid);
