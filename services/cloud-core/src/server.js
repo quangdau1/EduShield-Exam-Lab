@@ -9,6 +9,8 @@ import { handlePublicAuthRoutes, handleProtectedAuthRoutes } from "./modules/aut
 import { createStudentBankService } from "./modules/student-bank/service.js";
 import { handleStudentBankRoutes } from "./modules/student-bank/routes.js";
 import { planAdaptiveProctorDuties } from "./modules/council/adaptive-duty-guard.js";
+import { createMatrixService } from "./modules/matrix/service.js";
+import { handleMatrixRoutes } from "./modules/matrix/routes.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -138,6 +140,7 @@ export function createCloudCoreServer({
   const platformService = createPlatformService({ pgPool: store && store.pool ? store.pool : null });
   const authService = createAuthService({ pgPool: store && store.pool ? store.pool : null, resetPepper: jwtSecret, onDeliverOtp });
   const studentBankService = createStudentBankService({ pgPool: store && store.pool ? store.pool : null });
+  const matrixService = createMatrixService({ pgPool: store && store.pool ? store.pool : null });
   const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
   const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
   const setCacheWithCap = (map, key, val, maxCap = 12000) => {
@@ -576,6 +579,11 @@ export function createCloudCoreServer({
       // v9.0 Module #02: Protected Auth (/v1/auth/me, change-password, accounts, admin reset code)
     if (p.startsWith("/v1/auth/")) {
       const handled = await handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, authService, platformService, store, jwtSecret });
+      if (handled) return;
+    }
+    // v9.0 Module #08: Exam Matrix, Scoring Policy & Bank Coverage
+    if (p.startsWith("/v1/matrices")) {
+      const handled = await handleMatrixRoutes({ req, m, p, ctx, sendJson, matrixService, platformService, store });
       if (handled) return;
     }
     // v9.0 Module #10: Adaptive Duty Guard (1-3 Proctors/Room + 5-Tier Cross-Subject Allocation)
