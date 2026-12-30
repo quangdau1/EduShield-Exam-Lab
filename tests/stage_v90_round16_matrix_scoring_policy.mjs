@@ -103,4 +103,8 @@ async function runRealPg16MatrixGate() {
 }
 
 await runMatrixSuite(null, "R16_MEMORY_HTTP_E2E");
-await runRealPg16MatrixGate();
+if (process.env.EDUSHIELD_SKIP_EMBEDDED_PG === "1") {
+  console.log("SKIP_EMBEDDED_PG (--fast)");
+} else {
+  await runRealPg16MatrixGate();
+}

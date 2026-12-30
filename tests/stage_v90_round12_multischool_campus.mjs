@@ -174,4 +174,8 @@ async function runRealPg16Gate() {
 }
 
 await runHttpSuite(null, "R12_MEMORY_HTTP_E2E");
-await runRealPg16Gate();
+if (process.env.EDUSHIELD_SKIP_EMBEDDED_PG === "1") {
+  console.log("SKIP_EMBEDDED_PG (--fast)");
+} else {
+  await runRealPg16Gate();
+}
