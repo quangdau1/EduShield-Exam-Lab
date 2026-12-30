@@ -4,6 +4,8 @@ import { createAsyncGradingPool, createEssayReconciler } from "./workers/grading
 import { createQueueGate, normalizeQueuePolicy } from "./queue-gate.js";
 import { createPlatformService } from "./modules/platform/service.js";
 import { handlePlatformRoutes } from "./modules/platform/routes.js";
+import { createAuthService } from "./modules/auth/service.js";
+import { handlePublicAuthRoutes, handleProtectedAuthRoutes } from "./modules/auth/routes.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -123,13 +125,15 @@ export function createCloudCoreServer({
   firebaseAuth = new FirebaseAuthBridge(),
   allowedOrigins = ["*"],
   runtimeInfo = { store_mode: "memory_rls", storage_mode: "local_disk_cas", ai_provider: "local_deterministic_rubric" },
-  readinessCheck = async () => ({ ready: true })
+  readinessCheck = async () => ({ ready: true }),
+  onDeliverOtp = null
 } = {}) {
   const objStorage = storage || createConfiguredStorage();
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
   const queueGate = createQueueGate({ secret: jwtSecret });
   const platformService = createPlatformService({ pgPool: store && store.pool ? store.pool : null });
+  const authService = createAuthService({ pgPool: store && store.pool ? store.pool : null, resetPepper: jwtSecret, onDeliverOtp });
   const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
   const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
   const setCacheWithCap = (map, key, val, maxCap = 12000) => {
@@ -261,7 +265,13 @@ export function createCloudCoreServer({
         }
       }
 
-      // ---- 0. CAU NOI FIREBASE AUTH -> CLOUD CORE JWT (KHONG CAN DANG NHAP 2 LAN) ----
+      // ---- 0a. v9.0 Module #02: Dang nhap 1 cua & Quen mat khau 2 lop (Public Auth) ----
+    if (p === "/v1/auth/login" || p === "/v1/auth/forgot-password/request" || p === "/v1/auth/forgot-password/confirm") {
+      const handled = await handlePublicAuthRoutes({ req, res, m, p, sendJson, authService, platformService, store, jwtSecret, failLimiter });
+      if (handled) return;
+    }
+
+    // ---- 0. CAU NOI FIREBASE AUTH -> CLOUD CORE JWT (KHONG CAN DANG NHAP 2 LAN) ----
       if (m === "POST" && p === "/v1/auth/exchange-firebase") {
         const body = await readJsonBody(req);
         const claims = await firebaseAuth.exchangeToCloudClaims(body.firebase_id_token);
@@ -546,6 +556,9 @@ export function createCloudCoreServer({
       const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       const ctx = verifyJwt(token, jwtSecret);
       if (!ctx) return sendJson(401, { error: "UNAUTHORIZED" });
+    if (ctx.tv !== undefined && !(await authService.isTokenVersionValid(ctx.uid, ctx.tv))) {
+      return sendJson(401, { ok: false, error: "TOKEN_REVOKED" });
+    }
       if (ctx.bound_session_id) {
         if (m === "POST" && p === "/v1/sessions/start") {
           return sendJson(403, { error: "TOKEN_BOUND_TO_SINGLE_SESSION" });
@@ -556,7 +569,12 @@ export function createCloudCoreServer({
         }
       }
 
-      // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
+      // v9.0 Module #02: Protected Auth (/v1/auth/me, change-password, accounts, admin reset code)
+    if (p.startsWith("/v1/auth/")) {
+      const handled = await handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, authService, platformService, store, jwtSecret });
+      if (handled) return;
+    }
+    // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
     if (p.startsWith("/v1/platform/")) {
       const handled = await handlePlatformRoutes({ req, m, p, url, ctx, sendJson, platformService, store });
       if (handled) return;

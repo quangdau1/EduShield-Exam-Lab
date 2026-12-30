@@ -158,6 +158,7 @@ export function mapFirebaseProfileToCloudScopes(profile) {
     }
   };
 
+  if (roles.super_admin === true) pushUnique("super_admin");
   if (roles.sys_admin === true) pushUnique("school_admin");
   if (roles.exam_board === true) pushUnique("exam_board");
   if (roles.proctor === true) pushUnique("proctor");
