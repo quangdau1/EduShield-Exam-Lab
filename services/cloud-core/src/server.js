@@ -12,6 +12,7 @@ import { planAdaptiveProctorDuties } from "./modules/council/adaptive-duty-guard
 import { createMatrixService } from "./modules/matrix/service.js";
 import { handleMatrixRoutes } from "./modules/matrix/routes.js";
 import { computeIncidentRecovery, buildQrSheetManifest } from "./modules/exam/blind-vault-guard.js";
+import { createRegradeService } from "./modules/reports/regrade-service.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -142,6 +143,7 @@ export function createCloudCoreServer({
   const authService = createAuthService({ pgPool: store && store.pool ? store.pool : null, resetPepper: jwtSecret, onDeliverOtp });
   const studentBankService = createStudentBankService({ pgPool: store && store.pool ? store.pool : null });
   const matrixService = createMatrixService({ pgPool: store && store.pool ? store.pool : null });
+  const regradeService = createRegradeService({ pgPool: store && store.pool ? store.pool : null });
   const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
   const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
   const setCacheWithCap = (map, key, val, maxCap = 12000) => {
@@ -581,6 +583,28 @@ export function createCloudCoreServer({
     if (p.startsWith("/v1/auth/")) {
       const handled = await handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, authService, platformService, store, jwtSecret });
       if (handled) return;
+    }
+    // v9.0 Module #12: Regrade Workflow (/v1/regrade/requests)
+    if (m === "GET" && p === "/v1/regrade/requests") {
+      if (!ctx.school_id) return sendJson(400, { ok: false, error: "SCHOOL_CONTEXT_REQUIRED" });
+      const list = await regradeService.list(ctx.school_id);
+      return sendJson(200, { ok: true, requests: list });
+    }
+    if (m === "POST" && p === "/v1/regrade/requests") {
+      if (!ctx.school_id) return sendJson(400, { ok: false, error: "SCHOOL_CONTEXT_REQUIRED" });
+      const body = await readJsonBody(req);
+      const reqRow = await regradeService.create(ctx.school_id, body);
+      return sendJson(201, { ok: true, request: reqRow });
+    }
+    const mRg = p.match(/^\/v1\/regrade\/requests\/([^/]+)\/resolve$/);
+    if (m === "POST" && mRg) {
+      if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead")) {
+        return sendJson(403, { ok: false, error: "REGRADE_REVIEWER_REQUIRED" });
+      }
+      const body = await readJsonBody(req);
+      const row = await regradeService.resolve(ctx.school_id, decodeURIComponent(mRg[1]), ctx.uid, body);
+      if (typeof store.appendAudit === "function") await store.appendAudit(ctx, "REGRADE_RESOLVED", row.request_id, { status: row.status, score_after: row.score_after });
+      return sendJson(200, { ok: true, request: row });
     }
     // v9.0 Module #09/#11: Incident Recovery & A4 QR Essay Sheet Manifest
     if (m === "POST" && p === "/v1/exam/incident-recovery") {
