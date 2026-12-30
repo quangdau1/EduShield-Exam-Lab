@@ -8,6 +8,7 @@ import { createAuthService } from "./modules/auth/service.js";
 import { handlePublicAuthRoutes, handleProtectedAuthRoutes } from "./modules/auth/routes.js";
 import { createStudentBankService } from "./modules/student-bank/service.js";
 import { handleStudentBankRoutes } from "./modules/student-bank/routes.js";
+import { planAdaptiveProctorDuties } from "./modules/council/adaptive-duty-guard.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -576,6 +577,14 @@ export function createCloudCoreServer({
     if (p.startsWith("/v1/auth/")) {
       const handled = await handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, authService, platformService, store, jwtSecret });
       if (handled) return;
+    }
+    // v9.0 Module #10: Adaptive Duty Guard (1-3 Proctors/Room + 5-Tier Cross-Subject Allocation)
+    if (m === "POST" && p === "/v1/council/proctor-plan") {
+      if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board")) { return sendJson(403, { ok: false, error: "COUNCIL_ACCESS_REQUIRED" }); }
+      const body = await readJsonBody(req);
+      const plan = planAdaptiveProctorDuties(body);
+      if (typeof store.appendAudit === "function") await store.appendAudit(ctx, "COUNCIL_PROCTOR_PLAN", "shift", { rooms: plan.rooms_count, assigned: plan.total_assigned, warnings: plan.warnings_count });
+      return sendJson(200, { ok: true, plan });
     }
     // v9.0 Module #04: Student Bank (Merge/Replace Diff Preview, 24h Snapshot Restore, Academic Year Rollover)
     if (p.startsWith("/v1/students/")) {
