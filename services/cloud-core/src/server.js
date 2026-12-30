@@ -6,6 +6,8 @@ import { createPlatformService } from "./modules/platform/service.js";
 import { handlePlatformRoutes } from "./modules/platform/routes.js";
 import { createAuthService } from "./modules/auth/service.js";
 import { handlePublicAuthRoutes, handleProtectedAuthRoutes } from "./modules/auth/routes.js";
+import { createStudentBankService } from "./modules/student-bank/service.js";
+import { handleStudentBankRoutes } from "./modules/student-bank/routes.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -134,6 +136,7 @@ export function createCloudCoreServer({
   const queueGate = createQueueGate({ secret: jwtSecret });
   const platformService = createPlatformService({ pgPool: store && store.pool ? store.pool : null });
   const authService = createAuthService({ pgPool: store && store.pool ? store.pool : null, resetPepper: jwtSecret, onDeliverOtp });
+  const studentBankService = createStudentBankService({ pgPool: store && store.pool ? store.pool : null });
   const vaultQueuePolicyCache = new Map(); // vault_id -> { exp, policy }
   const sessionQueueMetaCache = new Map(); // session_id -> { exp, vault_id, shift_no, server_deadline_ms, active_lease_id }
   const setCacheWithCap = (map, key, val, maxCap = 12000) => {
@@ -572,6 +575,11 @@ export function createCloudCoreServer({
       // v9.0 Module #02: Protected Auth (/v1/auth/me, change-password, accounts, admin reset code)
     if (p.startsWith("/v1/auth/")) {
       const handled = await handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, authService, platformService, store, jwtSecret });
+      if (handled) return;
+    }
+    // v9.0 Module #04: Student Bank (Merge/Replace Diff Preview, 24h Snapshot Restore, Academic Year Rollover)
+    if (p.startsWith("/v1/students/")) {
+      const handled = await handleStudentBankRoutes({ req, m, p, url, ctx, sendJson, studentBankService, store });
       if (handled) return;
     }
     // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
