@@ -11,6 +11,7 @@ import { handleStudentBankRoutes } from "./modules/student-bank/routes.js";
 import { planAdaptiveProctorDuties } from "./modules/council/adaptive-duty-guard.js";
 import { createMatrixService } from "./modules/matrix/service.js";
 import { handleMatrixRoutes } from "./modules/matrix/routes.js";
+import { computeIncidentRecovery, buildQrSheetManifest } from "./modules/exam/blind-vault-guard.js";
 import crypto from "node:crypto";
 import { verifyEspkg } from "../../../packages/core/schema-v2.js";
 import { buildSchoolPolicyJson } from "../../../packages/core/curriculum-gdpt2018.js";
@@ -580,6 +581,20 @@ export function createCloudCoreServer({
     if (p.startsWith("/v1/auth/")) {
       const handled = await handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, authService, platformService, store, jwtSecret });
       if (handled) return;
+    }
+    // v9.0 Module #09/#11: Incident Recovery & A4 QR Essay Sheet Manifest
+    if (m === "POST" && p === "/v1/exam/incident-recovery") {
+      if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "proctor")) { return sendJson(403, { ok: false, error: "INCIDENT_ROLE_REQUIRED" }); }
+      const body = await readJsonBody(req);
+      const rec = computeIncidentRecovery(body);
+      if (typeof store.appendAudit === "function") await store.appendAudit(ctx, "EXAM_INCIDENT_RECOVERY", body.session_id || "session", rec);
+      return sendJson(200, { ok: true, recovery: rec });
+    }
+    if (m === "POST" && p === "/v1/essays/qr-sheet-manifest") {
+      if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "examiner")) { return sendJson(403, { ok: false, error: "ESSAY_ROLE_REQUIRED" }); }
+      const body = await readJsonBody(req);
+      const manifest = buildQrSheetManifest({ schoolId: ctx.school_id, examId: body.exam_id, sheets: body.sheets, secret: jwtSecret });
+      return sendJson(200, { ok: true, manifest });
     }
     // v9.0 Module #08: Exam Matrix, Scoring Policy & Bank Coverage
     if (p.startsWith("/v1/matrices")) {
