@@ -1,9 +1,10 @@
-// EduShield v9.0 — Standalone SuperAdmin SaaS Portal Controller (Checkbox Feature Groups + Separated VietQR Pricing)
+// EduShield v9.0 — Standalone SuperAdmin SaaS Portal Controller (Scoped Feature Groups + Separated VietQR Pricing)
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 import {
   ALL_FEATURES,
   FEATURE_PRESETS,
+  getAllowedKeysForTenantType,
   renderFeatureCheckboxesHtml,
   renderFeatureBadgesHtml,
   getCheckedFeatureKeys,
@@ -115,7 +116,7 @@ async function verifyAndLoadAll() {
     if (!isSa) {
       localStorage.removeItem(JWT_KEY);
       state.token = "";
-      showLoggedOut(`Tài khoản ${u.email || u.uid || ""} chưa có quyền SuperAdmin hệ thống (roles=${JSON.stringify(u.roles || {})}, scopes=${JSON.stringify((u.scopes || []).map(s => typeof s === "string" ? s : s.type))}).`, true);
+      showLoggedOut(`Tài khoản ${u.email || u.uid || ""} chưa có quyền SuperAdmin hệ thống.`, true);
       return;
     }
     state.me = u;
@@ -194,26 +195,42 @@ function syncNewTenantDefaultsFromPlan() {
   $("ntMaxStu").value = p.max_students;
 }
 
-async function loadSelectedTenantFeatures() {
+function getSelectedTenant() {
   const sid = $("ffSchoolSel").value;
+  return state.tenants.find(x => x.school_id === sid) || null;
+}
+
+async function loadSelectedTenantFeatures() {
+  const t = getSelectedTenant();
   const grid = $("tenantFeaturesGrid");
   if (!grid) return;
-  if (!sid) {
-    grid.innerHTML = renderFeatureCheckboxesHtml("tf", []);
+  const tType = t ? (t.tenant_type || "ORGANIZATION") : "ORGANIZATION";
+  if (!t) {
+    grid.innerHTML = renderFeatureCheckboxesHtml("tf", [], "ORGANIZATION");
     bindGroupToggleButtons(grid);
     return;
   }
   try {
-    const out = await api("GET", "/v1/platform/features/effective?school_id=" + encodeURIComponent(sid));
+    const out = await api("GET", "/v1/platform/features/effective?school_id=" + encodeURIComponent(t.school_id));
     const enabledKeys = out.effective_features || [];
-    grid.innerHTML = renderFeatureCheckboxesHtml("tf", enabledKeys);
+    grid.innerHTML = renderFeatureCheckboxesHtml("tf", enabledKeys, tType);
     bindGroupToggleButtons(grid);
   } catch {
-    const t = state.tenants.find(x => x.school_id === sid);
-    const p = t ? state.plans.find(x => x.plan_code === t.plan_code) : null;
-    grid.innerHTML = renderFeatureCheckboxesHtml("tf", p ? p.feature_keys_json : []);
+    const p = state.plans.find(x => x.plan_code === t.plan_code);
+    grid.innerHTML = renderFeatureCheckboxesHtml("tf", p ? p.feature_keys_json : [], tType);
     bindGroupToggleButtons(grid);
   }
+}
+
+function renderPlanFeaturesByType(selectedKeys) {
+  const grid = $("plFeaturesGrid");
+  const tType = $("plType").value || "ORGANIZATION";
+  const allowed = new Set(getAllowedKeysForTenantType(tType));
+  const cur = Array.isArray(selectedKeys)
+    ? selectedKeys.filter(k => allowed.has(k))
+    : getCheckedFeatureKeys(grid, "pl").filter(k => allowed.has(k));
+  grid.innerHTML = renderFeatureCheckboxesHtml("pl", cur, tType);
+  bindGroupToggleButtons(grid);
 }
 
 function renderTenants() {
@@ -307,14 +324,12 @@ function loadPlanIntoForm(plan) {
   $("plMaxTea").value = plan.max_teachers ?? 10;
   $("plMaxCamp").value = plan.max_campuses ?? 1;
   $("plDesc").value = plan.description || "";
-  setCheckedFeatureKeys($("plFeaturesGrid"), "pl", plan.feature_keys_json || []);
+  renderPlanFeaturesByType(plan.feature_keys_json || []);
 }
 
 function renderPlans() {
-  const plGrid = $("plFeaturesGrid");
-  if (!plGrid.innerHTML.trim()) {
-    plGrid.innerHTML = renderFeatureCheckboxesHtml("pl", FEATURE_PRESETS.SCHOOL_STD);
-    bindGroupToggleButtons(plGrid);
+  if (!$("plFeaturesGrid").innerHTML.trim()) {
+    renderPlanFeaturesByType(FEATURE_PRESETS.SCHOOL_STD);
   }
 
   $("plansList").innerHTML = state.plans.map(p => `
@@ -331,7 +346,6 @@ function renderPlans() {
     </div>
   `).join("");
 
-  // Populate VietQR preview selector separated by Individual vs Organization
   const paid = state.plans.filter(p => !p.is_trial && Number(p.price_monthly_vnd) > 0);
   const indPlans = paid.filter(p => p.tenant_type === "INDIVIDUAL");
   const orgPlans = paid.filter(p => p.tenant_type !== "INDIVIDUAL");
@@ -478,36 +492,57 @@ function initEvents() {
   $("ntPlan").addEventListener("change", syncNewTenantDefaultsFromPlan);
   $("ffSchoolSel").addEventListener("change", loadSelectedTenantFeatures);
 
-  $("btnFfApplyPlan").addEventListener("click", () => {
-    const t = state.tenants.find(x => x.school_id === $("ffSchoolSel").value);
-    const p = t ? state.plans.find(x => x.plan_code === t.plan_code) : null;
-    setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", p ? p.feature_keys_json : FEATURE_PRESETS.SCHOOL_STD);
+  // Dynamically filter Plan checkboxes whenever tenant_type changes!
+  $("plType").addEventListener("change", () => {
+    const t = $("plType").value;
+    renderPlanFeaturesByType(t === "INDIVIDUAL" ? FEATURE_PRESETS.INDIVIDUAL : FEATURE_PRESETS.SCHOOL_STD);
   });
-  $("btnFfAll").addEventListener("click", () => setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", FEATURE_PRESETS.ALL));
+
+  $("btnFfApplyPlan").addEventListener("click", () => {
+    const t = getSelectedTenant();
+    const p = t ? state.plans.find(x => x.plan_code === t.plan_code) : null;
+    const def = t && t.tenant_type === "INDIVIDUAL" ? FEATURE_PRESETS.INDIVIDUAL : FEATURE_PRESETS.SCHOOL_STD;
+    setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", p ? p.feature_keys_json : def);
+  });
+  $("btnFfAll").addEventListener("click", () => {
+    const t = getSelectedTenant();
+    setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", getAllowedKeysForTenantType(t ? t.tenant_type : "ORGANIZATION"));
+  });
   $("btnFfNone").addEventListener("click", () => setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", []));
 
   $("btnSaveTenantFeatures").addEventListener("click", async () => {
-    const sid = $("ffSchoolSel").value;
-    if (!sid) return;
+    const t = getSelectedTenant();
+    if (!t) return;
     const checked = new Set(getCheckedFeatureKeys($("tenantFeaturesGrid"), "tf"));
+    const allowed = new Set(getAllowedKeysForTenantType(t.tenant_type || "ORGANIZATION"));
     setStatus("Đang lưu bộ chức năng cho đơn vị...");
     try {
       for (const f of ALL_FEATURES) {
+        const enabled = allowed.has(f.key) && checked.has(f.key);
         await api("PUT", "/v1/platform/feature-flags", {
           scope_level: "SCHOOL",
-          scope_id: sid,
-          school_id: sid,
+          scope_id: t.school_id,
+          school_id: t.school_id,
           feature_key: f.key,
-          enabled: checked.has(f.key)
+          enabled
         });
       }
-      setStatus(`Đã lưu thành công ${checked.size}/${ALL_FEATURES.length} chức năng cho đơn vị.`, "ok");
+      setStatus(`Đã lưu thành công ${checked.size} chức năng phù hợp cho ${tenantTypeLabel(t.tenant_type)} "${t.school_name}".`, "ok");
     } catch (err) { setStatus("Lỗi lưu bộ chức năng: " + err.message, "err"); }
   });
 
-  $("btnPlPresetInd").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", FEATURE_PRESETS.INDIVIDUAL));
-  $("btnPlPresetOrg").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", FEATURE_PRESETS.SCHOOL_STD));
-  $("btnPlPresetAll").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", FEATURE_PRESETS.ALL));
+  $("btnPlPresetInd").addEventListener("click", () => {
+    $("plType").value = "INDIVIDUAL";
+    renderPlanFeaturesByType(FEATURE_PRESETS.INDIVIDUAL);
+  });
+  $("btnPlPresetOrg").addEventListener("click", () => {
+    $("plType").value = "ORGANIZATION";
+    renderPlanFeaturesByType(FEATURE_PRESETS.SCHOOL_STD);
+  });
+  $("btnPlPresetAll").addEventListener("click", () => {
+    const allowed = getAllowedKeysForTenantType($("plType").value || "ORGANIZATION");
+    setCheckedFeatureKeys($("plFeaturesGrid"), "pl", allowed);
+  });
   $("btnPlPresetClear").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", []));
 
   $("btnResetPlanForm").addEventListener("click", () => {
@@ -566,7 +601,7 @@ function initEvents() {
         const plan = state.plans.find(p => p.plan_code === id);
         if (plan) {
           loadPlanIntoForm(plan);
-          setStatus(`Đang chỉnh sửa gói "${plan.plan_name}" (${plan.plan_code}).`, "ok");
+          setStatus(`Đang chỉnh sửa gói "${plan.plan_name}" (${tenantTypeLabel(plan.tenant_type)}).`, "ok");
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
       } else if (act === "ext") {
@@ -618,11 +653,13 @@ function initEvents() {
 
   $("btnSavePlan").addEventListener("click", async () => {
     try {
-      const checkedKeys = getCheckedFeatureKeys($("plFeaturesGrid"), "pl");
+      const tType = $("plType").value;
+      const allowed = new Set(getAllowedKeysForTenantType(tType));
+      const checkedKeys = getCheckedFeatureKeys($("plFeaturesGrid"), "pl").filter(k => allowed.has(k));
       await api("POST", "/v1/platform/saas/plans", {
         plan_code: $("plCode").value.trim(),
         plan_name: $("plName").value.trim(),
-        tenant_type: $("plType").value,
+        tenant_type: tType,
         is_trial: $("plIsTrial").value === "true",
         price_monthly_vnd: Number($("plPrice").value),
         default_days: Number($("plDays").value),
@@ -632,7 +669,7 @@ function initEvents() {
         feature_keys_json: checkedKeys,
         description: $("plDesc").value.trim()
       });
-      setStatus(`Đã lưu gói dịch vụ với ${checkedKeys.length} chức năng đã tích.`, "ok");
+      setStatus(`Đã lưu gói dịch vụ (${tenantTypeLabel(tType)}) với ${checkedKeys.length} chức năng.`, "ok");
       await verifyAndLoadAll();
     } catch (err) { setStatus("Lỗi lưu gói: " + err.message, "err"); }
   });

@@ -50,7 +50,7 @@ export const DEFAULT_PLANS = [
     max_teachers: 1,
     max_campuses: 1,
     feature_keys_json: ["QUESTION_BANK_3TIER", "FAST_TEST_MODE", "MATRIX_SPEC_BUILDER"],
-    description: "Trải nghiệm đầy đủ quy trình tạo ngân hàng, trộn đề và tổ chức kiểm tra nhanh (có watermark bản dùng thử).",
+    description: "Trải nghiệm đầy đủ ngân hàng câu hỏi, trộn đề theo ma trận và tổ chức kiểm tra tùy chỉnh mọi thời lượng (15', 45', 60', 90'...) có watermark bản dùng thử.",
     is_active: true,
     sort_order: 1
   },
