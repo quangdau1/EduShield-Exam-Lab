@@ -279,8 +279,10 @@ export function createCloudCoreServer({
       }
 
       // ---- 0a. v9.0 Module #02: Dang nhap 1 cua & Quen mat khau 2 lop (Public Auth) ----
-    if (p === "/v1/auth/login" || p === "/v1/auth/forgot-password/request" || p === "/v1/auth/forgot-password/confirm") {
+    if (p.startsWith("/v1/public/")) {
       if (await handlePublicSaasRoutes({ req, m, p, sendJson, saasService })) return;
+    }
+    if (p === "/v1/auth/login" || p === "/v1/auth/forgot-password/request" || p === "/v1/auth/forgot-password/confirm") {
       const handled = await handlePublicAuthRoutes({ req, res, m, p, sendJson, authService, platformService, store, jwtSecret, failLimiter });
       if (handled) return;
     }
@@ -643,8 +645,10 @@ export function createCloudCoreServer({
       if (handled) return;
     }
     // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
-    if (p.startsWith("/v1/platform/")) {
+    if (p.startsWith("/v1/billing/") || p.startsWith("/v1/platform/saas")) {
       if (await handleSaasRoutes({ req, m, p, ctx, sendJson, saasService })) return;
+    }
+    if (p.startsWith("/v1/platform/")) {
       const handled = await handlePlatformRoutes({ req, m, p, url, ctx, sendJson, platformService, store });
       if (handled) return;
     }
