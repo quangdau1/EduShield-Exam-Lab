@@ -14,7 +14,32 @@ async function safeAudit(store, ctx, action, target, meta) {
   try { await store.appendAudit(ctx, action, target, meta || {}); } catch (_) {}
 }
 
-export async function handleStudentBankRoutes({ req, m, p, url, ctx, sendJson, studentBankService, store }) {
+async function evaluateStudentQuota(saasService, studentBankService, schoolId, academicYearId, mode, incomingRows) {
+  if (!saasService || typeof saasService.getTenantSubscription !== "function") return null;
+  const sub = await saasService.getTenantSubscription(schoolId);
+  const maxStudents = Number(sub && sub.max_students ? sub.max_students : 0);
+  if (!Number.isFinite(maxStudents) || maxStudents <= 0) return null;
+  const existing = await studentBankService.listEnrollments(schoolId, academicYearId, { status: "ACTIVE" });
+  const normMode = String(mode || "MERGE").trim().toUpperCase();
+  const rows = Array.isArray(incomingRows) ? incomingRows : [];
+  const getKey = (r, idx) => String((r && (r.student_code || r.permanent_student_id || r.code || r.id)) || `row_${idx}`).trim().toUpperCase();
+  const incomingSet = new Set(rows.map((r, i) => getKey(r, i)));
+  let projected = incomingSet.size;
+  if (normMode !== "REPLACE") {
+    const merged = new Set(existing.map((r, i) => getKey(r, i)));
+    for (const k of incomingSet) merged.add(k);
+    projected = merged.size;
+  }
+  return {
+    max_students: maxStudents,
+    current_students: existing.length,
+    projected_students: projected,
+    plan_code: sub.plan_code || "",
+    exceeded: projected > maxStudents
+  };
+}
+
+export async function handleStudentBankRoutes({ req, m, p, url, ctx, sendJson, studentBankService, saasService, store }) {
   if (!p.startsWith("/v1/students/")) return false;
   if (ctx.bound_session_id) { sendJson(403, { ok: false, error: "STUDENT_TOKEN_FORBIDDEN" }); return true; }
   if (!ctx.school_id) { sendJson(400, { ok: false, error: "SCHOOL_CONTEXT_REQUIRED" }); return true; }
@@ -34,15 +59,23 @@ export async function handleStudentBankRoutes({ req, m, p, url, ctx, sendJson, s
     if (m === "POST" && p === "/v1/students/import/preview") {
       if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board")) { sendJson(403, { ok: false, error: "SCHOOL_ADMIN_OR_BOARD_REQUIRED" }); return true; }
       const body = await readJsonBody(req);
-      const preview = await studentBankService.previewImport(ctx.school_id, body.academic_year_id || "2026-2027", body.mode || "MERGE", body.students);
-      sendJson(200, { ok: true, ...preview });
+      const yr = body.academic_year_id || "2026-2027";
+      const preview = await studentBankService.previewImport(ctx.school_id, yr, body.mode || "MERGE", body.students);
+      const quota = await evaluateStudentQuota(saasService, studentBankService, ctx.school_id, yr, body.mode || "MERGE", body.students);
+      sendJson(200, { ok: true, ...preview, ...(quota ? { quota } : {}) });
       return true;
     }
 
     if (m === "POST" && p === "/v1/students/import/commit") {
       if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board")) { sendJson(403, { ok: false, error: "SCHOOL_ADMIN_OR_BOARD_REQUIRED" }); return true; }
       const body = await readJsonBody(req);
-      const result = await studentBankService.commitImport(ctx.uid, ctx.school_id, body.academic_year_id || "2026-2027", body.mode || "MERGE", body.students);
+      const yr = body.academic_year_id || "2026-2027";
+      const quota = await evaluateStudentQuota(saasService, studentBankService, ctx.school_id, yr, body.mode || "MERGE", body.students);
+      if (quota && quota.exceeded) {
+        sendJson(403, { ok: false, error: "STUDENT_QUOTA_EXCEEDED", ...quota });
+        return true;
+      }
+      const result = await studentBankService.commitImport(ctx.uid, ctx.school_id, yr, body.mode || "MERGE", body.students);
       await safeAudit(store, ctx, "STUDENT_BANK_IMPORT_" + result.mode, result.academic_year_id, { snapshot_id: result.snapshot_id, counts: result.counts });
       sendJson(200, { ok: true, ...result });
       return true;

@@ -88,7 +88,7 @@ export function sanitizeCsvCell(v) {
 
 export function hasScope(ctx, type, target = null) {
   const scopes = Array.isArray(ctx.scopes) ? ctx.scopes : [];
-  if (scopes.includes("school_admin") && type !== "student") return true;
+  if (scopes.includes("school_admin") && type !== "student" && type !== "super_admin") return true;
   if (scopes.includes(type)) return true;
   if (target && scopes.includes(`${type}:${target}`)) return true;
   return false;

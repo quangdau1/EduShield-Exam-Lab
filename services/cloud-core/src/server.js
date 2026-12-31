@@ -274,7 +274,8 @@ export function createCloudCoreServer({
       "Referrer-Policy": "no-referrer",
       "Cache-Control": "no-store"
     };
-    const sendJson = (st, d) => jsonRes(res, st, d, apiSecH);
+    const reqExtraH = {};
+    const sendJson = (st, d) => jsonRes(res, st, d, { ...apiSecH, ...reqExtraH });
     try {
       const url = new URL(req.url || "/", "http://127.0.0.1");
       const p = url.pathname;
@@ -655,8 +656,41 @@ export function createCloudCoreServer({
       return sendJson(200, { ok: true, plan });
     }
     // v9.0 Module #04: Student Bank (Merge/Replace Diff Preview, 24h Snapshot Restore, Academic Year Rollover)
+    // v9.0 Tenant Subscription Status Guard (tu dong ap trang thai SUSPENDED / EXPIRED / GRACE)
+    const isSubscriptionExempt = hasScope(ctx, "super_admin") || !ctx.school_id || p.startsWith("/v1/billing/") || p.startsWith("/v1/auth/") || p.startsWith("/v1/platform/") || p.startsWith("/v1/public/");
+    if (!isSubscriptionExempt && saasService && typeof saasService.getTenantSubscription === "function") {
+      try {
+        const subState = await saasService.getTenantSubscription(ctx.school_id);
+        if (subState && subState.effective_status) {
+          reqExtraH["X-EduShield-Subscription-Status"] = String(subState.effective_status);
+          reqExtraH["Access-Control-Expose-Headers"] = "X-EduShield-Subscription-Status, X-EduShield-Days-Left";
+          if (subState.days_left !== undefined && subState.days_left !== null) {
+            reqExtraH["X-EduShield-Days-Left"] = String(subState.days_left);
+          }
+          if (subState.effective_status === "SUSPENDED") {
+            return sendJson(403, {
+              ok: false,
+              error: "TENANT_SUSPENDED",
+              effective_status: "SUSPENDED",
+              reason: subState.suspended_reason || "Đơn vị đang bị tạm khóa"
+            });
+          }
+          const isWriteMethod = m !== "GET" && m !== "HEAD" && m !== "OPTIONS";
+          if (subState.effective_status === "EXPIRED" && isWriteMethod) {
+            return sendJson(402, {
+              ok: false,
+              error: "SUBSCRIPTION_EXPIRED",
+              effective_status: "EXPIRED",
+              expires_at: subState.expires_at,
+              days_left: subState.days_left
+            });
+          }
+        }
+      } catch (_) {}
+    }
+
     if (p.startsWith("/v1/students/")) {
-      const handled = await handleStudentBankRoutes({ req, m, p, url, ctx, sendJson, studentBankService, store });
+      const handled = await handleStudentBankRoutes({ req, m, p, url, ctx, sendJson, studentBankService, saasService, store });
       if (handled) return;
     }
     // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
