@@ -2,8 +2,16 @@
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 
-const FIREBASE_CONFIG = null;
-const FIREBASE_SDK_VER = "10.12.2";
+const FIREBASE_CONFIG = {
+        apiKey: "AIzaSyA4WGe5Yj2RZekhSLVuOIWwcs4WARjQmpU",
+        authDomain: "edushield-lab.firebaseapp.com",
+        databaseURL: "https://edushield-lab-default-rtdb.asia-southeast1.firebasedatabase.app",
+        projectId: "edushield-lab",
+        storageBucket: "edushield-lab.firebasestorage.app",
+        messagingSenderId: "835780357575",
+        appId: "1:835780357575:web:6eb9a2941939de8b94fde2"
+    };
+const FIREBASE_SDK_VER = "10.7.1";
 const JWT_KEY = "edushield_v90_jwt";
 const $ = (id) => document.getElementById(id);
 
