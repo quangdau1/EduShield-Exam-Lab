@@ -345,6 +345,7 @@
           <input id="inpPass" type="password" placeholder="••••••••" autocomplete="current-password" />
         </div>
         <button id="btnLogin" class="btn btn-primary">Đăng nhập</button>
+        <div id="v90GatewayMount"></div>
 
         <div class="login-foot-links">
           <span>Chưa có tài khoản đơn vị? <a href="./dang-ky.html">Đăng ký dùng thử</a></span>
@@ -463,14 +464,29 @@
       hideMsg();
       const email = $("inpEmail").value.trim();
       const pass = $("inpPass").value;
-      if (!email || !pass) return showMsg("Vui lòng nhập đầy đủ Email và Mật khẩu.", "warn");
+      if (!email || !pass) return showMsg("Vui lòng nhập đầy đủ Email/Tài khoản và Mật khẩu.", "warn");
       $("btnLogin").disabled = true;
+      $("btnLogin").textContent = "Đang xác thực...";
       try {
-        await signInWithEmailAndPassword(auth, email, pass);
+        let cloudOk = false;
+        if (typeof window.__edushieldSmartCloudLogin === "function") {
+          try {
+            await window.__edushieldSmartCloudLogin(email, pass);
+            cloudOk = true;
+            // Dong bo ngam phien Firebase neu trung tai khoan de mo cac phan he cu muot ma
+            signInWithEmailAndPassword(auth, email, pass).catch(() => {});
+          } catch (_) {
+            cloudOk = false;
+          }
+        }
+        if (!cloudOk) {
+          await signInWithEmailAndPassword(auth, email, pass);
+        }
       } catch (e) {
-        showMsg("Đăng nhập thất bại: " + (e.code || e.message), "err");
+        showMsg("Email/Tài khoản hoặc mật khẩu chưa chính xác. Vui lòng kiểm tra lại.", "err");
       } finally {
         $("btnLogin").disabled = false;
+        $("btnLogin").textContent = "Đăng nhập";
       }
     });
 
