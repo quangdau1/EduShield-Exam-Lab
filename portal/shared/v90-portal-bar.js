@@ -1,13 +1,42 @@
 (function () {
+  const pathname = String((window.location && window.location.pathname) || "").toLowerCase();
+  const isLoginIndex = pathname.endsWith("/portal/") || pathname.endsWith("/portal/index.html") || pathname === "/index.html" || pathname === "/";
+  if (isLoginIndex) return;
   if (document.getElementById("v90PortalBar")) return;
+
+  const jwt = localStorage.getItem("edushield_v90_jwt") || sessionStorage.getItem("es_cloud_jwt") || "";
+  const isCenter = pathname.includes("v90-center.html");
+  const isBilling = pathname.includes("goi-dich-vu.html");
+
   const bar = document.createElement("div");
   bar.id = "v90PortalBar";
-  bar.style.cssText = "position:sticky;top:0;z-index:9999;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:9px 16px;background:linear-gradient(90deg,#0f172a,#1e3a8a);color:#f8fafc;font:600 13px/1.35 system-ui,-apple-system,sans-serif;border-bottom:2px solid #38bdf8;box-shadow:0 2px 10px rgba(15,23,42,.25)";
-  const jwt = localStorage.getItem("edushield_v90_jwt") || sessionStorage.getItem("es_cloud_jwt") || "";
-  const badgeColor = jwt ? "#22c55e" : "#f59e0b";
-  const modeTxt = jwt ? "EduShield v9.0 • Cổng Nhà trường (Đã kết nối)" : "EduShield v9.0 • Cổng Nhà trường";
-  const btnStyle = "color:#fff;background:rgba(255,255,255,.14);padding:4px 10px;border-radius:6px;text-decoration:none;border:1px solid rgba(255,255,255,.22)";
-  bar.innerHTML = `<span style="display:flex;align-items:center;gap:8px"><span style="width:9px;height:9px;border-radius:50%;background:${badgeColor};display:inline-block"></span><span>${modeTxt}</span></span><span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><a href="./v90-center.html" style="${btnStyle};background:#0284c7;border-color:#38bdf8">Trung tâm v9.0</a><a href="./goi-dich-vu.html" style="${btnStyle};background:#0f766e;border-color:#2dd4bf">Gói &amp; Gia hạn</a><a href="./index.html" style="${btnStyle}">Cổng chính</a></span>`;
+  bar.style.cssText = "position:sticky;top:0;z-index:9998;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:8px 16px;background:linear-gradient(90deg,#0f172a,#1e3a8a);color:#f8fafc;font:600 13px/1.35 system-ui,-apple-system,sans-serif;border-bottom:2px solid #38bdf8;box-shadow:0 2px 10px rgba(15,23,42,.2)";
+
+  const left = document.createElement("span");
+  left.style.cssText = "display:flex;align-items:center;gap:8px";
+  const dot = document.createElement("span");
+  dot.style.cssText = "width:8px;height:8px;border-radius:50%;display:inline-block;background:" + (jwt ? "#22c55e" : "#f59e0b");
+  const title = document.createElement("span");
+  title.textContent = jwt ? "EduShield v9.0 • Đã kết nối phiên làm việc" : "EduShield v9.0 • Cổng Nhà trường";
+  left.appendChild(dot);
+  left.appendChild(title);
+
+  const right = document.createElement("span");
+  right.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;align-items:center";
+  const mkLink = (href, label, bg, bd) => {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    a.style.cssText = "color:#fff;padding:4px 11px;border-radius:6px;text-decoration:none;font-size:12.5px;border:1px solid " + bd + ";background:" + bg;
+    return a;
+  };
+
+  if (jwt && !isCenter) right.appendChild(mkLink("./v90-center.html", "Trung tâm Nghiệp vụ", "#0284c7", "#38bdf8"));
+  if (!isBilling) right.appendChild(mkLink("./goi-dich-vu.html", "Gói & Gia hạn", "#0f766e", "#2dd4bf"));
+  right.appendChild(mkLink("./index.html", "← Cổng chính", "rgba(255,255,255,.14)", "rgba(255,255,255,.25)"));
+
+  bar.appendChild(left);
+  bar.appendChild(right);
   document.body.prepend(bar);
 })();
 

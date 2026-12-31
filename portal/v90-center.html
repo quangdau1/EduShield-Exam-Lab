@@ -50,7 +50,13 @@
       </div>
     </div>
 
-    <div class="cfg">
+    <div id="v90NoAuthNotice" style="display:none;margin-top:14px;padding:16px 18px;border-radius:12px;background:#fff7ed;border:1.5px solid #fb923c;color:#9a3412;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div><strong>Bạn chưa đăng nhập phiên làm việc.</strong> Vui lòng đăng nhập một cửa tại Cổng Khảo thí chính để sử dụng đầy đủ các nghiệp vụ tại đây.</div>
+      <a href="./index.html" style="background:#1d4ed8;color:#fff;padding:8px 14px;border-radius:8px;text-decoration:none;font-weight:700;white-space:nowrap">← Về Cổng đăng nhập chính</a>
+    </div>
+    <details id="v90TechDetails" style="margin-top:12px;background:#fff;border:1px solid var(--bd);border-radius:12px;padding:8px 14px">
+      <summary style="cursor:pointer;font-weight:700;font-size:13px;color:var(--muted)">⚙️ Cài đặt kết nối kỹ thuật (Tự động lấy từ phiên đăng nhập)</summary>
+      <div class="cfg" style="border:0;padding:10px 0 4px;margin-top:4px">
       <div>
         <label for="v90CloudUrl">URL Cloud Core v9.0 (Cloud Run / Local)</label>
         <input id="v90CloudUrl" placeholder="https://edushield-cloud-core-..." />
@@ -62,19 +68,20 @@
       <button id="btnSaveCfg" class="sec">Lưu kết nối</button>
       <button id="btnHealth" class="ok">Kiểm tra Cloud Core</button>
     </div>
-    <div id="globalStatus" class="status">Sẵn sàng. Bấm "Kiểm tra Cloud Core" hoặc đăng nhập ở tab 1.</div>
+    </details>
+    <div id="globalStatus" class="status">Sẵn sàng. Phiên làm việc được đồng bộ tự động từ Cổng Khảo thí chính.</div>
 
     <div class="tabs" id="v90Tabs">
-      <button class="tab active" data-tab="auth">1. Đăng nhập 1 cửa &amp; Quên MK</button>
-      <button class="tab" data-tab="students">2. Kho Học sinh &amp; Kết chuyển</button>
-      <button class="tab" data-tab="duty">3. Xếp Giám thị (1–3 GT)</button>
-      <button class="tab" data-tab="matrix">4. Ma trận &amp; Chính sách điểm</button>
-      <button class="tab" data-tab="exam">5. Cứu hộ &amp; Phiếu tự luận QR</button>
-      <button class="tab" data-tab="regrade">6. Phúc khảo</button>
+      <button class="tab" data-tab="auth" id="tabBtnAuthLegacy" style="display:none">Tài khoản</button>
+      <button class="tab active" data-tab="students">1. Kho Học sinh &amp; Kết chuyển</button>
+      <button class="tab" data-tab="duty">2. Xếp Giám thị (1–3 GT)</button>
+      <button class="tab" data-tab="matrix">3. Ma trận &amp; Chính sách điểm</button>
+      <button class="tab" data-tab="exam">4. Cứu hộ &amp; Phiếu tự luận QR</button>
+      <button class="tab" data-tab="regrade">5. Phúc khảo</button>
     </div>
 
     <!-- TAB 1: AUTH -->
-    <section class="panel active" id="tab-auth">
+    <section class="panel" id="tab-auth">
       <div class="grid2">
         <div class="card">
           <h3>Đăng nhập 1 cửa (Email / Tài khoản)</h3>
@@ -103,7 +110,7 @@
     </section>
 
     <!-- TAB 2: STUDENT BANK -->
-    <section class="panel" id="tab-students">
+    <section class="panel active" id="tab-students">
       <div class="grid2">
         <div class="card">
           <h3>Nhập kho học sinh (MERGE / REPLACE có Diff Preview)</h3>
@@ -245,5 +252,13 @@
     }, 2500);
   </script>
   <script type="module" src="./shared/v90-center.js?v=901"></script>
+  <script>
+    /* v90-center-ux-guard */
+    (function () {
+      const jwt = localStorage.getItem("edushield_v90_jwt") || sessionStorage.getItem("es_cloud_jwt") || "";
+      const notice = document.getElementById("v90NoAuthNotice");
+      if (notice && !jwt) notice.style.display = "flex";
+    })();
+  </script>
 </body>
 </html>
