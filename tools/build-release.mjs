@@ -121,6 +121,10 @@ const syntaxTargets = [
   "services/cloud-core/src/integrity-v87.js",
   "services/cloud-core/src/psychometrics-v87.js",
   "portal/shared/integrity-shield-v87.js",
+  "portal/shared/v90-portal-bar.js",
+  "portal/shared/v90-login-gateway.js",
+  "portal/shared/v90-superadmin.js",
+  "portal/shared/v90-center.js",
   "tests/stage_v87_root_integrity_gate.mjs",
   "tests/stage_v87_multidevice_browser_gate.mjs"
 ];

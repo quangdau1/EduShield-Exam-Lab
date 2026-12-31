@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EduShield v9.0 — Trung tâm Nghiệp vụ</title>
+  <style>
+    :root { --bg:#f1f5f9; --card:#fff; --ink:#0f172a; --muted:#475569; --pri:#0284c7; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --bd:#cbd5e1; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+    .wrap { max-width:1180px; margin:0 auto; padding:18px 16px 48px; }
+    .hero { background:linear-gradient(135deg,#0f172a,#1d4ed8); color:#fff; border-radius:14px; padding:18px 20px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; }
+    .hero h1 { margin:0; font-size:20px; }
+    .hero p { margin:4px 0 0; opacity:.9; font-size:13px; }
+    .cfg { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:14px; margin-top:14px; display:grid; grid-template-columns:1fr 1fr auto auto; gap:10px; align-items:end; }
+    @media (max-width:860px){ .cfg { grid-template-columns:1fr; } }
+    label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:4px; }
+    input, select, textarea { width:100%; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; font:inherit; background:#fff; }
+    textarea { font-family:ui-monospace,Consolas,monospace; font-size:12px; min-height:96px; }
+    button { padding:9px 14px; border:0; border-radius:8px; font:600 13px/1.2 inherit; cursor:pointer; background:var(--pri); color:#fff; }
+    button.sec { background:#334155; }
+    button.ok { background:var(--ok); }
+    button.warn { background:var(--warn); }
+    .tabs { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 12px; }
+    .tab { background:#e2e8f0; color:#0f172a; }
+    .tab.active { background:#0f172a; color:#fff; }
+    .panel { display:none; background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; }
+    .panel.active { display:block; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    @media (max-width:860px){ .grid2 { grid-template-columns:1fr; } }
+    .card { border:1px solid #e2e8f0; border-radius:10px; padding:14px; background:#f8fafc; }
+    .card h3 { margin:0 0 10px; font-size:15px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .status { padding:8px 12px; border-radius:8px; font-size:13px; margin-top:10px; background:#e2e8f0; }
+    .status.ok { background:#dcfce7; color:#166534; }
+    .status.err { background:#fee2e2; color:#991b1b; }
+    pre.out { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:10px; overflow:auto; max-height:320px; font-size:12px; margin-top:12px; }
+  </style>
+</head>
+<body>
+  <script src="./shared/v90-portal-bar.js"></script>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1>Trung tâm Nghiệp vụ EduShield v9.0</h1>
+        <p>Đăng nhập 1 cửa • Kho học sinh (Diff/Snapshot/Kết chuyển) • Xếp giám thị 1–3 GT • Ma trận – Đặc tả • Cứu hộ &amp; QR A4 • Phúc khảo</p>
+      </div>
+      <div class="row" style="margin:0">
+        <a href="./superadmin.html" style="background:#f59e0b;color:#0f172a;padding:9px 14px;border-radius:8px;text-decoration:none;font-weight:700">Mở SuperAdmin Đa trường</a>
+      </div>
+    </div>
+
+    <div class="cfg">
+      <div>
+        <label for="v90CloudUrl">URL Cloud Core v9.0 (Cloud Run / Local)</label>
+        <input id="v90CloudUrl" placeholder="https://edushield-cloud-core-..." />
+      </div>
+      <div>
+        <label for="v90Jwt">JWT phiên v9.0 (tự lưu sau khi đăng nhập)</label>
+        <input id="v90Jwt" type="password" placeholder="Bearer JWT..." />
+      </div>
+      <button id="btnSaveCfg" class="sec">Lưu kết nối</button>
+      <button id="btnHealth" class="ok">Kiểm tra Cloud Core</button>
+    </div>
+    <div id="globalStatus" class="status">Sẵn sàng. Bấm "Kiểm tra Cloud Core" hoặc đăng nhập ở tab 1.</div>
+
+    <div class="tabs" id="v90Tabs">
+      <button class="tab active" data-tab="auth">1. Đăng nhập 1 cửa &amp; Quên MK</button>
+      <button class="tab" data-tab="students">2. Kho Học sinh &amp; Kết chuyển</button>
+      <button class="tab" data-tab="duty">3. Xếp Giám thị (1–3 GT)</button>
+      <button class="tab" data-tab="matrix">4. Ma trận &amp; Chính sách điểm</button>
+      <button class="tab" data-tab="exam">5. Cứu hộ &amp; Phiếu tự luận QR</button>
+      <button class="tab" data-tab="regrade">6. Phúc khảo</button>
+    </div>
+
+    <!-- TAB 1: AUTH -->
+    <section class="panel active" id="tab-auth">
+      <div class="grid2">
+        <div class="card">
+          <h3>Đăng nhập 1 cửa (Email / Tài khoản)</h3>
+          <label>Email hoặc Tên đăng nhập</label>
+          <input id="authId" placeholder="admin@truong.edu.vn" />
+          <label style="margin-top:8px">Mật khẩu</label>
+          <input id="authPw" type="password" placeholder="••••••••" />
+          <div class="row">
+            <button id="btnV90Login">Đăng nhập v9.0</button>
+            <button id="btnV90Me" class="sec">Xem hồ sơ &amp; Cổng được cấp (/v1/auth/me)</button>
+            <button id="btnV90Logout" class="warn">Đăng xuất</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Quên mật khẩu 2 lớp (OTP Email 15 phút)</h3>
+          <label>Email / Tên đăng nhập</label>
+          <input id="fpId" placeholder="gv@truong.edu.vn" />
+          <div class="row"><button id="btnFpReq" class="sec">Gửi yêu cầu OTP</button></div>
+          <label style="margin-top:8px">Mã OTP 6 số / Mã 1 lần Admin cấp</label>
+          <input id="fpCode" placeholder="Nhập mã xác thực" />
+          <label style="margin-top:8px">Mật khẩu mới</label>
+          <input id="fpNewPw" type="password" placeholder="Tối thiểu 8 ký tự" />
+          <div class="row"><button id="btnFpConfirm" class="ok">Đặt lại mật khẩu &amp; Thu hồi JWT cũ</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: STUDENT BANK -->
+    <section class="panel" id="tab-students">
+      <div class="grid2">
+        <div class="card">
+          <h3>Nhập kho học sinh (MERGE / REPLACE có Diff Preview)</h3>
+          <div class="grid2">
+            <div><label>Năm học</label><input id="sbYear" value="2025-2026" /></div>
+            <div><label>Chế độ nhập</label><select id="sbMode"><option value="MERGE">MERGE (Cập nhật bổ sung)</option><option value="REPLACE">REPLACE (Thay thế + Snapshot 24h)</option></select></div>
+          </div>
+          <label style="margin-top:8px">Danh sách học sinh (JSON Array)</label>
+          <textarea id="sbJson">[{"student_id":"HS001","full_name":"Nguyễn An","class_name":"8A1","campus_id":"CS1"},{"student_id":"HS002","full_name":"Trần Bình","class_name":"8A2","campus_id":"CS1"}]</textarea>
+          <div class="row">
+            <button id="btnSbPreview" class="sec">Xem trước Diff</button>
+            <button id="btnSbCommit" class="ok">Xác nhận ghi vào kho</button>
+            <button id="btnSbList">Tải danh sách</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Snapshot 24h &amp; Kết chuyển năm học (Giữ nguyên mã QR)</h3>
+          <div class="row">
+            <button id="btnSbSnaps" class="sec">Xem danh sách Snapshot 24h</button>
+          </div>
+          <label style="margin-top:8px">Snapshot ID cần hoàn tác</label>
+          <input id="sbSnapId" placeholder="Dán snapshot_id từ danh sách" />
+          <div class="row"><button id="btnSbRestore" class="warn">Hoàn tác 1 chạm</button></div>
+          <hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0" />
+          <div class="grid2">
+            <div><label>Từ năm học</label><input id="sbFromYear" value="2025-2026" /></div>
+            <div><label>Sang năm học</label><input id="sbToYear" value="2026-2027" /></div>
+          </div>
+          <div class="row"><button id="btnSbRollover" class="ok">Kết chuyển năm học (Giữ nguyên QR)</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ADAPTIVE DUTY GUARD -->
+    <section class="panel" id="tab-duty">
+      <div class="card">
+        <h3>Phân công giám thị linh hoạt (1–3 GT/phòng, 5 bậc ưu tiên chéo môn có kiểm toán)</h3>
+        <label>Dữ liệu phòng thi &amp; nguồn giáo viên (JSON)</label>
+        <textarea id="dutyJson" style="min-height:160px">{"policy":{"allow_cross_campus":false,"allow_cross_level_proctor":false,"proctor_rules_json":{"small_max":12,"large_min":31,"small_count":1,"standard_count":2,"large_count":3}},"rooms":[{"room_id":"P01","campus_id":"CS1","level":"LOWER_SECONDARY","subject_code":"TOAN","student_count":10},{"room_id":"P02","campus_id":"CS1","level":"LOWER_SECONDARY","subject_code":"TOAN","student_count":24}],"staffPool":[{"uid":"gv-van","name":"GV Văn","campus_id":"CS1","level":"LOWER_SECONDARY","subject_code":"VAN"},{"uid":"gv-anh","name":"GV Anh","campus_id":"CS1","level":"LOWER_SECONDARY","subject_code":"ANH"},{"uid":"gv-su","name":"GV Sử","campus_id":"CS1","level":"LOWER_SECONDARY","subject_code":"SU"},{"uid":"gv-toan","name":"GV Toán","campus_id":"CS1","level":"LOWER_SECONDARY","subject_code":"TOAN"}]}</textarea>
+        <div class="row"><button id="btnDutyPlan" class="ok">Chạy xếp lịch giám thị v9.0</button></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MATRIX & SCORING POLICY -->
+    <section class="panel" id="tab-matrix">
+      <div class="grid2">
+        <div class="card">
+          <h3>Tạo / Cập nhật Ma trận – Đặc tả</h3>
+          <div class="grid2">
+            <div><label>Mã ma trận</label><input id="mtId" value="MT_TOAN8_HK1" /></div>
+            <div><label>Mã môn</label><input id="mtSubj" value="TOAN" /></div>
+            <div><label>Khối</label><input id="mtGrade" type="number" value="8" /></div>
+            <div><label>Thời lượng (phút)</label><input id="mtDur" type="number" value="45" /></div>
+          </div>
+          <label style="margin-top:8px">Ô đặc tả (JSON Array)</label>
+          <textarea id="mtCells">[{"cell_id":"C1","topic":"Đa thức","level_tag":"NB","question_count":10,"has_hdg":true},{"cell_id":"C2","topic":"Hằng đẳng thức","level_tag":"TH","question_count":6,"has_hdg":true}]</textarea>
+          <div class="row">
+            <button id="btnMtCreate" class="ok">Lưu ma trận</button>
+            <button id="btnMtList" class="sec">Tải danh sách ma trận</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Chính sách điểm &amp; Đối chiếu độ phủ kho câu hỏi</h3>
+          <label>Trọng số (MCQ : TF_GROUP : ESSAY)</label>
+          <input id="mtWeights" value='{"MCQ":0.25,"TF_GROUP":0.5,"ESSAY":1.0}' />
+          <div class="row"><button id="btnMtPolicy">Áp dụng chính sách điểm</button></div>
+          <label style="margin-top:12px">Số câu hiện có trong kho (JSON)</label>
+          <textarea id="mtBank">{"TOAN:8:NB":12,"TOAN:8:TH":4}</textarea>
+          <div class="row"><button id="btnMtValidate" class="warn">Kiểm tra thiếu hụt câu hỏi</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: INCIDENT RECOVERY & A4 QR ESSAY -->
+    <section class="panel" id="tab-exam">
+      <div class="grid2">
+        <div class="card">
+          <h3>Tạm dừng sự cố / Cứu hộ gia hạn phiên thi</h3>
+          <label>Session ID</label>
+          <input id="exSession" value="session-demo-01" />
+          <label style="margin-top:8px">Hành động</label>
+          <select id="exAction">
+            <option value="PAUSE_INCIDENT">PAUSE_INCIDENT (Tạm dừng sự cố)</option>
+            <option value="RESUME_WITH_EXTENSION">RESUME_WITH_EXTENSION (Tiếp tục + Gia hạn)</option>
+            <option value="FORCE_SUBMIT_RECOVERY">FORCE_SUBMIT_RECOVERY (Thu bài cứu hộ)</option>
+          </select>
+          <label style="margin-top:8px">Thời gian gia hạn (giây)</label>
+          <input id="exExt" type="number" value="300" />
+          <div class="row"><button id="btnExRecover" class="warn">Thực thi cứu hộ</button></div>
+        </div>
+        <div class="card">
+          <h3>Sinh Manifest Phiếu Tự luận A4 QR (Chấm 3 màu)</h3>
+          <label>Mã kỳ thi</label>
+          <input id="qrExamId" value="HK1_TOAN8_2026" />
+          <label style="margin-top:8px">Danh sách phiếu (JSON Array)</label>
+          <textarea id="qrSheets">[{"student_code":"HS001","sheet_no":1},{"student_code":"HS002","sheet_no":1}]</textarea>
+          <div class="row"><button id="btnQrManifest" class="ok">Tạo Manifest QR có chữ ký HMAC</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: REGRADE -->
+    <section class="panel" id="tab-regrade">
+      <div class="grid2">
+        <div class="card">
+          <h3>Tạo phiếu Phúc khảo</h3>
+          <label>Submission ID</label><input id="rgSub" value="sub-001" />
+          <label style="margin-top:8px">Mã học sinh</label><input id="rgStu" value="HS001" />
+          <label style="margin-top:8px">Điểm trước phúc khảo</label><input id="rgBefore" type="number" step="0.25" value="7.5" />
+          <label style="margin-top:8px">Lý do</label><input id="rgReason" value="Đề nghị rà soát câu tự luận 2" />
+          <div class="row">
+            <button id="btnRgCreate">Gửi yêu cầu phúc khảo</button>
+            <button id="btnRgList" class="sec">Tải danh sách</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Hội đồng duyệt Phúc khảo</h3>
+          <label>Request ID</label><input id="rgId" placeholder="Dán request_id từ danh sách" />
+          <label style="margin-top:8px">Trạng thái duyệt</label>
+          <select id="rgStatus"><option value="RESOLVED">RESOLVED (Chốt điểm mới)</option><option value="REVIEWING">REVIEWING (Đang chấm lại)</option><option value="REJECTED">REJECTED (Giữ nguyên điểm)</option></select>
+          <label style="margin-top:8px">Điểm sau phúc khảo</label><input id="rgAfter" type="number" step="0.25" value="8.25" />
+          <div class="row"><button id="btnRgResolve" class="ok">Xác nhận quyết định hội đồng</button></div>
+        </div>
+      </div>
+    </section>
+
+    <pre id="v90Out" class="out">// Kết quả phản hồi JSON từ Cloud Core v9.0 sẽ hiển thị tại đây...</pre>
+  </div>
+  <script type="module" src="./shared/v90-center.js"></script>
+</body>
+</html>
