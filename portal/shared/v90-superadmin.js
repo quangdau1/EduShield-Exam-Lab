@@ -1,210 +1,524 @@
-// EduShield v9.0 — SuperAdmin Portal Controller (Multi-School, Inter-Level, Campuses, 4-Tier Feature Flags)
-import { getCloudCoreConfig } from "./cloud-core-client.js";
+// EduShield v9.0 — Standalone SuperAdmin SaaS Portal Controller
+import * as cloudClient from "./cloud-core-client.js";
+import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 
+const FIREBASE_CONFIG = null;
+const FIREBASE_SDK_VER = "10.12.2";
+const JWT_KEY = "edushield_v90_jwt";
 const $ = (id) => document.getElementById(id);
-const state = { cloudUrl: "", token: "", schools: [], catalog: [], rules: [] };
 
-function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+const state = {
+  cloudUrl: "",
+  token: "",
+  me: null,
+  overview: null,
+  tenants: [],
+  leads: [],
+  orders: [],
+  plans: [],
+  settings: null,
+  catalog: []
+};
+
+function readCloudUrl() {
+  const fn = cloudClient.getCloudCoreConfig || cloudClient.loadCloudCoreConfig;
+  const cfg = typeof fn === "function" ? fn() : {};
+  return String($("saCloudUrl")?.value || cfg.cloudUrl || DEFAULT_V7_CLOUD_URL || "").trim().replace(/\/+$/, "");
 }
 
-function showStatus(msg, ok = true) {
+function setStatus(msg, kind = "") {
   const el = $("saStatus");
   if (!el) return;
   el.textContent = msg;
-  el.className = "sa-status show " + (ok ? "ok" : "err");
+  el.className = "status" + (kind ? " " + kind : "");
 }
 
-function loadSession() {
-  const cfg = getCloudCoreConfig();
-  state.cloudUrl = String(cfg.cloudUrl || window.location.origin).replace(/\/+$/, "");
-  state.token = localStorage.getItem("edushield_v90_jwt") || cfg.manualJwt || sessionStorage.getItem("es_cloud_jwt") || "";
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
 
-async function api(method, pathUrl, body) {
+function fmtVnd(n) {
+  return Number(n || 0).toLocaleString("vi-VN") + " đ";
+}
+
+function fmtDate(iso) {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("vi-VN");
+}
+
+async function api(method, pathUrl, body, withAuth = true) {
+  const base = state.cloudUrl || readCloudUrl();
+  if (!base) throw new Error("Thiếu URL Cloud Core");
   const headers = { "content-type": "application/json" };
-  if (state.token) headers.authorization = "Bearer " + state.token;
-  const res = await fetch(state.cloudUrl + pathUrl, {
-    method, headers, body: body !== undefined ? JSON.stringify(body) : undefined
+  if (withAuth && state.token) headers.authorization = "Bearer " + state.token;
+  const res = await fetch(base + pathUrl, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    cache: "no-store"
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ("HTTP_" + res.status));
+  const data = await res.json().catch(() => ({ error: "HTTP_" + res.status }));
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
   return data;
 }
 
-function fillSchoolSelects() {
-  const opts = state.schools.map(s => `<option value="${esc(s.school_id)}">${esc(s.school_code)} — ${esc(s.school_name)}</option>`).join("");
-  for (const id of ["selCampusSchool", "selCheckSchool", "selAccSchool"]) {
-    const el = $(id);
-    if (el) el.innerHTML = opts || "<option value=\"\">-- Chưa có trường --</option>";
+function showLoggedOut(msg, isErr = false) {
+  $("saLoginGate").classList.remove("hidden");
+  $("saWorkspace").classList.add("hidden");
+  $("btnSaRefresh").classList.add("hidden");
+  $("btnSaLogout").classList.add("hidden");
+  $("saWho").textContent = "Chưa đăng nhập";
+  if (msg) setStatus(msg, isErr ? "err" : "");
+}
+
+function showLoggedIn() {
+  $("saLoginGate").classList.add("hidden");
+  $("saWorkspace").classList.remove("hidden");
+  $("btnSaRefresh").classList.remove("hidden");
+  $("btnSaLogout").classList.remove("hidden");
+  $("saWho").textContent = `SuperAdmin: ${state.me?.email || state.me?.uid || "OK"}`;
+}
+
+async function verifyAndLoadAll() {
+  state.cloudUrl = readCloudUrl();
+  if (!state.token) {
+    showLoggedOut("Vui lòng đăng nhập tài khoản SuperAdmin ngay bên dưới.");
+    return;
   }
-  const ffSch = $("selFfSchool");
-  if (ffSch) ffSch.innerHTML = "<option value=\"\">(Không gắn trường — cấp Sở/Phòng)</option>" + opts;
-}
-
-function renderSchools() {
-  const tb = $("tbSchools");
-  if (!tb) return;
-  if (!state.schools.length) { tb.innerHTML = "<tr><td colspan=\"4\">Chưa có trường nào.</td></tr>"; return; }
-  tb.innerHTML = state.schools.map(s => {
-    const pr = s.proctor_rules_json || { small_count: 1, standard_count: 2, large_count: 3 };
-    const lvText = (s.school_levels || []).join(", ");
-    const grades = (s.grades || []).join(",");
-    return `<tr>`
-      + `<td><strong>${esc(s.school_code)}</strong><br>${esc(s.school_name)}<br><small style="color:#64748b">${esc(s.school_id)}</small></td>`
-      + `<td>${esc(lvText)}<br><small>Khối: ${esc(grades)}</small></td>`
-      + `<td>${esc(pr.small_count)} / ${esc(pr.standard_count)} / ${esc(pr.large_count)} GT</td>`
-      + `<td>${(s.campuses || []).length} điểm</td>`
-      + `</tr>`;
-  }).join("");
-}
-
-async function loadCampusesForSelected() {
-  const sid = $("selCampusSchool")?.value;
-  const tb = $("tbCampuses");
-  if (!sid || !tb) return;
-  const out = await api("GET", "/v1/platform/campuses?school_id=" + encodeURIComponent(sid));
-  const list = out.campuses || [];
-  tb.innerHTML = list.map(c => `<tr><td><strong>${esc(c.campus_id)}</strong></td><td>${esc(c.campus_name)}</td><td>${esc(c.address || "-")}</td><td>${c.is_main ? "<span class=\"sa-badge b-allow\">Điểm chính</span>" : "Điểm lẻ"}</td></tr>`).join("") || "<tr><td colspan=\"4\">Chưa có điểm trường.</td></tr>";
-}
-
-function renderFeatureCatalogAndRules() {
-  const selKey = $("selFfKey");
-  if (selKey) {
-    selKey.innerHTML = state.catalog.map(f => `<option value="${esc(f.key)}">${esc(f.key)} — ${esc(f.label)}</option>`).join("");
-  }
-  const tb = $("tbFfRules");
-  if (!tb) return;
-  const clsMap = { ALLOW: "b-allow", DENY: "b-deny", ALLOW_PILOT: "b-pilot", INHERIT: "b-inherit" };
-  tb.innerHTML = state.rules.map(r => `<tr><td>${esc(r.scope_level)}</td><td><code>${esc(r.scope_id)}</code></td><td>${esc(r.feature_key)}</td><td><span class="sa-badge ${clsMap[r.rule_state] || "b-inherit"}">${esc(r.rule_state)}</span></td></tr>`).join("") || "<tr><td colspan=\"4\">Đang áp dụng mặc định hệ thống.</td></tr>";
-}
-
-async function refreshAll() {
-  loadSession();
-  if (!state.token) { showStatus("Vui lòng đăng nhập tài khoản SuperAdmin tại Cổng chính trước.", false); return; }
+  setStatus("Đang xác thực quyền SuperAdmin và tải dữ liệu nền tảng...");
   try {
-    const me = await api("GET", "/v1/auth/me");
-    $("saIdentity").textContent = `${me.user.display_name || me.user.email} (${(me.user.scopes || []).join(", ")}) — ${state.cloudUrl}`;
-    const [scRes, catRes, ruleRes] = await Promise.all([
-      api("GET", "/v1/platform/schools"),
-      api("GET", "/v1/platform/features/catalog"),
-      api("GET", "/v1/platform/feature-flags")
+    const meOut = await api("GET", "/v1/auth/me");
+    const u = meOut.user || meOut.claims || meOut;
+    const isSa = Boolean(u.is_super_admin || u.role === "super_admin" || (Array.isArray(u.scopes) && u.scopes.includes("platform:manage")));
+    if (!isSa) {
+      localStorage.removeItem(JWT_KEY);
+      state.token = "";
+      showLoggedOut("Tài khoản này không có quyền SuperAdmin hệ thống. Vui lòng đăng nhập bằng tài khoản SuperAdmin.", true);
+      return;
+    }
+    state.me = u;
+    showLoggedIn();
+
+    const [ov, tn, ld, od, pl, st, cat] = await Promise.all([
+      api("GET", "/v1/platform/saas/overview"),
+      api("GET", "/v1/platform/saas/tenants"),
+      api("GET", "/v1/platform/saas/leads"),
+      api("GET", "/v1/platform/saas/orders"),
+      api("GET", "/v1/platform/saas/plans"),
+      api("GET", "/v1/platform/saas/settings"),
+      api("GET", "/v1/platform/features/catalog").catch(() => ({ catalog: [] }))
     ]);
-    state.schools = scRes.schools || [];
-    state.catalog = catRes.features || [];
-    state.rules = ruleRes.rules || [];
-    fillSchoolSelects();
-    renderSchools();
-    renderFeatureCatalogAndRules();
-    await loadCampusesForSelected();
-    showStatus(`Đã đồng bộ ${state.schools.length} trường và ${state.rules.length} luật phân quyền.`, true);
+    state.overview = ov.overview;
+    state.tenants = tn.tenants || [];
+    state.leads = ld.leads || [];
+    state.orders = od.orders || [];
+    state.plans = pl.plans || [];
+    state.settings = st.settings || {};
+    state.catalog = cat.catalog || cat.features || [];
+
+    renderOverview();
+    renderTenants();
+    renderLeads();
+    renderOrders();
+    renderPlans();
+    renderSettings();
+    setStatus(`Đã đồng bộ SuperAdmin SaaS (${state.tenants.length} đơn vị, ${state.leads.length} yêu cầu, ${state.orders.length} đơn gia hạn)`, "ok");
   } catch (err) {
-    showStatus("Lỗi đồng bộ SuperAdmin: " + err.message, false);
+    if (/401|403|UNAUTHORIZED|SUPER_ADMIN/i.test(err.message)) {
+      localStorage.removeItem(JWT_KEY);
+      state.token = "";
+      showLoggedOut("Phiên đăng nhập không hợp lệ hoặc hết hạn (" + err.message + "). Vui lòng đăng nhập lại.", true);
+    } else {
+      setStatus("Lỗi tải dữ liệu SuperAdmin: " + err.message, "err");
+    }
   }
 }
 
-function bindEvents() {
-  document.querySelectorAll(".sa-tab").forEach(btn => {
+function renderOverview() {
+  const o = state.overview || {};
+  $("ovKpis").innerHTML = [
+    ["Tổng đơn vị", o.total_tenants || 0],
+    ["Đang hoạt động", o.active_tenants || 0],
+    ["Đang dùng thử (TRIAL)", o.trial_tenants || 0],
+    ["Sắp hết hạn (≤15 ngày)", o.expiring_soon_15d || 0],
+    ["Yêu cầu ĐK chờ duyệt", o.pending_leads || 0],
+    ["Đơn gia hạn chờ duyệt", o.pending_orders || 0],
+    ["Doanh thu đã đối soát", fmtVnd(o.total_paid_vnd || 0)]
+  ].map(([l, v]) => `<div class="kpi"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
+
+  const exp = state.tenants.filter(t => t.days_left <= 15 || t.effective_status === "EXPIRED" || t.effective_status === "GRACE");
+  $("ovExpiringList").innerHTML = exp.length
+    ? exp.map(t => `<div style="padding:6px 0;border-bottom:1px solid #e2e8f0"><b>${esc(t.school_name)}</b> (${esc(t.school_code)}) — <span class="pill ${esc(t.effective_status)}">${esc(t.effective_status)}</span> • Còn <b>${t.days_left}</b> ngày • SĐT: ${esc(t.contact_phone || "-")}</div>`).join("")
+    : "<p style='color:#64748b'>Không có đơn vị nào sắp hết hạn trong 15 ngày tới.</p>";
+
+  const aud = (o.recent_audits || []).slice(0, 12);
+  $("ovAuditList").innerHTML = aud.length
+    ? aud.map(a => `<div style="padding:5px 0;border-bottom:1px solid #e2e8f0;font-size:12px"><b>${esc(a.action)}</b> (${fmtDate(a.created_at)}) — ${esc(a.reason || a.target_id)}</div>`).join("")
+    : "<p style='color:#64748b'>Chưa có nhật ký.</p>";
+}
+
+function renderTenants() {
+  $("ntPlan").innerHTML = state.plans.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} (${p.default_days}d / ${p.max_students} HS)</option>`).join("");
+  $("ffSchoolSel").innerHTML = state.tenants.map(t => `<option value="${esc(t.school_id)}">${esc(t.school_name)} (${esc(t.school_code)})</option>`).join("");
+  const catList = Array.isArray(state.catalog) && state.catalog.length
+    ? state.catalog.map(c => typeof c === "string" ? { key: c, label: c } : { key: c.key || c.feature_key, label: c.label || c.name || c.key })
+    : ["QUESTION_BANK_3TIER","STUDENT_BANK_ROLLOVER","ADAPTIVE_DUTY_GUARD","MATRIX_SPEC_BUILDER","BLIND_EXAM_VAULT","A4_QR_ESSAY_GRADING","REGRADE_WORKFLOW","MULTI_CAMPUS_INTERLEVEL"].map(k => ({ key: k, label: k }));
+  $("ffFeatureSel").innerHTML = catList.map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("");
+
+  const fType = $("fltTenantType").value;
+  const fSt = $("fltTenantStatus").value;
+  const q = $("fltTenantSearch").value.trim().toLowerCase();
+
+  const rows = state.tenants.filter(t => {
+    if (fType !== "ALL" && t.tenant_type !== fType) return false;
+    if (fSt === "EXPIRING" && !(t.days_left >= 0 && t.days_left <= 15)) return false;
+    else if (fSt === "EXPIRED" && !(t.effective_status === "EXPIRED" || t.effective_status === "GRACE")) return false;
+    else if (!["ALL","EXPIRING","EXPIRED"].includes(fSt) && t.effective_status !== fSt) return false;
+    if (q && !(`${t.school_name} ${t.school_code} ${t.contact_phone} ${t.contact_email}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+
+  $("tenantsTbody").innerHTML = rows.map(t => `
+    <tr>
+      <td><b>${esc(t.school_name)}</b><br/><small>${esc(t.school_code)} • ${esc(t.contact_name || "")} • ${esc(t.contact_phone || "")} • ${esc(t.contact_email || "")}</small></td>
+      <td>${t.tenant_type === "INDIVIDUAL" ? "Cá nhân" : "Tổ chức"}<br/><code>${esc(t.plan_code)}</code></td>
+      <td><span class="pill ${esc(t.effective_status)}">${esc(t.effective_status)}</span><br/>Hết hạn: <b>${fmtDate(t.expires_at)}</b><br/>Còn: <b>${t.days_left} ngày</b></td>
+      <td>${t.max_students || 0} HS<br/>${t.max_teachers || 0} GV • ${t.max_campuses || 1} CS</td>
+      <td>
+        <div class="row" style="margin:0">
+          <button class="sm ok" data-act="ext" data-id="${esc(t.school_id)}" data-days="30">+30 ngày</button>
+          <button class="sm ok" data-act="ext" data-id="${esc(t.school_id)}" data-days="180">+180 ngày</button>
+          <button class="sm ok" data-act="ext" data-id="${esc(t.school_id)}" data-days="365">+365 ngày</button>
+          <button class="sm sec" data-act="extCustom" data-id="${esc(t.school_id)}">Tùy chỉnh</button>
+          ${t.effective_status === "SUSPENDED"
+            ? `<button class="sm warn" data-act="unlock" data-id="${esc(t.school_id)}">Mở khóa</button>`
+            : `<button class="sm err" data-act="lock" data-id="${esc(t.school_id)}">Tạm khóa</button>`}
+        </div>
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='5'>Không có đơn vị khớp bộ lọc.</td></tr>";
+}
+
+function renderLeads() {
+  $("leadsTbody").innerHTML = state.leads.map(l => `
+    <tr>
+      <td><b>${esc(l.org_name)}</b><br/><small>${l.tenant_type === "INDIVIDUAL" ? "Cá nhân" : "Tổ chức"} • Dự kiến ${l.expected_students} HS • Gói: ${esc(l.desired_plan_code)}</small><br/><small>${esc(l.note || "")}</small></td>
+      <td>${esc(l.contact_name)}<br/>SĐT: <b>${esc(l.contact_phone)}</b><br/>${esc(l.contact_email)}</td>
+      <td>${l.duplicate_risk_flag ? `<span class="pill DUP">NGHI TRÙNG TRIAL</span><br/><small>${esc(l.duplicate_reason)}</small>` : "<span class='pill ACTIVE'>Sạch</span>"}</td>
+      <td><span class="pill ${l.status === "APPROVED" || l.status === "AUTO_APPROVED" ? "ACTIVE" : (l.status === "REJECTED" ? "EXPIRED" : "TRIAL")}">${esc(l.status)}</span><br/><small>${fmtDate(l.created_at)}</small></td>
+      <td>
+        ${l.status === "NEW" || l.status === "CONTACTED" ? `
+          <div class="row" style="margin:0">
+            <input type="number" id="ldDays_${esc(l.lead_id)}" value="${l.tenant_type === "INDIVIDUAL" ? (state.settings?.default_trial_days_ind || 7) : (state.settings?.default_trial_days_org || 14)}" style="width:68px" title="Số ngày dùng thử" />
+            <input type="number" id="ldStu_${esc(l.lead_id)}" value="${l.tenant_type === "INDIVIDUAL" ? (state.settings?.default_trial_students_ind || 30) : (state.settings?.default_trial_students_org || 50)}" style="width:74px" title="Hạn mức HS" />
+            <button class="sm ok" data-act="approveLead" data-id="${esc(l.lead_id)}">Duyệt &amp; Mở</button>
+            <button class="sm err" data-act="rejectLead" data-id="${esc(l.lead_id)}">Từ chối</button>
+          </div>
+        ` : `<small>${esc(l.review_note || "-")}</small>`}
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='5'>Chưa có yêu cầu đăng ký nào.</td></tr>";
+}
+
+function renderOrders() {
+  $("ordersTbody").innerHTML = state.orders.map(o => `
+    <tr>
+      <td><b>${esc(o.order_code)}</b><br/><small>${esc(o.school_name)} (${esc(o.school_code)})</small></td>
+      <td><code>${esc(o.plan_code)}</code><br/>+${o.add_days} ngày (${o.months} tháng)</td>
+      <td><b>${fmtVnd(o.amount_vnd)}</b><br/>ND: <code>${esc(o.transfer_memo)}</code>${o.proof_ref ? "<br/><small>UNC: " + esc(o.proof_ref) + "</small>" : ""}</td>
+      <td><span class="pill ${o.status === "PAID" ? "ACTIVE" : (o.status === "REJECTED" ? "EXPIRED" : "GRACE")}">${esc(o.status)}</span>${o.bank_tx_ref ? "<br/><small>GD: " + esc(o.bank_tx_ref) + "</small>" : ""}</td>
+      <td>
+        ${o.status === "PENDING_PAYMENT" ? `
+          <div class="row" style="margin:0">
+            <button class="sm ok" data-act="confirmOrder" data-id="${esc(o.order_id)}">Xác nhận thu tiền &amp; Cộng hạn</button>
+            <button class="sm err" data-act="rejectOrder" data-id="${esc(o.order_id)}">Từ chối</button>
+          </div>
+        ` : `<small>${fmtDate(o.confirmed_at)}</small>`}
+      </td>
+    </tr>
+  `).join("") || "<tr><td colspan='5'>Chưa có đơn gia hạn nào.</td></tr>";
+}
+
+function renderPlans() {
+  $("plansList").innerHTML = state.plans.map(p => `
+    <div style="border-bottom:1px solid #cbd5e1;padding:8px 0">
+      <b>${esc(p.plan_name)}</b> (<code>${esc(p.plan_code)}</code> • ${esc(p.tenant_type)}) — <b>${fmtVnd(p.price_monthly_vnd)}/tháng</b><br/>
+      <small>${p.default_days} ngày • ${p.max_students} HS • ${p.max_teachers} GV • ${p.max_campuses} CS</small><br/>
+      <small style="color:#475569">${esc(p.description || "")}</small>
+    </div>
+  `).join("");
+}
+
+function renderSettings() {
+  const s = state.settings || {};
+  $("stProviderName").value = s.provider_name || "";
+  $("stContactPerson").value = s.contact_person || "";
+  $("stHotline").value = s.hotline || "";
+  $("stZalo").value = s.zalo_contact || "";
+  $("stEmail").value = s.support_email || "";
+  $("stHours").value = s.support_hours || "";
+  $("stAddress").value = s.provider_address || "";
+  $("stTax").value = s.tax_code || "";
+  $("stBanner").value = s.broadcast_banner || "";
+  $("stBankBin").value = s.bank_bin || "";
+  $("stBankName").value = s.bank_name || "";
+  $("stBankAcc").value = s.bank_account_no || "";
+  $("stBankOwner").value = s.bank_account_name || "";
+  $("stMemoTpl").value = s.transfer_memo_template || "";
+  $("stInvoiceNote").value = s.invoice_note || "";
+  $("stAutoTrialInd").checked = Boolean(s.auto_trial_individual);
+  $("stTrialDaysOrg").value = s.default_trial_days_org ?? 14;
+  $("stTrialStuOrg").value = s.default_trial_students_org ?? 50;
+  $("stTrialDaysInd").value = s.default_trial_days_ind ?? 7;
+  $("stTrialStuInd").value = s.default_trial_students_ind ?? 30;
+  $("stGraceDays").value = s.default_grace_days ?? 5;
+}
+
+async function loginWithFirebase(useGoogle) {
+  if (!FIREBASE_CONFIG) throw new Error("Không tìm thấy cấu hình Firebase trên giao diện.");
+  setStatus("Đang kết nối Firebase Auth...");
+  const [{ initializeApp, getApps }, { getAuth, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup }] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VER}/firebase-app.js`),
+    import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VER}/firebase-auth.js`)
+  ]);
+  const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+  const auth = getAuth(app);
+  let cred;
+  if (useGoogle) {
+    cred = await signInWithPopup(auth, new GoogleAuthProvider());
+  } else {
+    cred = await signInWithEmailAndPassword(auth, $("saFbEmail").value.trim(), $("saFbPw").value);
+  }
+  const idToken = await cred.user.getIdToken(true);
+  state.cloudUrl = readCloudUrl();
+  const ex = await api("POST", "/v1/auth/exchange-firebase", { firebase_id_token: idToken }, false);
+  state.token = ex.access_token;
+  localStorage.setItem(JWT_KEY, state.token);
+  await verifyAndLoadAll();
+}
+
+function initEvents() {
+  document.querySelectorAll("#saLoginTabs .tab").forEach(btn => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".sa-tab").forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".sa-pane").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll("#saLoginTabs .tab").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      const pane = $(btn.dataset.pane);
-      if (pane) pane.classList.add("active");
+      $("ltab-v90").classList.toggle("hidden", btn.dataset.ltab !== "v90");
+      $("ltab-fb").classList.toggle("hidden", btn.dataset.ltab !== "fb");
     });
   });
-  $("btnSaRefresh")?.addEventListener("click", refreshAll);
-  $("selCampusSchool")?.addEventListener("change", () => loadCampusesForSelected().catch(e => showStatus(e.message, false)));
 
-  $("frmCreateSchool")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const levels = [...document.querySelectorAll("input[name=schLevel]:checked")].map(x => x.value);
-      await api("POST", "/v1/platform/schools", {
-        school_code: $("inpSchCode").value,
-        school_name: $("inpSchName").value,
-        prov_id: $("inpProvId").value,
-        ward_id: $("inpWardId").value,
-        main_campus_name: $("inpMainCampus").value,
-        school_levels: levels,
-        allow_cross_campus: $("chkCrossCampus").checked,
-        allow_cross_level_proctor: $("chkCrossLevel").checked,
-        proctor_rules_json: {
-          small_max: Number($("inpSmallMax").value), small_count: Number($("inpSmallCnt").value),
-          standard_count: Number($("inpStdCnt").value), large_min: Number($("inpLargeMin").value),
-          large_count: Number($("inpLargeCnt").value)
-        }
-      });
-      $("frmCreateSchool").reset();
-      await refreshAll();
-      showStatus("Đã tạo trường thành công.", true);
-    } catch (err) { showStatus("Không thể tạo trường: " + err.message, false); }
+  document.querySelectorAll("#saTabs .tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#saTabs .tab").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      $("tab-" + btn.dataset.tab).classList.add("active");
+    });
   });
 
-  $("frmCampus")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  $("btnLoginV90").addEventListener("click", async () => {
     try {
-      await api("POST", "/v1/platform/campuses", {
-        school_id: $("selCampusSchool").value,
-        campus_id: $("inpCampId").value,
-        campus_name: $("inpCampName").value,
-        address: $("inpCampAddr").value,
-        sort_order: Number($("inpCampOrder").value),
-        is_main: $("chkCampMain").checked
-      });
-      await loadCampusesForSelected();
-      showStatus("Đã lưu điểm trường.", true);
-    } catch (err) { showStatus("Lỗi lưu điểm trường: " + err.message, false); }
+      state.cloudUrl = readCloudUrl();
+      setStatus("Đang đăng nhập SuperAdmin v9.0...");
+      const out = await api("POST", "/v1/auth/login", { identifier: $("saLoginId").value.trim(), password: $("saLoginPw").value }, false);
+      state.token = out.access_token;
+      localStorage.setItem(JWT_KEY, state.token);
+      await verifyAndLoadAll();
+    } catch (err) { setStatus("Đăng nhập thất bại: " + err.message, "err"); }
   });
 
-  $("frmFeatureRule")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  $("btnLoginFbEmail").addEventListener("click", () => loginWithFirebase(false).catch(e => setStatus("Lỗi Firebase: " + e.message, "err")));
+  $("btnLoginFbGoogle").addEventListener("click", () => loginWithFirebase(true).catch(e => setStatus("Lỗi Google Auth: " + e.message, "err")));
+  $("btnUseJwt").addEventListener("click", () => {
+    state.token = $("saManualJwt").value.trim();
+    localStorage.setItem(JWT_KEY, state.token);
+    verifyAndLoadAll();
+  });
+
+  $("btnSaRefresh").addEventListener("click", verifyAndLoadAll);
+  $("btnSaLogout").addEventListener("click", () => {
+    localStorage.removeItem(JWT_KEY);
+    sessionStorage.removeItem("es_cloud_jwt");
+    state.token = "";
+    showLoggedOut("Đã đăng xuất SuperAdmin.");
+  });
+
+  ["fltTenantType", "fltTenantStatus", "fltTenantSearch"].forEach(id => {
+    $(id).addEventListener("input", renderTenants);
+    $(id).addEventListener("change", renderTenants);
+  });
+
+  $("btnCreateTenant").addEventListener("click", async () => {
     try {
-      const scLv = $("selFfScope").value;
-      const schId = $("selFfSchool").value || null;
+      const out = await api("POST", "/v1/platform/saas/tenants", {
+        tenant_type: $("ntType").value,
+        plan_code: $("ntPlan").value,
+        school_name: $("ntName").value.trim(),
+        school_code: $("ntCode").value.trim() || undefined,
+        subscription_status: $("ntStatus").value,
+        days: Number($("ntDays").value),
+        max_students: Number($("ntMaxStu").value),
+        contact_name: $("ntContactName").value.trim(),
+        contact_phone: $("ntPhone").value.trim(),
+        contact_email: $("ntEmail").value.trim(),
+        admin_email: $("ntEmail").value.trim()
+      });
+      if (out.handover_slip) {
+        $("handoverSlip").textContent = out.handover_slip;
+        $("handoverBox").classList.remove("hidden");
+      }
+      setStatus("Đã tạo đơn vị mới thành công!", "ok");
+      await verifyAndLoadAll();
+    } catch (err) { setStatus("Lỗi tạo đơn vị: " + err.message, "err"); }
+  });
+
+  $("btnCopySlip").addEventListener("click", async () => {
+    await navigator.clipboard.writeText($("handoverSlip").textContent);
+    setStatus("Đã copy phiếu bàn giao vào Clipboard để dán gửi Zalo.", "ok");
+  });
+
+  $("btnSaveFeature").addEventListener("click", async () => {
+    try {
+      const sid = $("ffSchoolSel").value;
       await api("PUT", "/v1/platform/feature-flags", {
-        scope_level: scLv, scope_id: $("inpFfScopeId").value, school_id: schId,
-        feature_key: $("selFfKey").value, rule_state: $("selFfState").value, note: $("inpFfNote").value
+        scope_level: "SCHOOL",
+        scope_id: sid,
+        school_id: sid,
+        feature_key: $("ffFeatureSel").value,
+        enabled: $("ffEnabled").value === "true"
       });
-      await refreshAll();
-      showStatus("Đã cập nhật luật Feature Flag 4 tầng.", true);
-    } catch (err) { showStatus("Lỗi cập nhật luật: " + err.message, false); }
+      setStatus("Đã cập nhật chức năng cho đơn vị.", "ok");
+    } catch (err) { setStatus("Lỗi cập nhật chức năng: " + err.message, "err"); }
   });
 
-  $("btnCheckEff")?.addEventListener("click", async () => {
-    try {
-      const qs = new URLSearchParams({ school_id: $("selCheckSchool").value || "", uid: $("inpCheckUid").value || "" });
-      const out = await api("GET", "/v1/platform/features/effective?" + qs.toString());
-      const rows = Object.values(out.details || {}).map(d => `<div><code>${esc(d.key)}</code>: <strong>${d.enabled ? "BẬT" : "TẮT"}</strong> <small>(nguồn: ${esc(d.source)}${d.locked_by ? ", khóa bởi: " + esc(d.locked_by) : ""})</small></div>`).join("");
-      $("boxEffResult").innerHTML = rows || "Không có dữ liệu.";
-    } catch (err) { showStatus("Lỗi tra cứu: " + err.message, false); }
-  });
-
-  $("frmCreateAccount")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const roles = {};
-      document.querySelectorAll("input[name=accRole]:checked").forEach(x => { roles[x.value] = true; });
-      const res = await api("POST", "/v1/auth/accounts", {
-        school_id: $("selAccSchool").value,
-        display_name: $("inpAccName").value,
-        email: $("inpAccEmail").value,
-        password: $("inpAccPass").value,
-        roles
-      });
-      $("frmCreateAccount").reset();
-      showStatus(`Đã tạo tài khoản ${res.account.email} (UID: ${res.account.uid}).`, true);
-    } catch (err) { showStatus("Lỗi tạo tài khoản: " + err.message, false); }
-  });
-
-  $("frmAdminReset")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
+  $("btnIssueReset").addEventListener("click", async () => {
     try {
       const out = await api("POST", "/v1/auth/admin/issue-reset-code", { target_uid: $("inpResetUid").value.trim() });
-      $("boxResetOut").innerHTML = `<div class="sa-status show ok">Mã đặt lại 1 lần cho <strong>${esc(out.email)}</strong>: <code style="font-size:16px">${esc(out.one_time_code)}</code> (hết hạn: ${esc(out.expires_at)})</div>`;
-    } catch (err) { showStatus("Lỗi phát mã reset: " + err.message, false); }
+      $("resetOut").textContent = "Mã Reset 1 lần (30 phút): " + (out.reset_code || out.code || JSON.stringify(out));
+      setStatus("Đã cấp mã Reset 1 lần.", "ok");
+    } catch (err) { setStatus("Lỗi cấp mã Reset: " + err.message, "err"); }
+  });
+
+  document.body.addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("button[data-act]");
+    if (!btn) return;
+    const act = btn.dataset.act;
+    const id = btn.dataset.id;
+    try {
+      if (act === "ext") {
+        const days = Number(btn.dataset.days);
+        const reason = prompt(`Lý do gia hạn +${days} ngày:`, `Gia hạn +${days} ngày`);
+        if (!reason) return;
+        await api("POST", `/v1/platform/saas/tenants/${encodeURIComponent(id)}/extend`, { add_days: days, reason });
+        await verifyAndLoadAll();
+      } else if (act === "extCustom") {
+        const days = Number(prompt("Nhập số ngày muốn cộng (VD: 60):", "30"));
+        if (!days) return;
+        const reason = prompt("Ghi rõ lý do điều chỉnh ngày:", "Gia hạn tùy chỉnh");
+        if (!reason) return;
+        await api("POST", `/v1/platform/saas/tenants/${encodeURIComponent(id)}/extend`, { add_days: days, reason });
+        await verifyAndLoadAll();
+      } else if (act === "lock" || act === "unlock") {
+        const reason = prompt(act === "lock" ? "Lý do tạm khóa đơn vị:" : "Lý do mở khóa đơn vị:", act === "lock" ? "Tạm khóa theo yêu cầu quản trị" : "Mở khóa hoạt động");
+        if (!reason) return;
+        await api("POST", `/v1/platform/saas/tenants/${encodeURIComponent(id)}/status`, { status: act === "lock" ? "SUSPENDED" : "ACTIVE", reason });
+        await verifyAndLoadAll();
+      } else if (act === "approveLead") {
+        const days = Number($("ldDays_" + id)?.value || 14);
+        const maxStu = Number($("ldStu_" + id)?.value || 50);
+        const out = await api("POST", `/v1/platform/saas/leads/${encodeURIComponent(id)}/approve`, { days, max_students: maxStu, subscription_status: "TRIAL" });
+        if (out.handover_slip) {
+          $("handoverSlip").textContent = out.handover_slip;
+          $("handoverBox").classList.remove("hidden");
+          alert("Đã duyệt và mở đơn vị! Phiếu bàn giao đã sẵn sàng ở Tab 2 (Đơn vị & Thời hạn).");
+        }
+        await verifyAndLoadAll();
+      } else if (act === "rejectLead") {
+        const reason = prompt("Lý do từ chối yêu cầu đăng ký:", "Đã dùng thử trước đây / Chưa đủ thông tin");
+        if (!reason) return;
+        await api("POST", `/v1/platform/saas/leads/${encodeURIComponent(id)}/reject`, { reason });
+        await verifyAndLoadAll();
+      } else if (act === "confirmOrder") {
+        const ref = prompt("Nhập mã giao dịch ngân hàng (có thể để trống):", "");
+        if (ref === null) return;
+        await api("POST", `/v1/platform/saas/orders/${encodeURIComponent(id)}/confirm`, { bank_tx_ref: ref });
+        await verifyAndLoadAll();
+      } else if (act === "rejectOrder") {
+        const reason = prompt("Lý do từ chối đơn gia hạn:", "Chưa nhận được chuyển khoản");
+        if (!reason) return;
+        await api("POST", `/v1/platform/saas/orders/${encodeURIComponent(id)}/reject`, { reason });
+        await verifyAndLoadAll();
+      }
+    } catch (err) { setStatus("Lỗi thao tác: " + err.message, "err"); }
+  });
+
+  $("btnSavePlan").addEventListener("click", async () => {
+    try {
+      await api("POST", "/v1/platform/saas/plans", {
+        plan_code: $("plCode").value.trim(),
+        plan_name: $("plName").value.trim(),
+        tenant_type: $("plType").value,
+        price_monthly_vnd: Number($("plPrice").value),
+        default_days: Number($("plDays").value),
+        max_students: Number($("plMaxStu").value),
+        max_teachers: Number($("plMaxTea").value),
+        max_campuses: Number($("plMaxCamp").value),
+        feature_keys_json: $("plFeatures").value.split(",").map(s => s.trim()).filter(Boolean),
+        description: $("plDesc").value.trim()
+      });
+      setStatus("Đã lưu gói dịch vụ.", "ok");
+      await verifyAndLoadAll();
+    } catch (err) { setStatus("Lỗi lưu gói: " + err.message, "err"); }
+  });
+
+  $("btnSaveSettings").addEventListener("click", async () => {
+    try {
+      await api("PUT", "/v1/platform/saas/settings", {
+        provider_name: $("stProviderName").value.trim(),
+        contact_person: $("stContactPerson").value.trim(),
+        hotline: $("stHotline").value.trim(),
+        zalo_contact: $("stZalo").value.trim(),
+        support_email: $("stEmail").value.trim(),
+        support_hours: $("stHours").value.trim(),
+        provider_address: $("stAddress").value.trim(),
+        tax_code: $("stTax").value.trim(),
+        broadcast_banner: $("stBanner").value.trim(),
+        bank_bin: $("stBankBin").value.trim(),
+        bank_name: $("stBankName").value.trim(),
+        bank_account_no: $("stBankAcc").value.trim(),
+        bank_account_name: $("stBankOwner").value.trim(),
+        transfer_memo_template: $("stMemoTpl").value.trim(),
+        invoice_note: $("stInvoiceNote").value.trim(),
+        auto_trial_individual: $("stAutoTrialInd").checked,
+        default_trial_days_org: Number($("stTrialDaysOrg").value),
+        default_trial_students_org: Number($("stTrialStuOrg").value),
+        default_trial_days_ind: Number($("stTrialDaysInd").value),
+        default_trial_students_ind: Number($("stTrialStuInd").value),
+        default_grace_days: Number($("stGraceDays").value)
+      });
+      setStatus("Đã lưu cấu hình Liên hệ, Ngân hàng & Dùng thử!", "ok");
+      await verifyAndLoadAll();
+    } catch (err) { setStatus("Lỗi lưu cấu hình: " + err.message, "err"); }
+  });
+
+  $("btnPreviewQr").addEventListener("click", () => {
+    const bin = $("stBankBin").value.trim();
+    const acc = $("stBankAcc").value.trim();
+    const owner = $("stBankOwner").value.trim();
+    if (!bin || !acc) { $("qrPreviewBox").textContent = "Vui lòng nhập Mã ngân hàng và Số tài khoản trước."; return; }
+    const url = `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acc)}-compact2.png?amount=490000&addInfo=ES%20THCS01%20DH2612&accountName=${encodeURIComponent(owner)}`;
+    $("qrPreviewBox").innerHTML = `<img src="${url}" alt="VietQR mẫu" style="max-width:220px;border:1px solid #cbd5e1;border-radius:8px" />`;
   });
 }
 
-bindEvents();
-refreshAll();
+function boot() {
+  $("saCloudUrl").value = readCloudUrl();
+  state.cloudUrl = readCloudUrl();
+  state.token = localStorage.getItem(JWT_KEY) || sessionStorage.getItem("es_cloud_jwt") || "";
+  initEvents();
+  if (state.token) verifyAndLoadAll();
+  else showLoggedOut("Vui lòng đăng nhập tài khoản SuperAdmin ngay bên dưới.");
+}
+
+boot();

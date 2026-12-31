@@ -1,194 +1,294 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EduShield v9.0 — Quản trị Hệ thống Đa trường (SuperAdmin)</title>
-  <link rel="stylesheet" href="./shared/ui.css">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EduShield v9.0 — SuperAdmin Chủ Nền Tảng (SaaS)</title>
   <style>
-    .sa-wrap{max-width:1280px;margin:0 auto;padding:18px 16px 40px}
-    .sa-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;background:#0f172a;color:#f8fafc;padding:14px 18px;border-radius:14px;margin-bottom:16px}
-    .sa-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-    .sa-tab{border:1px solid #cbd5e1;background:#fff;color:#0f172a;padding:9px 14px;border-radius:10px;font-weight:600;cursor:pointer}
-    .sa-tab.active{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
-    .sa-pane{display:none}.sa-pane.active{display:block}
-    .sa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
-    .sa-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;box-shadow:0 1px 3px rgba(15,23,42,.06)}
-    .sa-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:10px}
-    .sa-field label{display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px}
-    .sa-field input,.sa-field select{width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px}
-    .sa-checks{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 12px}
-    .sa-checks label{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer}
-    .sa-btn{background:#1d4ed8;color:#fff;border:0;padding:9px 14px;border-radius:8px;font-weight:600;cursor:pointer}
-    .sa-btn.sec{background:#475569}.sa-btn.ok{background:#047857}
-    .sa-table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
-    .sa-table th,.sa-table td{border-bottom:1px solid #e2e8f0;padding:8px 6px;text-align:left;vertical-align:top}
-    .sa-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
-    .b-allow{background:#dcfce7;color:#166534}.b-deny{background:#fee2e2;color:#991b1b}
-    .b-pilot{background:#fef3c7;color:#92400e}.b-inherit{background:#e2e8f0;color:#334155}
-    .sa-status{padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:12px;display:none}
-    .sa-status.show{display:block}.sa-status.ok{background:#dcfce7;color:#166534}.sa-status.err{background:#fee2e2;color:#991b1b}
+    :root { --ink:#0f172a; --muted:#475569; --pri:#0284c7; --ok:#16a34a; --warn:#d97706; --err:#dc2626; --bd:#cbd5e1; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:#f1f5f9; color:var(--ink); }
+    .topbar { background:linear-gradient(90deg,#0f172a,#1e293b); color:#fff; padding:12px 20px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:3px solid #f59e0b; }
+    .topbar h1 { margin:0; font-size:18px; display:flex; align-items:center; gap:8px; }
+    .badge-sa { background:#f59e0b; color:#0f172a; font-size:11px; padding:2px 8px; border-radius:99px; font-weight:800; }
+    .wrap { max-width:1280px; margin:0 auto; padding:18px 16px 60px; }
+    .auth-box { max-width:560px; margin:32px auto; background:#fff; border:1px solid var(--bd); border-radius:14px; padding:22px; box-shadow:0 10px 30px rgba(15,23,42,.08); }
+    .auth-box h2 { margin:0 0 6px; font-size:20px; }
+    .auth-box p { margin:0 0 14px; color:var(--muted); font-size:13px; }
+    label { display:block; font-size:12px; font-weight:700; color:var(--muted); margin:10px 0 4px; }
+    input, select, textarea { width:100%; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; font:inherit; background:#fff; }
+    textarea { min-height:76px; font-family:inherit; }
+    button { padding:8px 14px; border:0; border-radius:8px; font:600 13px/1.2 inherit; cursor:pointer; background:var(--pri); color:#fff; }
+    button.sec { background:#334155; }
+    button.ok { background:var(--ok); }
+    button.warn { background:var(--warn); color:#fff; }
+    button.err { background:var(--err); color:#fff; }
+    button.sm { padding:5px 9px; font-size:12px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+    .status { padding:10px 14px; border-radius:8px; font-size:13px; margin:12px 0; background:#e2e8f0; }
+    .status.ok { background:#dcfce7; color:#166534; }
+    .status.err { background:#fee2e2; color:#991b1b; }
+    .tabs { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 14px; }
+    .tab { background:#e2e8f0; color:#0f172a; }
+    .tab.active { background:#0f172a; color:#fff; }
+    .panel { display:none; background:#fff; border:1px solid var(--bd); border-radius:12px; padding:16px; }
+    .panel.active { display:block; }
+    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin-bottom:16px; }
+    .kpi { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:14px; }
+    .kpi .v { font-size:24px; font-weight:800; color:#0f172a; }
+    .kpi .l { font-size:12px; color:var(--muted); }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } }
+    .card { border:1px solid #e2e8f0; border-radius:10px; padding:14px; background:#f8fafc; }
+    .card h3 { margin:0 0 8px; font-size:15px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:10px; }
+    th, td { border-bottom:1px solid #e2e8f0; padding:8px; text-align:left; vertical-align:top; }
+    th { background:#f8fafc; font-size:12px; color:var(--muted); }
+    .pill { display:inline-block; padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700; }
+    .pill.ACTIVE { background:#dcfce7; color:#166534; }
+    .pill.TRIAL { background:#dbeafe; color:#1e40af; }
+    .pill.GRACE { background:#fef3c7; color:#92400e; }
+    .pill.EXPIRED, .pill.SUSPENDED, .pill.DUP { background:#fee2e2; color:#991b1b; }
+    .hidden { display:none !important; }
+    pre.slip { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; white-space:pre-wrap; font-size:12px; }
   </style>
 </head>
 <body>
-  <script src="./shared/v90-portal-bar.js"></script>
-<div class="sa-wrap">
-  <div class="sa-top">
-    <div>
-      <div style="font-size:18px;font-weight:700">EduShield v9.0 — Trung tâm Quản trị Đa trường (SuperAdmin)</div>
-      <div id="saIdentity" style="font-size:12px;color:#cbd5e1;margin-top:2px">Chưa kết nối Cloud Core</div>
-    </div>
-    <div style="display:flex;gap:8px;align-items:center">
-      <a href="./index.html" class="sa-btn sec" style="text-decoration:none">Về Cổng chính</a>
-      <button id="btnSaRefresh" class="sa-btn ok" type="button">Tải lại dữ liệu</button>
+  <div class="topbar">
+    <h1><span>EduShield SuperAdmin</span><span class="badge-sa">CHỦ NỀN TẢNG SaaS</span></h1>
+    <div class="row" style="margin:0">
+      <span id="saWho" style="font-size:13px;opacity:.9">Chưa đăng nhập</span>
+      <button id="btnSaRefresh" class="sm sec hidden">Tải lại dữ liệu</button>
+      <button id="btnSaLogout" class="sm err hidden">Đăng xuất</button>
     </div>
   </div>
 
-  <div id="saStatus" class="sa-status"></div>
+  <div class="wrap">
+    <div id="saStatus" class="status">Sẵn sàng. Vui lòng đăng nhập tài khoản SuperAdmin ngay bên dưới.</div>
 
-  <div class="sa-tabs">
-    <button class="sa-tab active" data-pane="paneSchools" type="button">1. Đa trường & Liên cấp</button>
-    <button class="sa-tab" data-pane="paneCampuses" type="button">2. Điểm trường (CS1/CS2)</button>
-    <button class="sa-tab" data-pane="paneFeatures" type="button">3. Ma trận 12 Tính năng 4 tầng</button>
-    <button class="sa-tab" data-pane="paneAccounts" type="button">4. Tài khoản & Mã Reset 1 lần</button>
-  </div>
+    <section id="saLoginGate" class="auth-box">
+      <h2>Đăng nhập Cổng SuperAdmin Độc lập</h2>
+      <p>Khu vực quản trị đơn vị sử dụng, thời hạn, gia hạn VietQR, yêu cầu đăng ký và gói chức năng — tách biệt hoàn toàn với Cổng nhà trường.</p>
+      <label for="saCloudUrl">URL Cloud Core v9.0</label>
+      <input id="saCloudUrl" placeholder="https://edushield-cloud-core.onrender.com" />
 
-  <section id="paneSchools" class="sa-pane active">
-    <div class="sa-grid">
-      <div class="sa-card">
-        <h3 style="margin-top:0">Khởi tạo Trường mới (Đơn cấp / Liên cấp 1–3 bậc)</h3>
-        <form id="frmCreateSchool">
-          <div class="sa-row">
-            <div class="sa-field"><label>Mã trường (*)</label><input id="inpSchCode" required placeholder="VD: PTCS_MINHDUC"></div>
-            <div class="sa-field"><label>Tên trường (*)</label><input id="inpSchName" required placeholder="VD: Trường TH&THCS Minh Đức"></div>
-          </div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Mã Sở / Tỉnh (prov_id)</label><input id="inpProvId" placeholder="VD: 31"></div>
-            <div class="sa-field"><label>Mã Phòng / Xã (ward_id)</label><input id="inpWardId" placeholder="VD: HA01"></div>
-            <div class="sa-field"><label>Tên Điểm chính (CS1)</label><input id="inpMainCampus" value="Cơ sở chính"></div>
-          </div>
-          <div style="font-size:12px;font-weight:700;color:#334155">Tích chọn cấp học của trường:</div>
-          <div class="sa-checks">
-            <label><input type="checkbox" name="schLevel" value="PRIMARY"> Tiểu học (Khối 1–5, TT27)</label>
-            <label><input type="checkbox" name="schLevel" value="LOWER_SECONDARY" checked> THCS (Khối 6–9, TT22)</label>
-            <label><input type="checkbox" name="schLevel" value="UPPER_SECONDARY"> THPT (Khối 10–12, TT22)</label>
-          </div>
-          <div class="sa-checks">
-            <label><input type="checkbox" id="chkCrossCampus"> Cho phép điều động coi thi liên điểm trường</label>
-            <label><input type="checkbox" id="chkCrossLevel"> Cho phép điều động coi thi liên cấp</label>
-          </div>
-          <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px">Định mức Giám thị linh hoạt (Adaptive Duty Guard):</div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Phòng nhỏ &le; (HS)</label><input id="inpSmallMax" type="number" min="1" max="30" value="12"></div>
-            <div class="sa-field"><label>Số GT phòng nhỏ</label><input id="inpSmallCnt" type="number" min="1" max="3" value="1"></div>
-            <div class="sa-field"><label>Số GT phòng chuẩn</label><input id="inpStdCnt" type="number" min="1" max="3" value="2"></div>
-            <div class="sa-field"><label>Phòng lớn &ge; (HS)</label><input id="inpLargeMin" type="number" min="15" max="60" value="31"></div>
-            <div class="sa-field"><label>Số GT phòng lớn</label><input id="inpLargeCnt" type="number" min="1" max="3" value="3"></div>
-          </div>
-          <button class="sa-btn" type="submit">Tạo trường mới</button>
-        </form>
+      <div class="tabs" id="saLoginTabs" style="margin-top:14px">
+        <button class="tab active" data-ltab="fb">Đăng nhập Firebase SuperAdmin</button>
+        <button class="tab" data-ltab="v90">Đăng nhập SuperAdmin v9.0</button>
       </div>
-      <div class="sa-card">
-        <h3 style="margin-top:0">Danh sách Trường đang vận hành</h3>
-        <table class="sa-table"><thead><tr><th>Mã &amp; Tên</th><th>Cấp học &amp; Khối</th><th>Định mức GT</th><th>Điểm</th></tr></thead><tbody id="tbSchools"></tbody></table>
-      </div>
-    </div>
-  </section>
 
-  <section id="paneCampuses" class="sa-pane">
-    <div class="sa-grid">
-      <div class="sa-card">
-        <h3 style="margin-top:0">Thêm / Cập nhật Điểm trường</h3>
-        <form id="frmCampus">
-          <div class="sa-field" style="margin-bottom:10px"><label>Chọn Trường</label><select id="selCampusSchool"></select></div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Mã điểm (*)</label><input id="inpCampId" required placeholder="VD: CS2"></div>
-            <div class="sa-field"><label>Tên điểm trường (*)</label><input id="inpCampName" required placeholder="VD: Điểm lẻ Khu B"></div>
-          </div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Địa chỉ</label><input id="inpCampAddr" placeholder="Địa chỉ điểm trường"></div>
-            <div class="sa-field"><label>Thứ tự</label><input id="inpCampOrder" type="number" min="0" value="1"></div>
-          </div>
-          <div class="sa-checks"><label><input type="checkbox" id="chkCampMain"> Đặt làm Điểm chính</label></div>
-          <button class="sa-btn" type="submit">Lưu điểm trường</button>
-        </form>
-      </div>
-      <div class="sa-card">
-        <h3 style="margin-top:0">Điểm trường của Trường đang chọn</h3>
-        <table class="sa-table"><thead><tr><th>Mã</th><th>Tên điểm trường</th><th>Địa chỉ</th><th>Vai trò</th></tr></thead><tbody id="tbCampuses"></tbody></table>
-      </div>
-    </div>
-  </section>
-
-  <section id="paneFeatures" class="sa-pane">
-    <div class="sa-grid">
-      <div class="sa-card">
-        <h3 style="margin-top:0">Gán quyền Tính năng 4 tầng (Sở &rarr; Phòng/Xã &rarr; Trường &rarr; GV)</h3>
-        <form id="frmFeatureRule">
-          <div class="sa-row">
-            <div class="sa-field"><label>Tầng áp dụng</label><select id="selFfScope"><option value="PROVINCE">PROVINCE (Sở GD&amp;ĐT)</option><option value="WARD">WARD (Phòng / Xã)</option><option value="SCHOOL">SCHOOL (Trường)</option><option value="USER">USER (Cá nhân GV)</option></select></div>
-            <div class="sa-field"><label>Mã đối tượng (scope_id)</label><input id="inpFfScopeId" required placeholder="prov_id / ward_id / school_id / uid"></div>
-          </div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Trường liên kết (bắt buộc cho SCHOOL/USER)</label><select id="selFfSchool"></select></div>
-            <div class="sa-field"><label>Tính năng</label><select id="selFfKey"></select></div>
-          </div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Trạng thái</label><select id="selFfState"><option value="ALLOW">ALLOW (Bật)</option><option value="DENY">DENY (Khóa cứng)</option><option value="ALLOW_PILOT">ALLOW_PILOT (Mở thí điểm cá nhân)</option><option value="INHERIT">INHERIT (Kế thừa cấp trên)</option></select></div>
-            <div class="sa-field"><label>Ghi chú kiểm toán</label><input id="inpFfNote" placeholder="VD: Thi diem to Toan"></div>
-          </div>
-          <button class="sa-btn" type="submit">Lưu luật phân quyền</button>
-        </form>
-        <hr style="margin:16px 0;border:0;border-top:1px solid #e2e8f0">
-        <h4 style="margin:0 0 8px">Kiểm tra quyền hiệu lực thực tế</h4>
-        <div class="sa-row">
-          <div class="sa-field"><label>Trường</label><select id="selCheckSchool"></select></div>
-          <div class="sa-field"><label>UID Giáo viên (tùy chọn)</label><input id="inpCheckUid" placeholder="VD: u_gv01"></div>
+      <div id="ltab-fb">
+        <p style="margin:6px 0;font-size:12px;color:#475569">Dùng chính tài khoản Firebase SuperAdmin (Google hoặc Email) của thầy; hệ thống tự động đổi sang phiên JWT v9.0.</p>
+        <label>Email Firebase SuperAdmin</label>
+        <input id="saFbEmail" placeholder="email@gmail.com" />
+        <label>Mật khẩu Firebase</label>
+        <input id="saFbPw" type="password" placeholder="••••••••" />
+        <div class="row">
+          <button id="btnLoginFbEmail" class="ok">Đăng nhập Email Firebase</button>
+          <button id="btnLoginFbGoogle" class="sec">Đăng nhập Google SuperAdmin</button>
         </div>
-        <button id="btnCheckEff" class="sa-btn ok" type="button">Tra cứu quyền hiệu lực</button>
-        <div id="boxEffResult" style="margin-top:10px;font-size:12px"></div>
       </div>
-      <div class="sa-card">
-        <h3 style="margin-top:0">Các luật Feature Flags đang hiệu lực</h3>
-        <table class="sa-table"><thead><tr><th>Tầng</th><th>Đối tượng</th><th>Tính năng</th><th>Trạng thái</th></tr></thead><tbody id="tbFfRules"></tbody></table>
-      </div>
-    </div>
-  </section>
 
-  <section id="paneAccounts" class="sa-pane">
-    <div class="sa-grid">
-      <div class="sa-card">
-        <h3 style="margin-top:0">Khởi tạo tài khoản Admin trường / Giáo viên</h3>
-        <form id="frmCreateAccount">
-          <div class="sa-row">
-            <div class="sa-field"><label>Thuộc Trường</label><select id="selAccSchool"></select></div>
-            <div class="sa-field"><label>Họ tên</label><input id="inpAccName" required placeholder="Nguyễn Văn A"></div>
-          </div>
-          <div class="sa-row">
-            <div class="sa-field"><label>Email (*)</label><input id="inpAccEmail" type="email" required placeholder="admin@truong.edu.vn"></div>
-            <div class="sa-field"><label>Mật khẩu khởi tạo (*)</label><input id="inpAccPass" type="password" required minlength="8" placeholder="Tối thiểu 8 ký tự gồm chữ+số"></div>
-          </div>
-          <div class="sa-checks">
-            <label><input type="checkbox" name="accRole" value="sys_admin" checked> Admin trường</label>
-            <label><input type="checkbox" name="accRole" value="exam_board"> Hội đồng thi</label>
-            <label><input type="checkbox" name="accRole" value="dept_head"> Tổ trưởng CM</label>
-            <label><input type="checkbox" name="accRole" value="subject_teacher"> GV bộ môn</label>
-            <label><input type="checkbox" name="accRole" value="proctor"> Giám thị</label>
-          </div>
-          <button class="sa-btn" type="submit">Tạo tài khoản</button>
-        </form>
+      <div id="ltab-v90" class="hidden">
+        <label>Email hoặc Tên đăng nhập SuperAdmin</label>
+        <input id="saLoginId" placeholder="superadmin@edushield.vn" />
+        <label>Mật khẩu</label>
+        <input id="saLoginPw" type="password" placeholder="••••••••" />
+        <div class="row">
+          <button id="btnLoginV90" class="ok">Đăng nhập SuperAdmin</button>
+        </div>
       </div>
-      <div class="sa-card">
-        <h3 style="margin-top:0">Cấp mã đặt lại mật khẩu 1 lần (Lớp 2 — 30 phút)</h3>
-        <form id="frmAdminReset">
-          <div class="sa-field" style="margin-bottom:10px"><label>UID tài khoản cần cấp mã</label><input id="inpResetUid" required placeholder="VD: u_abc123"></div>
-          <button class="sa-btn ok" type="submit">Phát mã 8 ký tự (hiệu lực 30 phút)</button>
-        </form>
-        <div id="boxResetOut" style="margin-top:12px;font-size:13px"></div>
+
+      <details style="margin-top:14px">
+        <summary style="cursor:pointer;font-size:12px;color:#475569">Nâng cao: Dán trực tiếp JWT SuperAdmin</summary>
+        <label>Bearer JWT</label>
+        <input id="saManualJwt" type="password" placeholder="eyJ..." />
+        <div class="row"><button id="btnUseJwt" class="sm sec">Áp dụng JWT</button></div>
+      </details>
+    </section>
+
+    <main id="saWorkspace" class="hidden">
+      <div class="tabs" id="saTabs">
+        <button class="tab active" data-tab="overview">1. Tổng quan</button>
+        <button class="tab" data-tab="tenants">2. Đơn vị &amp; Thời hạn</button>
+        <button class="tab" data-tab="leads">3. Yêu cầu đăng ký (Leads)</button>
+        <button class="tab" data-tab="orders">4. Gia hạn &amp; Đối soát VietQR</button>
+        <button class="tab" data-tab="plans">5. Gói dịch vụ &amp; Hạn mức</button>
+        <button class="tab" data-tab="settings">6. Liên hệ, Ngân hàng &amp; Dùng thử</button>
       </div>
-    </div>
-  </section>
-</div>
-<script type="module" src="./shared/v90-superadmin.js"></script>
+
+      <section class="panel active" id="tab-overview">
+        <div class="kpis" id="ovKpis"></div>
+        <div class="grid2">
+          <div class="card">
+            <h3>Đơn vị sắp hết hạn (≤ 15 ngày) hoặc quá hạn</h3>
+            <div id="ovExpiringList">Đang tải...</div>
+          </div>
+          <div class="card">
+            <h3>Nhật ký kiểm toán SuperAdmin gần nhất</h3>
+            <div id="ovAuditList">Đang tải...</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="tab-tenants">
+        <div class="grid2">
+          <div class="card">
+            <h3>Cấp mới Đơn vị sử dụng (Tổ chức / Cá nhân)</h3>
+            <div class="grid2">
+              <div><label>Loại hình</label><select id="ntType"><option value="ORGANIZATION">Tổ chức (Trường/Trung tâm)</option><option value="INDIVIDUAL">Cá nhân (Giáo viên)</option></select></div>
+              <div><label>Gói dịch vụ</label><select id="ntPlan"></select></div>
+              <div><label>Tên đơn vị / Giáo viên</label><input id="ntName" placeholder="VD: Trường THCS Lê Lợi" /></div>
+              <div><label>Mã đơn vị (để trống tự sinh)</label><input id="ntCode" placeholder="VD: THCS-LELOI" /></div>
+              <div><label>Trạng thái khởi tạo</label><select id="ntStatus"><option value="TRIAL">TRIAL (Dùng thử)</option><option value="ACTIVE">ACTIVE (Chính thức)</option></select></div>
+              <div><label>Số ngày được sử dụng</label><input id="ntDays" type="number" value="14" /></div>
+              <div><label>Hạn mức học sinh</label><input id="ntMaxStu" type="number" value="50" /></div>
+              <div><label>Người liên hệ</label><input id="ntContactName" placeholder="Họ tên đầu mối" /></div>
+              <div><label>SĐT / Zalo đầu mối</label><input id="ntPhone" placeholder="09xxxxxxxx" /></div>
+              <div><label>Email Admin đầu mối</label><input id="ntEmail" placeholder="admin@truong.edu.vn" /></div>
+            </div>
+            <div class="row"><button id="btnCreateTenant" class="ok">Tạo đơn vị &amp; Sinh phiếu bàn giao</button></div>
+            <div id="handoverBox" class="hidden" style="margin-top:10px">
+              <pre id="handoverSlip" class="slip"></pre>
+              <button id="btnCopySlip" class="sm sec">Copy phiếu bàn giao gửi Zalo</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Bật/Tắt Chức năng lẻ &amp; Cấp mã Reset Admin đầu mối</h3>
+            <label>Chọn đơn vị</label>
+            <select id="ffSchoolSel"></select>
+            <div class="grid2">
+              <div><label>Tính năng</label><select id="ffFeatureSel"></select></div>
+              <div><label>Trạng thái</label><select id="ffEnabled"><option value="true">BẬT (Cho phép dùng)</option><option value="false">TẮT (Khóa chức năng)</option></select></div>
+            </div>
+            <div class="row"><button id="btnSaveFeature" class="sec">Áp dụng chức năng cho đơn vị</button></div>
+            <hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0" />
+            <div class="grid2">
+              <div><label>UID tài khoản cần cấp mã Reset (30 phút)</label><input id="inpResetUid" placeholder="VD: adm-xxxxxxxx" /></div>
+              <div style="display:flex;align-items:end"><button id="btnIssueReset" class="warn">Cấp mã Reset 1 lần</button></div>
+            </div>
+            <div id="resetOut" style="margin-top:8px;font-size:13px;font-weight:600"></div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:16px">
+          <select id="fltTenantType" style="width:auto"><option value="ALL">Tất cả loại hình</option><option value="ORGANIZATION">Chỉ Tổ chức</option><option value="INDIVIDUAL">Chỉ Cá nhân</option></select>
+          <select id="fltTenantStatus" style="width:auto"><option value="ALL">Tất cả trạng thái</option><option value="TRIAL">Đang dùng thử</option><option value="ACTIVE">Đang hoạt động</option><option value="EXPIRING">Sắp hết hạn ≤ 15 ngày</option><option value="EXPIRED">Quá hạn / Ân hạn</option><option value="SUSPENDED">Đang tạm khóa</option></select>
+          <input id="fltTenantSearch" style="max-width:260px" placeholder="Tìm theo tên, mã đơn vị, SĐT..." />
+        </div>
+        <div style="overflow:auto">
+          <table>
+            <thead><tr><th>Đơn vị &amp; Liên hệ</th><th>Loại / Gói</th><th>Thời hạn &amp; Ngày còn lại</th><th>Hạn mức</th><th>Thao tác Gia hạn / Khóa</th></tr></thead>
+            <tbody id="tenantsTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="tab-leads">
+        <p style="margin:0 0 10px;color:#475569">Yêu cầu đăng ký từ trang công khai <code>/portal/dang-ky.html</code>. Hệ thống tự động gắn cảnh báo đỏ nếu SĐT, Email hoặc tên trường đã từng dùng thử trước đây.</p>
+        <div style="overflow:auto">
+          <table>
+            <thead><tr><th>Đơn vị / Cá nhân</th><th>Liên hệ</th><th>Cảnh báo trùng Trial</th><th>Trạng thái</th><th>Duyệt linh hoạt (Ngày / HS)</th></tr></thead>
+            <tbody id="leadsTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="tab-orders">
+        <p style="margin:0 0 10px;color:#475569">Kiểm tra tiền đã về ngân hàng theo nội dung chuyển khoản rồi bấm <b>Xác nhận thu tiền &amp; Cộng hạn</b> — hệ thống tự cộng dồn ngày và mở trạng thái <code>ACTIVE</code>.</p>
+        <div style="overflow:auto">
+          <table>
+            <thead><tr><th>Mã đơn / Đơn vị</th><th>Gói &amp; Ngày cộng</th><th>Số tiền &amp; Nội dung CK</th><th>Trạng thái</th><th>Đối soát</th></tr></thead>
+            <tbody id="ordersTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="tab-plans">
+        <div class="grid2">
+          <div class="card">
+            <h3>Thêm / Sửa Gói dịch vụ mẫu</h3>
+            <div class="grid2">
+              <div><label>Mã gói</label><input id="plCode" placeholder="VD: SCHOOL_STD" /></div>
+              <div><label>Tên gói</label><input id="plName" placeholder="Trường học Tiêu chuẩn" /></div>
+              <div><label>Áp dụng cho</label><select id="plType"><option value="ORGANIZATION">Tổ chức</option><option value="INDIVIDUAL">Cá nhân</option><option value="ANY">Cả hai</option></select></div>
+              <div><label>Giá / tháng (VNĐ)</label><input id="plPrice" type="number" value="490000" /></div>
+              <div><label>Số ngày mặc định</label><input id="plDays" type="number" value="365" /></div>
+              <div><label>Hạn mức học sinh</label><input id="plMaxStu" type="number" value="1500" /></div>
+              <div><label>Hạn mức giáo viên</label><input id="plMaxTea" type="number" value="120" /></div>
+              <div><label>Hạn mức điểm trường</label><input id="plMaxCamp" type="number" value="2" /></div>
+            </div>
+            <label>Danh sách mã chức năng (phân cách bởi dấu phẩy)</label>
+            <input id="plFeatures" placeholder="QUESTION_BANK_3TIER, STUDENT_BANK_ROLLOVER, MATRIX_SPEC_BUILDER" />
+            <label>Mô tả gói</label>
+            <textarea id="plDesc"></textarea>
+            <div class="row"><button id="btnSavePlan" class="ok">Lưu Gói dịch vụ</button></div>
+          </div>
+          <div class="card">
+            <h3>Danh sách Gói đang lưu</h3>
+            <div id="plansList"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="tab-settings">
+        <div class="grid2">
+          <div class="card">
+            <h3>1. Thông tin Chủ nền tảng &amp; Kênh liên hệ</h3>
+            <label>Tên nền tảng / Đơn vị cung cấp</label><input id="stProviderName" />
+            <label>Người phụ trách / Tư vấn</label><input id="stContactPerson" />
+            <div class="grid2">
+              <div><label>Số điện thoại Hotline</label><input id="stHotline" placeholder="09xxxxxxxx" /></div>
+              <div><label>Số Zalo hoặc Link Zalo</label><input id="stZalo" placeholder="09xxxxxxxx hoặc https://zalo.me/..." /></div>
+            </div>
+            <div class="grid2">
+              <div><label>Email tiếp nhận đăng ký &amp; chứng từ</label><input id="stEmail" placeholder="lienhe@edushield.vn" /></div>
+              <div><label>Khung giờ hỗ trợ</label><input id="stHours" /></div>
+            </div>
+            <div class="grid2">
+              <div><label>Địa chỉ liên hệ</label><input id="stAddress" /></div>
+              <div><label>Mã số thuế (nếu xuất hóa đơn)</label><input id="stTax" /></div>
+            </div>
+            <label>Thông báo chung hiển thị cho các đơn vị (Broadcast)</label>
+            <input id="stBanner" placeholder="VD: Lịch bảo trì định kỳ Chủ nhật 22:00 - 22:30" />
+          </div>
+
+          <div class="card">
+            <h3>2. Tài khoản Ngân hàng &amp; Quy tắc Dùng thử (TRIAL)</h3>
+            <div class="grid2">
+              <div><label>Mã Ngân hàng VietQR (MB, VCB, TCB, BIDV, ACB, VPB...)</label><input id="stBankBin" /></div>
+              <div><label>Tên Ngân hàng</label><input id="stBankName" /></div>
+              <div><label>Số tài khoản nhận tiền</label><input id="stBankAcc" placeholder="Nhập STK" /></div>
+              <div><label>Tên chủ tài khoản (IN HOA KHÔNG DẤU)</label><input id="stBankOwner" placeholder="NGUYEN VAN A" /></div>
+            </div>
+            <label>Mẫu nội dung chuyển khoản</label>
+            <input id="stMemoTpl" />
+            <label>Ghi chú hợp đồng / xuất hóa đơn cho trường công lập</label>
+            <textarea id="stInvoiceNote"></textarea>
+            <hr style="border:0;border-top:1px solid #cbd5e1;margin:12px 0" />
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+              <input id="stAutoTrialInd" type="checkbox" style="width:auto" />
+              <span>Tự động cấp Dùng thử cho <b>Cá nhân</b> khi SĐT &amp; Email chưa từng dùng thử</span>
+            </label>
+            <div class="grid2">
+              <div><label>Mặc định ngày Trial Tổ chức</label><input id="stTrialDaysOrg" type="number" /></div>
+              <div><label>Mặc định HS Trial Tổ chức</label><input id="stTrialStuOrg" type="number" /></div>
+              <div><label>Mặc định ngày Trial Cá nhân</label><input id="stTrialDaysInd" type="number" /></div>
+              <div><label>Mặc định HS Trial Cá nhân</label><input id="stTrialStuInd" type="number" /></div>
+            </div>
+            <label>Số ngày ân hạn sau hết hạn (GRACE — chỉ cho xuất báo cáo)</label>
+            <input id="stGraceDays" type="number" />
+            <div class="row">
+              <button id="btnSaveSettings" class="ok">Lưu toàn bộ Cấu hình</button>
+              <button id="btnPreviewQr" class="sec">Xem trước VietQR mẫu</button>
+            </div>
+            <div id="qrPreviewBox" style="margin-top:10px"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./shared/v90-superadmin.js?v=902"></script>
 </body>
 </html>

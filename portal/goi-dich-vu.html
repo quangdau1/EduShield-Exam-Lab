@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gói dịch vụ &amp; Gia hạn — EduShield v9.0</title>
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:#f1f5f9; color:#0f172a; }
+    .wrap { max-width:1060px; margin:0 auto; padding:18px 16px 50px; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media (max-width:860px){ .grid2 { grid-template-columns:1fr; } }
+    .card { background:#fff; border:1px solid #cbd5e1; border-radius:12px; padding:16px; margin-bottom:16px; }
+    label { display:block; font-size:12px; font-weight:700; color:#475569; margin:10px 0 4px; }
+    input, select { width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; }
+    button { margin-top:12px; padding:9px 14px; border:0; border-radius:8px; background:#0284c7; color:#fff; font:700 13px/1.2 inherit; cursor:pointer; }
+    .status { padding:10px 12px; border-radius:8px; background:#e2e8f0; margin-bottom:14px; }
+    .status.ok { background:#dcfce7; color:#166534; }
+    .status.err { background:#fee2e2; color:#991b1b; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { border-bottom:1px solid #e2e8f0; padding:8px; text-align:left; }
+  </style>
+</head>
+<body>
+  <script src="./shared/v90-portal-bar.js"></script>
+  <div class="wrap">
+    <h1 style="margin:0 0 10px;font-size:20px">Thông tin Gói dịch vụ &amp; Gia hạn Đơn vị</h1>
+    <div id="blStatus" class="status">Đang tải thông tin gói của đơn vị...</div>
+    <div class="grid2">
+      <div class="card">
+        <h3 style="margin:0 0 8px">Gói hiện tại của đơn vị</h3>
+        <div id="blSubInfo">-</div>
+        <hr style="border:0;border-top:1px solid #e2e8f0;margin:12px 0" />
+        <h4 style="margin:0 0 6px">Đầu mối hỗ trợ &amp; Xuất hóa đơn</h4>
+        <div id="blProviderInfo">-</div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 8px">Tạo yêu cầu Gia hạn / Nâng gói (VietQR)</h3>
+        <label>Chọn gói</label><select id="blPlan"></select>
+        <label>Chu kỳ gia hạn</label>
+        <select id="blMonths">
+          <option value="1">1 tháng (30 ngày)</option>
+          <option value="3">3 tháng (90 ngày)</option>
+          <option value="6">6 tháng (180 ngày)</option>
+          <option value="12" selected>12 tháng (365 ngày)</option>
+        </select>
+        <label>Ghi chú / Mã tham chiếu UNC (tùy chọn)</label>
+        <input id="blProof" placeholder="VD: Đã chuyển khoản lúc 10:15" />
+        <button id="btnCreateOrder">Tạo mã VietQR thanh toán</button>
+        <div id="blQrBox" style="margin-top:12px"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 8px">Lịch sử đơn gia hạn của đơn vị</h3>
+      <table><thead><tr><th>Mã đơn</th><th>Gói / Ngày</th><th>Số tiền</th><th>Nội dung CK</th><th>Trạng thái</th></tr></thead><tbody id="blOrders"></tbody></table>
+    </div>
+  </div>
+  <script type="module" src="./shared/v90-billing.js?v=902"></script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+import * as cloudClient from "./cloud-core-client.js";
+import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+function getBase() {
+  const fn = cloudClient.getCloudCoreConfig || cloudClient.loadCloudCoreConfig;
+  const cfg = typeof fn === "function" ? fn() : {};
+  return String(cfg.cloudUrl || DEFAULT_V7_CLOUD_URL || "").trim().replace(/\/+$/, "");
+}
+
+async function loadInfo() {
+  try {
+    const res = await fetch(getBase() + "/v1/public/platform-info", { cache: "no-store" });
+    const d = await res.json();
+    const zaloHref = d.zalo_contact ? (d.zalo_contact.startsWith("http") ? d.zalo_contact : "https://zalo.me/" + d.zalo_contact.replace(/[^0-9]/g, "")) : "";
+    $("contactBody").innerHTML = `
+      <div><b>${esc(d.provider_name || "EduShield")}</b></div>
+      <div>Phụ trách: ${esc(d.contact_person || "-")}</div>
+      <div>Hotline: ${d.hotline ? `<a href="tel:${esc(d.hotline)}"><b>${esc(d.hotline)}</b></a>` : "Chưa cập nhật"}</div>
+      <div>Zalo: ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank"><b>${esc(d.zalo_contact)}</b></a>` : "Chưa cập nhật"}</div>
+      <div>Email: ${d.support_email ? `<a href="mailto:${esc(d.support_email)}">${esc(d.support_email)}</a>` : "Chưa cập nhật"}</div>
+      <div>Giờ hỗ trợ: ${esc(d.support_hours || "-")}</div>
+      ${d.bank_account_no ? `<hr style="border:0;border-top:1px solid #e2e8f0;margin:10px 0"/><div><b>Thanh toán:</b> ${esc(d.bank_name)} (${esc(d.bank_bin)})<br/>STK: <b>${esc(d.bank_account_no)}</b><br/>Chủ TK: ${esc(d.bank_account_name)}</div>` : ""}
+      ${d.invoice_note ? `<p style="font-size:12px;color:#475569;margin-top:8px">${esc(d.invoice_note)}</p>` : ""}
+    `;
+    const plans = d.plans || [];
+    $("rgPlan").innerHTML = plans.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)}</option>`).join("");
+    $("publicPlans").innerHTML = plans.map(p => `
+      <div style="border-bottom:1px solid #e2e8f0;padding:8px 0">
+        <b>${esc(p.plan_name)}</b> — <b>${p.price_monthly_vnd > 0 ? Number(p.price_monthly_vnd).toLocaleString("vi-VN") + " đ/tháng" : "Miễn phí dùng thử"}</b><br/>
+        <small>Tối đa ${p.max_students} HS • ${esc(p.description)}</small>
+      </div>
+    `).join("");
+  } catch (e) {
+    $("contactBody").textContent = "Không tải được thông tin liên hệ: " + e.message;
+  }
+}
+
+$("rgType").addEventListener("change", () => {
+  $("lblOrgName").textContent = $("rgType").value === "INDIVIDUAL" ? "Họ tên Giáo viên / Lớp dạy" : "Tên Trường / Trung tâm";
+});
+
+$("btnSubmitReg").addEventListener("click", async () => {
+  const box = $("rgResult");
+  box.innerHTML = "<div class='status'>Đang gửi đăng ký...</div>";
+  try {
+    const res = await fetch(getBase() + "/v1/public/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        tenant_type: $("rgType").value,
+        desired_plan_code: $("rgPlan").value,
+        org_name: $("rgOrgName").value.trim(),
+        prov_id: $("rgProv").value.trim(),
+        expected_students: Number($("rgStu").value),
+        contact_name: $("rgContact").value.trim(),
+        contact_phone: $("rgPhone").value.trim(),
+        contact_email: $("rgEmail").value.trim(),
+        note: $("rgNote").value.trim()
+      })
+    });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || ("HTTP " + res.status));
+    if (out.mode === "AUTO_ACTIVATED") {
+      box.innerHTML = `<div class="status ok"><b>Kích hoạt dùng thử Cá nhân thành công!</b> Bạn có thể đăng nhập ngay bằng thông tin dưới đây:</div><pre>${esc(out.handover_slip)}</pre><a href="./v90-center.html" style="display:inline-block;margin-top:8px;font-weight:700">→ Vào Trung tâm v9.0 đăng nhập ngay</a>`;
+    } else {
+      box.innerHTML = `<div class="status ${out.duplicate_blocked_auto_trial ? "warn" : "ok"}"><b>${esc(out.message)}</b></div>`;
+    }
+  } catch (e) {
+    box.innerHTML = `<div class="status err">Lỗi gửi đăng ký: ${esc(e.message)}</div>`;
+  }
+});
+
+loadInfo();

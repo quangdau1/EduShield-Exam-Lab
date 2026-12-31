@@ -4,6 +4,8 @@ import { createAsyncGradingPool, createEssayReconciler } from "./workers/grading
 import { createQueueGate, normalizeQueuePolicy } from "./queue-gate.js";
 import { createPlatformService } from "./modules/platform/service.js";
 import { handlePlatformRoutes } from "./modules/platform/routes.js";
+import { createSaasService } from "./modules/saas/service.js";
+import { handlePublicSaasRoutes, handleSaasRoutes } from "./modules/saas/routes.js";
 import { createAuthService } from "./modules/auth/service.js";
 import { handlePublicAuthRoutes, handleProtectedAuthRoutes } from "./modules/auth/routes.js";
 import { createStudentBankService } from "./modules/student-bank/service.js";
@@ -141,6 +143,7 @@ export function createCloudCoreServer({
   const queueGate = createQueueGate({ secret: jwtSecret });
   const platformService = createPlatformService({ pgPool: store && store.pool ? store.pool : null });
   const authService = createAuthService({ pgPool: store && store.pool ? store.pool : null, resetPepper: jwtSecret, onDeliverOtp });
+  const saasService = createSaasService({ pgPool: store && store.pool ? store.pool : null, platformService, authService });
   const studentBankService = createStudentBankService({ pgPool: store && store.pool ? store.pool : null });
   const matrixService = createMatrixService({ pgPool: store && store.pool ? store.pool : null });
   const regradeService = createRegradeService({ pgPool: store && store.pool ? store.pool : null });
@@ -277,6 +280,7 @@ export function createCloudCoreServer({
 
       // ---- 0a. v9.0 Module #02: Dang nhap 1 cua & Quen mat khau 2 lop (Public Auth) ----
     if (p === "/v1/auth/login" || p === "/v1/auth/forgot-password/request" || p === "/v1/auth/forgot-password/confirm") {
+      if (await handlePublicSaasRoutes({ req, m, p, sendJson, saasService })) return;
       const handled = await handlePublicAuthRoutes({ req, res, m, p, sendJson, authService, platformService, store, jwtSecret, failLimiter });
       if (handled) return;
     }
@@ -640,6 +644,7 @@ export function createCloudCoreServer({
     }
     // v9.0 Module #01: Platform Multi-School, Inter-Level, Campuses & 4-Tier Feature Flags
     if (p.startsWith("/v1/platform/")) {
+      if (await handleSaasRoutes({ req, m, p, ctx, sendJson, saasService })) return;
       const handled = await handlePlatformRoutes({ req, m, p, url, ctx, sendJson, platformService, store });
       if (handled) return;
     }

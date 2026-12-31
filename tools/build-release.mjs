@@ -125,6 +125,8 @@ const syntaxTargets = [
   "portal/shared/v90-login-gateway.js",
   "portal/shared/v90-superadmin.js",
   "portal/shared/v90-center.js",
+  "portal/shared/v90-register.js",
+  "portal/shared/v90-billing.js",
   "tests/stage_v87_root_integrity_gate.mjs",
   "tests/stage_v87_multidevice_browser_gate.mjs"
 ];
