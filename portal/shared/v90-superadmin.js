@@ -1,6 +1,15 @@
-// EduShield v9.0 — Standalone SuperAdmin SaaS Portal Controller
+// EduShield v9.0 — Standalone SuperAdmin SaaS Portal Controller (Checkbox Feature Groups + Separated VietQR Pricing)
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
+import {
+  ALL_FEATURES,
+  FEATURE_PRESETS,
+  renderFeatureCheckboxesHtml,
+  renderFeatureBadgesHtml,
+  getCheckedFeatureKeys,
+  setCheckedFeatureKeys,
+  bindGroupToggleButtons
+} from "./v90-feature-catalog.js";
 
 const FIREBASE_CONFIG = {
         apiKey: "AIzaSyA4WGe5Yj2RZekhSLVuOIWwcs4WARjQmpU",
@@ -24,8 +33,7 @@ const state = {
   leads: [],
   orders: [],
   plans: [],
-  settings: null,
-  catalog: []
+  settings: null
 };
 
 function readCloudUrl() {
@@ -53,6 +61,10 @@ function fmtDate(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
   return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("vi-VN");
+}
+
+function tenantTypeLabel(t) {
+  return t === "INDIVIDUAL" ? "Cá nhân (GV)" : (t === "ANY" ? "Cả hai" : "Tổ chức (Trường)");
 }
 
 async function api(method, pathUrl, body, withAuth = true) {
@@ -109,14 +121,13 @@ async function verifyAndLoadAll() {
     state.me = u;
     showLoggedIn();
 
-    const [ov, tn, ld, od, pl, st, cat] = await Promise.all([
+    const [ov, tn, ld, od, pl, st] = await Promise.all([
       api("GET", "/v1/platform/saas/overview"),
       api("GET", "/v1/platform/saas/tenants"),
       api("GET", "/v1/platform/saas/leads"),
       api("GET", "/v1/platform/saas/orders"),
       api("GET", "/v1/platform/saas/plans"),
-      api("GET", "/v1/platform/saas/settings"),
-      api("GET", "/v1/platform/features/catalog").catch(() => ({ catalog: [] }))
+      api("GET", "/v1/platform/saas/settings")
     ]);
     state.overview = ov.overview;
     state.tenants = tn.tenants || [];
@@ -124,7 +135,6 @@ async function verifyAndLoadAll() {
     state.orders = od.orders || [];
     state.plans = pl.plans || [];
     state.settings = st.settings || {};
-    state.catalog = cat.catalog || cat.features || [];
 
     renderOverview();
     renderTenants();
@@ -132,6 +142,7 @@ async function verifyAndLoadAll() {
     renderOrders();
     renderPlans();
     renderSettings();
+    await loadSelectedTenantFeatures();
     setStatus(`Đã đồng bộ SuperAdmin SaaS (${state.tenants.length} đơn vị, ${state.leads.length} yêu cầu, ${state.orders.length} đơn gia hạn)`, "ok");
   } catch (err) {
     if (/401|403|UNAUTHORIZED|SUPER_ADMIN/i.test(err.message)) {
@@ -167,13 +178,49 @@ function renderOverview() {
     : "<p style='color:#64748b'>Chưa có nhật ký.</p>";
 }
 
+function syncNewTenantPlanDropdown() {
+  const tType = $("ntType").value;
+  const matching = state.plans.filter(p => p.tenant_type === tType || p.tenant_type === "ANY");
+  const list = matching.length ? matching : state.plans;
+  $("ntPlan").innerHTML = list.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} (${p.default_days}d / ${p.max_students} HS — ${p.price_monthly_vnd > 0 ? fmtVnd(p.price_monthly_vnd) + "/tháng" : "Dùng thử"})</option>`).join("");
+  syncNewTenantDefaultsFromPlan();
+}
+
+function syncNewTenantDefaultsFromPlan() {
+  const p = state.plans.find(x => x.plan_code === $("ntPlan").value);
+  if (!p) return;
+  $("ntStatus").value = p.is_trial ? "TRIAL" : "ACTIVE";
+  $("ntDays").value = p.default_days;
+  $("ntMaxStu").value = p.max_students;
+}
+
+async function loadSelectedTenantFeatures() {
+  const sid = $("ffSchoolSel").value;
+  const grid = $("tenantFeaturesGrid");
+  if (!grid) return;
+  if (!sid) {
+    grid.innerHTML = renderFeatureCheckboxesHtml("tf", []);
+    bindGroupToggleButtons(grid);
+    return;
+  }
+  try {
+    const out = await api("GET", "/v1/platform/features/effective?school_id=" + encodeURIComponent(sid));
+    const enabledKeys = out.effective_features || [];
+    grid.innerHTML = renderFeatureCheckboxesHtml("tf", enabledKeys);
+    bindGroupToggleButtons(grid);
+  } catch {
+    const t = state.tenants.find(x => x.school_id === sid);
+    const p = t ? state.plans.find(x => x.plan_code === t.plan_code) : null;
+    grid.innerHTML = renderFeatureCheckboxesHtml("tf", p ? p.feature_keys_json : []);
+    bindGroupToggleButtons(grid);
+  }
+}
+
 function renderTenants() {
-  $("ntPlan").innerHTML = state.plans.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} (${p.default_days}d / ${p.max_students} HS)</option>`).join("");
-  $("ffSchoolSel").innerHTML = state.tenants.map(t => `<option value="${esc(t.school_id)}">${esc(t.school_name)} (${esc(t.school_code)})</option>`).join("");
-  const catList = Array.isArray(state.catalog) && state.catalog.length
-    ? state.catalog.map(c => typeof c === "string" ? { key: c, label: c } : { key: c.key || c.feature_key, label: c.label || c.name || c.key })
-    : ["QUESTION_BANK_3TIER","STUDENT_BANK_ROLLOVER","ADAPTIVE_DUTY_GUARD","MATRIX_SPEC_BUILDER","BLIND_EXAM_VAULT","A4_QR_ESSAY_GRADING","REGRADE_WORKFLOW","MULTI_CAMPUS_INTERLEVEL"].map(k => ({ key: k, label: k }));
-  $("ffFeatureSel").innerHTML = catList.map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("");
+  syncNewTenantPlanDropdown();
+  const prevSid = $("ffSchoolSel").value;
+  $("ffSchoolSel").innerHTML = state.tenants.map(t => `<option value="${esc(t.school_id)}">${esc(t.school_name)} (${esc(t.school_code)} • ${tenantTypeLabel(t.tenant_type)})</option>`).join("");
+  if (prevSid && state.tenants.some(t => t.school_id === prevSid)) $("ffSchoolSel").value = prevSid;
 
   const fType = $("fltTenantType").value;
   const fSt = $("fltTenantStatus").value;
@@ -191,7 +238,7 @@ function renderTenants() {
   $("tenantsTbody").innerHTML = rows.map(t => `
     <tr>
       <td><b>${esc(t.school_name)}</b><br/><small>${esc(t.school_code)} • ${esc(t.contact_name || "")} • ${esc(t.contact_phone || "")} • ${esc(t.contact_email || "")}</small></td>
-      <td>${t.tenant_type === "INDIVIDUAL" ? "Cá nhân" : "Tổ chức"}<br/><code>${esc(t.plan_code)}</code></td>
+      <td>${tenantTypeLabel(t.tenant_type)}<br/><code>${esc(t.plan_code)}</code></td>
       <td><span class="pill ${esc(t.effective_status)}">${esc(t.effective_status)}</span><br/>Hết hạn: <b>${fmtDate(t.expires_at)}</b><br/>Còn: <b>${t.days_left} ngày</b></td>
       <td>${t.max_students || 0} HS<br/>${t.max_teachers || 0} GV • ${t.max_campuses || 1} CS</td>
       <td>
@@ -212,7 +259,7 @@ function renderTenants() {
 function renderLeads() {
   $("leadsTbody").innerHTML = state.leads.map(l => `
     <tr>
-      <td><b>${esc(l.org_name)}</b><br/><small>${l.tenant_type === "INDIVIDUAL" ? "Cá nhân" : "Tổ chức"} • Dự kiến ${l.expected_students} HS • Gói: ${esc(l.desired_plan_code)}</small><br/><small>${esc(l.note || "")}</small></td>
+      <td><b>${esc(l.org_name)}</b><br/><small>${tenantTypeLabel(l.tenant_type)} • Dự kiến ${l.expected_students} HS • Gói: ${esc(l.desired_plan_code)}</small><br/><small>${esc(l.note || "")}</small></td>
       <td>${esc(l.contact_name)}<br/>SĐT: <b>${esc(l.contact_phone)}</b><br/>${esc(l.contact_email)}</td>
       <td>${l.duplicate_risk_flag ? `<span class="pill DUP">NGHI TRÙNG TRIAL</span><br/><small>${esc(l.duplicate_reason)}</small>` : "<span class='pill ACTIVE'>Sạch</span>"}</td>
       <td><span class="pill ${l.status === "APPROVED" || l.status === "AUTO_APPROVED" ? "ACTIVE" : (l.status === "REJECTED" ? "EXPIRED" : "TRIAL")}">${esc(l.status)}</span><br/><small>${fmtDate(l.created_at)}</small></td>
@@ -249,14 +296,54 @@ function renderOrders() {
   `).join("") || "<tr><td colspan='5'>Chưa có đơn gia hạn nào.</td></tr>";
 }
 
+function loadPlanIntoForm(plan) {
+  $("plCode").value = plan.plan_code || "";
+  $("plName").value = plan.plan_name || "";
+  $("plType").value = plan.tenant_type || "ORGANIZATION";
+  $("plIsTrial").value = String(Boolean(plan.is_trial));
+  $("plPrice").value = plan.price_monthly_vnd ?? 0;
+  $("plDays").value = plan.default_days ?? 30;
+  $("plMaxStu").value = plan.max_students ?? 100;
+  $("plMaxTea").value = plan.max_teachers ?? 10;
+  $("plMaxCamp").value = plan.max_campuses ?? 1;
+  $("plDesc").value = plan.description || "";
+  setCheckedFeatureKeys($("plFeaturesGrid"), "pl", plan.feature_keys_json || []);
+}
+
 function renderPlans() {
+  const plGrid = $("plFeaturesGrid");
+  if (!plGrid.innerHTML.trim()) {
+    plGrid.innerHTML = renderFeatureCheckboxesHtml("pl", FEATURE_PRESETS.SCHOOL_STD);
+    bindGroupToggleButtons(plGrid);
+  }
+
   $("plansList").innerHTML = state.plans.map(p => `
-    <div style="border-bottom:1px solid #cbd5e1;padding:8px 0">
-      <b>${esc(p.plan_name)}</b> (<code>${esc(p.plan_code)}</code> • ${esc(p.tenant_type)}) — <b>${fmtVnd(p.price_monthly_vnd)}/tháng</b><br/>
-      <small>${p.default_days} ngày • ${p.max_students} HS • ${p.max_teachers} GV • ${p.max_campuses} CS</small><br/>
-      <small style="color:#475569">${esc(p.description || "")}</small>
+    <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div>
+          <b>${esc(p.plan_name)}</b> <span class="pill ${p.tenant_type === "INDIVIDUAL" ? "TRIAL" : "ACTIVE"}">${tenantTypeLabel(p.tenant_type)}</span>
+          <div style="font-size:13px;margin-top:2px"><b>${p.price_monthly_vnd > 0 ? fmtVnd(p.price_monthly_vnd) + "/tháng" : "Miễn phí dùng thử"}</b> • ${p.default_days} ngày • ${p.max_students} HS • ${p.max_teachers} GV • ${p.max_campuses} CS</div>
+        </div>
+        <button type="button" class="sm sec" data-act="editPlan" data-id="${esc(p.plan_code)}">Sửa gói</button>
+      </div>
+      <div style="margin-top:6px">${renderFeatureBadgesHtml(p.feature_keys_json)}</div>
+      <div style="font-size:12px;color:#475569;margin-top:4px">${esc(p.description || "")}</div>
     </div>
   `).join("");
+
+  // Populate VietQR preview selector separated by Individual vs Organization
+  const paid = state.plans.filter(p => !p.is_trial && Number(p.price_monthly_vnd) > 0);
+  const indPlans = paid.filter(p => p.tenant_type === "INDIVIDUAL");
+  const orgPlans = paid.filter(p => p.tenant_type !== "INDIVIDUAL");
+  const opts = [];
+  if (indPlans.length) {
+    opts.push(`<optgroup label="Dành cho Giáo viên Cá nhân">${indPlans.map(p => `<option value="${esc(p.plan_code)}">[Cá nhân] ${esc(p.plan_name)} — ${fmtVnd(p.price_monthly_vnd)}/tháng</option>`).join("")}</optgroup>`);
+  }
+  if (orgPlans.length) {
+    opts.push(`<optgroup label="Dành cho Tổ chức / Trường học">${orgPlans.map(p => `<option value="${esc(p.plan_code)}">[Tổ chức] ${esc(p.plan_name)} — ${fmtVnd(p.price_monthly_vnd)}/tháng</option>`).join("")}</optgroup>`);
+  }
+  opts.push(`<option value="__DYNAMIC__">QR linh hoạt (không điền sẵn số tiền)</option>`);
+  $("qrPreviewPlan").innerHTML = opts.join("");
 }
 
 function renderSettings() {
@@ -284,6 +371,43 @@ function renderSettings() {
   $("stGraceDays").value = s.default_grace_days ?? 5;
 }
 
+function renderVietQrPreview() {
+  const bin = $("stBankBin").value.trim();
+  const acc = $("stBankAcc").value.trim();
+  const owner = $("stBankOwner").value.trim();
+  if (!bin || !acc) {
+    $("qrPreviewBox").innerHTML = "<p style='color:#dc2626'>Vui lòng nhập Mã ngân hàng và Số tài khoản trước.</p>";
+    return;
+  }
+  const code = $("qrPreviewPlan").value;
+  const months = Number($("qrPreviewMonths").value || 1);
+  const plan = state.plans.find(p => p.plan_code === code);
+  const amount = plan ? Number(plan.price_monthly_vnd || 0) * months : 0;
+  const sampleSchool = plan && plan.tenant_type === "INDIVIDUAL" ? "GV01" : "THCS01";
+  const memo = ($("stMemoTpl").value.trim() || "ES {SCHOOL_CODE} {ORDER_CODE}")
+    .replace(/\{SCHOOL_CODE\}/g, sampleSchool)
+    .replace(/\{ORDER_CODE\}/g, "DH2612");
+  const qs = new URLSearchParams();
+  if (amount > 0) qs.set("amount", String(amount));
+  qs.set("addInfo", memo);
+  if (owner) qs.set("accountName", owner);
+  const url = `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acc)}-compact2.png?${qs.toString()}`;
+  const summary = plan
+    ? `<b>${tenantTypeLabel(plan.tenant_type)}</b> • Gói <b>${esc(plan.plan_name)}</b> × ${months} tháng = <b style="color:#16a34a">${fmtVnd(amount)}</b>`
+    : `<b>QR linh hoạt</b> (khách tự nhập số tiền khi chuyển khoản)`;
+  $("qrPreviewBox").innerHTML = `
+    <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#fff;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+      <img src="${url}" alt="VietQR mẫu" style="max-width:210px;border:1px solid #e2e8f0;border-radius:8px" />
+      <div style="font-size:13px">
+        <div>${summary}</div>
+        <div style="margin-top:4px">Ngân hàng: <b>${esc($("stBankName").value || bin)}</b> • STK: <b>${esc(acc)}</b></div>
+        <div>Chủ TK: <b>${esc(owner || "-")}</b></div>
+        <div>Nội dung mẫu: <code>${esc(memo)}</code></div>
+      </div>
+    </div>
+  `;
+}
+
 async function loginWithFirebase(useGoogle) {
   if (!FIREBASE_CONFIG) throw new Error("Không tìm thấy cấu hình Firebase trên giao diện.");
   setStatus("Đang kết nối Firebase Auth...");
@@ -293,12 +417,9 @@ async function loginWithFirebase(useGoogle) {
   ]);
   const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
   const auth = getAuth(app);
-  let cred;
-  if (useGoogle) {
-    cred = await signInWithPopup(auth, new GoogleAuthProvider());
-  } else {
-    cred = await signInWithEmailAndPassword(auth, $("saFbEmail").value.trim(), $("saFbPw").value);
-  }
+  const cred = useGoogle
+    ? await signInWithPopup(auth, new GoogleAuthProvider())
+    : await signInWithEmailAndPassword(auth, $("saFbEmail").value.trim(), $("saFbPw").value);
   const idToken = await cred.user.getIdToken(true);
   state.cloudUrl = readCloudUrl();
   const ex = await api("POST", "/v1/auth/exchange-firebase", { firebase_id_token: idToken }, false);
@@ -353,6 +474,46 @@ function initEvents() {
     showLoggedOut("Đã đăng xuất SuperAdmin.");
   });
 
+  $("ntType").addEventListener("change", syncNewTenantPlanDropdown);
+  $("ntPlan").addEventListener("change", syncNewTenantDefaultsFromPlan);
+  $("ffSchoolSel").addEventListener("change", loadSelectedTenantFeatures);
+
+  $("btnFfApplyPlan").addEventListener("click", () => {
+    const t = state.tenants.find(x => x.school_id === $("ffSchoolSel").value);
+    const p = t ? state.plans.find(x => x.plan_code === t.plan_code) : null;
+    setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", p ? p.feature_keys_json : FEATURE_PRESETS.SCHOOL_STD);
+  });
+  $("btnFfAll").addEventListener("click", () => setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", FEATURE_PRESETS.ALL));
+  $("btnFfNone").addEventListener("click", () => setCheckedFeatureKeys($("tenantFeaturesGrid"), "tf", []));
+
+  $("btnSaveTenantFeatures").addEventListener("click", async () => {
+    const sid = $("ffSchoolSel").value;
+    if (!sid) return;
+    const checked = new Set(getCheckedFeatureKeys($("tenantFeaturesGrid"), "tf"));
+    setStatus("Đang lưu bộ chức năng cho đơn vị...");
+    try {
+      for (const f of ALL_FEATURES) {
+        await api("PUT", "/v1/platform/feature-flags", {
+          scope_level: "SCHOOL",
+          scope_id: sid,
+          school_id: sid,
+          feature_key: f.key,
+          enabled: checked.has(f.key)
+        });
+      }
+      setStatus(`Đã lưu thành công ${checked.size}/${ALL_FEATURES.length} chức năng cho đơn vị.`, "ok");
+    } catch (err) { setStatus("Lỗi lưu bộ chức năng: " + err.message, "err"); }
+  });
+
+  $("btnPlPresetInd").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", FEATURE_PRESETS.INDIVIDUAL));
+  $("btnPlPresetOrg").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", FEATURE_PRESETS.SCHOOL_STD));
+  $("btnPlPresetAll").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", FEATURE_PRESETS.ALL));
+  $("btnPlPresetClear").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", []));
+
+  $("btnResetPlanForm").addEventListener("click", () => {
+    loadPlanIntoForm({ plan_code: "", plan_name: "", tenant_type: "ORGANIZATION", is_trial: false, price_monthly_vnd: 490000, default_days: 365, max_students: 1500, max_teachers: 120, max_campuses: 2, description: "", feature_keys_json: FEATURE_PRESETS.SCHOOL_STD });
+  });
+
   ["fltTenantType", "fltTenantStatus", "fltTenantSearch"].forEach(id => {
     $(id).addEventListener("input", renderTenants);
     $(id).addEventListener("change", renderTenants);
@@ -387,20 +548,6 @@ function initEvents() {
     setStatus("Đã copy phiếu bàn giao vào Clipboard để dán gửi Zalo.", "ok");
   });
 
-  $("btnSaveFeature").addEventListener("click", async () => {
-    try {
-      const sid = $("ffSchoolSel").value;
-      await api("PUT", "/v1/platform/feature-flags", {
-        scope_level: "SCHOOL",
-        scope_id: sid,
-        school_id: sid,
-        feature_key: $("ffFeatureSel").value,
-        enabled: $("ffEnabled").value === "true"
-      });
-      setStatus("Đã cập nhật chức năng cho đơn vị.", "ok");
-    } catch (err) { setStatus("Lỗi cập nhật chức năng: " + err.message, "err"); }
-  });
-
   $("btnIssueReset").addEventListener("click", async () => {
     try {
       const out = await api("POST", "/v1/auth/admin/issue-reset-code", { target_uid: $("inpResetUid").value.trim() });
@@ -415,7 +562,14 @@ function initEvents() {
     const act = btn.dataset.act;
     const id = btn.dataset.id;
     try {
-      if (act === "ext") {
+      if (act === "editPlan") {
+        const plan = state.plans.find(p => p.plan_code === id);
+        if (plan) {
+          loadPlanIntoForm(plan);
+          setStatus(`Đang chỉnh sửa gói "${plan.plan_name}" (${plan.plan_code}).`, "ok");
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      } else if (act === "ext") {
         const days = Number(btn.dataset.days);
         const reason = prompt(`Lý do gia hạn +${days} ngày:`, `Gia hạn +${days} ngày`);
         if (!reason) return;
@@ -464,19 +618,21 @@ function initEvents() {
 
   $("btnSavePlan").addEventListener("click", async () => {
     try {
+      const checkedKeys = getCheckedFeatureKeys($("plFeaturesGrid"), "pl");
       await api("POST", "/v1/platform/saas/plans", {
         plan_code: $("plCode").value.trim(),
         plan_name: $("plName").value.trim(),
         tenant_type: $("plType").value,
+        is_trial: $("plIsTrial").value === "true",
         price_monthly_vnd: Number($("plPrice").value),
         default_days: Number($("plDays").value),
         max_students: Number($("plMaxStu").value),
         max_teachers: Number($("plMaxTea").value),
         max_campuses: Number($("plMaxCamp").value),
-        feature_keys_json: $("plFeatures").value.split(",").map(s => s.trim()).filter(Boolean),
+        feature_keys_json: checkedKeys,
         description: $("plDesc").value.trim()
       });
-      setStatus("Đã lưu gói dịch vụ.", "ok");
+      setStatus(`Đã lưu gói dịch vụ với ${checkedKeys.length} chức năng đã tích.`, "ok");
       await verifyAndLoadAll();
     } catch (err) { setStatus("Lỗi lưu gói: " + err.message, "err"); }
   });
@@ -511,14 +667,9 @@ function initEvents() {
     } catch (err) { setStatus("Lỗi lưu cấu hình: " + err.message, "err"); }
   });
 
-  $("btnPreviewQr").addEventListener("click", () => {
-    const bin = $("stBankBin").value.trim();
-    const acc = $("stBankAcc").value.trim();
-    const owner = $("stBankOwner").value.trim();
-    if (!bin || !acc) { $("qrPreviewBox").textContent = "Vui lòng nhập Mã ngân hàng và Số tài khoản trước."; return; }
-    const url = `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acc)}-compact2.png?amount=490000&addInfo=ES%20THCS01%20DH2612&accountName=${encodeURIComponent(owner)}`;
-    $("qrPreviewBox").innerHTML = `<img src="${url}" alt="VietQR mẫu" style="max-width:220px;border:1px solid #cbd5e1;border-radius:8px" />`;
-  });
+  $("btnPreviewQr").addEventListener("click", renderVietQrPreview);
+  $("qrPreviewPlan").addEventListener("change", () => { if ($("qrPreviewBox").innerHTML.trim()) renderVietQrPreview(); });
+  $("qrPreviewMonths").addEventListener("change", () => { if ($("qrPreviewBox").innerHTML.trim()) renderVietQrPreview(); });
 }
 
 function boot() {

@@ -1,13 +1,45 @@
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
+import { renderFeatureBadgesHtml } from "./v90-feature-catalog.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+let allPlans = [];
 
 function getBase() {
   const fn = cloudClient.getCloudCoreConfig || cloudClient.loadCloudCoreConfig;
   const cfg = typeof fn === "function" ? fn() : {};
   return String(cfg.cloudUrl || DEFAULT_V7_CLOUD_URL || "").trim().replace(/\/+$/, "");
+}
+
+function syncPlanDropdown() {
+  const t = $("rgType").value;
+  const filtered = allPlans.filter(p => p.tenant_type === t || p.tenant_type === "ANY");
+  const list = filtered.length ? filtered : allPlans;
+  $("rgPlan").innerHTML = list.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} — ${p.price_monthly_vnd > 0 ? Number(p.price_monthly_vnd).toLocaleString("vi-VN") + " đ/tháng" : "Miễn phí dùng thử"}</option>`).join("");
+  $("lblOrgName").textContent = t === "INDIVIDUAL" ? "Họ tên Giáo viên / Lớp dạy" : "Tên Trường / Trung tâm";
+}
+
+function renderPlanCards(plans) {
+  const renderList = (arr) => arr.map(p => `
+    <div style="border-bottom:1px solid #e2e8f0;padding:8px 0">
+      <b>${esc(p.plan_name)}</b> — <b style="color:#0369a1">${p.price_monthly_vnd > 0 ? Number(p.price_monthly_vnd).toLocaleString("vi-VN") + " đ/tháng" : "Miễn phí dùng thử"}</b><br/>
+      <small>Tối đa ${p.max_students} HS • ${esc(p.description)}</small>
+      <div style="margin-top:4px">${renderFeatureBadgesHtml(p.feature_keys_json)}</div>
+    </div>
+  `).join("");
+  const orgs = plans.filter(p => p.tenant_type !== "INDIVIDUAL");
+  const inds = plans.filter(p => p.tenant_type === "INDIVIDUAL");
+  return `
+    <div style="margin-bottom:12px">
+      <div style="font-weight:800;font-size:13px;color:#0f172a;background:#e2e8f0;padding:4px 8px;border-radius:6px">A. Dành cho Tổ chức (Trường học / Trung tâm)</div>
+      ${renderList(orgs)}
+    </div>
+    <div>
+      <div style="font-weight:800;font-size:13px;color:#0f172a;background:#dbeafe;padding:4px 8px;border-radius:6px">B. Dành cho Giáo viên Cá nhân</div>
+      ${renderList(inds)}
+    </div>
+  `;
 }
 
 async function loadInfo() {
@@ -25,22 +57,15 @@ async function loadInfo() {
       ${d.bank_account_no ? `<hr style="border:0;border-top:1px solid #e2e8f0;margin:10px 0"/><div><b>Thanh toán:</b> ${esc(d.bank_name)} (${esc(d.bank_bin)})<br/>STK: <b>${esc(d.bank_account_no)}</b><br/>Chủ TK: ${esc(d.bank_account_name)}</div>` : ""}
       ${d.invoice_note ? `<p style="font-size:12px;color:#475569;margin-top:8px">${esc(d.invoice_note)}</p>` : ""}
     `;
-    const plans = d.plans || [];
-    $("rgPlan").innerHTML = plans.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)}</option>`).join("");
-    $("publicPlans").innerHTML = plans.map(p => `
-      <div style="border-bottom:1px solid #e2e8f0;padding:8px 0">
-        <b>${esc(p.plan_name)}</b> — <b>${p.price_monthly_vnd > 0 ? Number(p.price_monthly_vnd).toLocaleString("vi-VN") + " đ/tháng" : "Miễn phí dùng thử"}</b><br/>
-        <small>Tối đa ${p.max_students} HS • ${esc(p.description)}</small>
-      </div>
-    `).join("");
+    allPlans = d.plans || [];
+    syncPlanDropdown();
+    $("publicPlans").innerHTML = renderPlanCards(allPlans);
   } catch (e) {
     $("contactBody").textContent = "Không tải được thông tin liên hệ: " + e.message;
   }
 }
 
-$("rgType").addEventListener("change", () => {
-  $("lblOrgName").textContent = $("rgType").value === "INDIVIDUAL" ? "Họ tên Giáo viên / Lớp dạy" : "Tên Trường / Trung tâm";
-});
+$("rgType").addEventListener("change", syncPlanDropdown);
 
 $("btnSubmitReg").addEventListener("click", async () => {
   const box = $("rgResult");

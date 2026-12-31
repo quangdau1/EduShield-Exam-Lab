@@ -17,7 +17,7 @@
     .auth-box p { margin:0 0 14px; color:var(--muted); font-size:13px; }
     label { display:block; font-size:12px; font-weight:700; color:var(--muted); margin:10px 0 4px; }
     input, select, textarea { width:100%; padding:8px 10px; border:1px solid var(--bd); border-radius:8px; font:inherit; background:#fff; }
-    textarea { min-height:76px; font-family:inherit; }
+    textarea { min-height:70px; font-family:inherit; }
     button { padding:8px 14px; border:0; border-radius:8px; font:600 13px/1.2 inherit; cursor:pointer; background:var(--pri); color:#fff; }
     button.sec { background:#334155; }
     button.ok { background:var(--ok); }
@@ -51,6 +51,7 @@
     .pill.EXPIRED, .pill.SUSPENDED, .pill.DUP { background:#fee2e2; color:#991b1b; }
     .hidden { display:none !important; }
     pre.slip { background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; white-space:pre-wrap; font-size:12px; }
+    .fg-scroll { max-height:360px; overflow:auto; padding-right:4px; margin-top:8px; }
   </style>
 </head>
 <body>
@@ -78,7 +79,7 @@
       </div>
 
       <div id="ltab-fb">
-        <p style="margin:6px 0;font-size:12px;color:#475569">Dùng chính tài khoản Firebase SuperAdmin (Google hoặc Email) của thầy; hệ thống tự động đổi sang phiên JWT v9.0.</p>
+        <p style="margin:6px 0;font-size:12px;color:#475569">Dùng chính tài khoản Firebase SuperAdmin (Email/Mật khẩu) của thầy; hệ thống tự động đổi sang phiên JWT v9.0.</p>
         <label>Email Firebase SuperAdmin</label>
         <input id="saFbEmail" placeholder="email@gmail.com" />
         <label>Mật khẩu Firebase</label>
@@ -113,10 +114,11 @@
         <button class="tab" data-tab="tenants">2. Đơn vị &amp; Thời hạn</button>
         <button class="tab" data-tab="leads">3. Yêu cầu đăng ký (Leads)</button>
         <button class="tab" data-tab="orders">4. Gia hạn &amp; Đối soát VietQR</button>
-        <button class="tab" data-tab="plans">5. Gói dịch vụ &amp; Hạn mức</button>
+        <button class="tab" data-tab="plans">5. Gói dịch vụ &amp; Chức năng</button>
         <button class="tab" data-tab="settings">6. Liên hệ, Ngân hàng &amp; Dùng thử</button>
       </div>
 
+      <!-- TAB 1: OVERVIEW -->
       <section class="panel active" id="tab-overview">
         <div class="kpis" id="ovKpis"></div>
         <div class="grid2">
@@ -131,13 +133,14 @@
         </div>
       </section>
 
+      <!-- TAB 2: TENANTS & FEATURE CHECKLIST -->
       <section class="panel" id="tab-tenants">
         <div class="grid2">
           <div class="card">
             <h3>Cấp mới Đơn vị sử dụng (Tổ chức / Cá nhân)</h3>
             <div class="grid2">
               <div><label>Loại hình</label><select id="ntType"><option value="ORGANIZATION">Tổ chức (Trường/Trung tâm)</option><option value="INDIVIDUAL">Cá nhân (Giáo viên)</option></select></div>
-              <div><label>Gói dịch vụ</label><select id="ntPlan"></select></div>
+              <div><label>Gói dịch vụ (tự lọc theo loại hình)</label><select id="ntPlan"></select></div>
               <div><label>Tên đơn vị / Giáo viên</label><input id="ntName" placeholder="VD: Trường THCS Lê Lợi" /></div>
               <div><label>Mã đơn vị (để trống tự sinh)</label><input id="ntCode" placeholder="VD: THCS-LELOI" /></div>
               <div><label>Trạng thái khởi tạo</label><select id="ntStatus"><option value="TRIAL">TRIAL (Dùng thử)</option><option value="ACTIVE">ACTIVE (Chính thức)</option></select></div>
@@ -155,14 +158,16 @@
           </div>
 
           <div class="card">
-            <h3>Bật/Tắt Chức năng lẻ &amp; Cấp mã Reset Admin đầu mối</h3>
-            <label>Chọn đơn vị</label>
+            <h3>Tích chọn Nhóm chức năng cho từng đơn vị</h3>
+            <label>Chọn đơn vị cần điều chỉnh chức năng</label>
             <select id="ffSchoolSel"></select>
-            <div class="grid2">
-              <div><label>Tính năng</label><select id="ffFeatureSel"></select></div>
-              <div><label>Trạng thái</label><select id="ffEnabled"><option value="true">BẬT (Cho phép dùng)</option><option value="false">TẮT (Khóa chức năng)</option></select></div>
+            <div class="row">
+              <button type="button" id="btnFfApplyPlan" class="sm sec">Tích theo gói hiện tại</button>
+              <button type="button" id="btnFfAll" class="sm sec">Bật tất cả</button>
+              <button type="button" id="btnFfNone" class="sm sec">Bỏ tích tất cả</button>
             </div>
-            <div class="row"><button id="btnSaveFeature" class="sec">Áp dụng chức năng cho đơn vị</button></div>
+            <div id="tenantFeaturesGrid" class="fg-scroll"></div>
+            <div class="row"><button id="btnSaveTenantFeatures" class="ok">Lưu bộ chức năng đã tích cho đơn vị này</button></div>
             <hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0" />
             <div class="grid2">
               <div><label>UID tài khoản cần cấp mã Reset (30 phút)</label><input id="inpResetUid" placeholder="VD: adm-xxxxxxxx" /></div>
@@ -185,6 +190,7 @@
         </div>
       </section>
 
+      <!-- TAB 3: LEADS -->
       <section class="panel" id="tab-leads">
         <p style="margin:0 0 10px;color:#475569">Yêu cầu đăng ký từ trang công khai <code>/portal/dang-ky.html</code>. Hệ thống tự động gắn cảnh báo đỏ nếu SĐT, Email hoặc tên trường đã từng dùng thử trước đây.</p>
         <div style="overflow:auto">
@@ -195,6 +201,7 @@
         </div>
       </section>
 
+      <!-- TAB 4: BILLING ORDERS -->
       <section class="panel" id="tab-orders">
         <p style="margin:0 0 10px;color:#475569">Kiểm tra tiền đã về ngân hàng theo nội dung chuyển khoản rồi bấm <b>Xác nhận thu tiền &amp; Cộng hạn</b> — hệ thống tự cộng dồn ngày và mở trạng thái <code>ACTIVE</code>.</p>
         <div style="overflow:auto">
@@ -205,33 +212,47 @@
         </div>
       </section>
 
+      <!-- TAB 5: PLANS WITH VISUAL FEATURE GROUP CHECKBOXES -->
       <section class="panel" id="tab-plans">
         <div class="grid2">
           <div class="card">
-            <h3>Thêm / Sửa Gói dịch vụ mẫu</h3>
+            <h3>Thêm / Sửa Gói dịch vụ (tích chọn nhóm chức năng)</h3>
             <div class="grid2">
               <div><label>Mã gói</label><input id="plCode" placeholder="VD: SCHOOL_STD" /></div>
-              <div><label>Tên gói</label><input id="plName" placeholder="Trường học Tiêu chuẩn" /></div>
-              <div><label>Áp dụng cho</label><select id="plType"><option value="ORGANIZATION">Tổ chức</option><option value="INDIVIDUAL">Cá nhân</option><option value="ANY">Cả hai</option></select></div>
-              <div><label>Giá / tháng (VNĐ)</label><input id="plPrice" type="number" value="490000" /></div>
+              <div><label>Tên gói hiển thị</label><input id="plName" placeholder="Trường học Tiêu chuẩn" /></div>
+              <div><label>Đối tượng áp dụng</label><select id="plType"><option value="ORGANIZATION">Tổ chức (Trường/Trung tâm)</option><option value="INDIVIDUAL">Cá nhân (Giáo viên)</option><option value="ANY">Cả hai</option></select></div>
+              <div><label>Loại gói</label><select id="plIsTrial"><option value="false">Gói trả phí chính thức</option><option value="true">Gói dùng thử (TRIAL — có watermark)</option></select></div>
+              <div><label>Đơn giá / tháng (VNĐ)</label><input id="plPrice" type="number" value="490000" /></div>
               <div><label>Số ngày mặc định</label><input id="plDays" type="number" value="365" /></div>
               <div><label>Hạn mức học sinh</label><input id="plMaxStu" type="number" value="1500" /></div>
               <div><label>Hạn mức giáo viên</label><input id="plMaxTea" type="number" value="120" /></div>
               <div><label>Hạn mức điểm trường</label><input id="plMaxCamp" type="number" value="2" /></div>
             </div>
-            <label>Danh sách mã chức năng (phân cách bởi dấu phẩy)</label>
-            <input id="plFeatures" placeholder="QUESTION_BANK_3TIER, STUDENT_BANK_ROLLOVER, MATRIX_SPEC_BUILDER" />
-            <label>Mô tả gói</label>
-            <textarea id="plDesc"></textarea>
-            <div class="row"><button id="btnSavePlan" class="ok">Lưu Gói dịch vụ</button></div>
+
+            <label style="margin-top:12px">Tích chọn các nhóm chức năng được phép dùng trong gói này:</label>
+            <div class="row" style="margin-top:4px">
+              <button type="button" id="btnPlPresetInd" class="sm sec">Tích chuẩn Cá nhân</button>
+              <button type="button" id="btnPlPresetOrg" class="sm sec">Tích chuẩn Trường học</button>
+              <button type="button" id="btnPlPresetAll" class="sm sec">Tích tất cả</button>
+              <button type="button" id="btnPlPresetClear" class="sm sec">Bỏ tích</button>
+            </div>
+            <div id="plFeaturesGrid" class="fg-scroll"></div>
+
+            <label>Mô tả ngắn cho khách hàng</label>
+            <textarea id="plDesc" placeholder="VD: Dành cho trường THCS/THPT, không watermark..."></textarea>
+            <div class="row">
+              <button id="btnSavePlan" class="ok">Lưu Gói dịch vụ</button>
+              <button type="button" id="btnResetPlanForm" class="sec">Tạo gói mới</button>
+            </div>
           </div>
           <div class="card">
-            <h3>Danh sách Gói đang lưu</h3>
+            <h3>Danh sách Gói hiện có (bấm Sửa để chỉnh nhanh)</h3>
             <div id="plansList"></div>
           </div>
         </div>
       </section>
 
+      <!-- TAB 6: CONTACT, BANK/VIETQR SEPARATED BY TENANT TYPE -->
       <section class="panel" id="tab-settings">
         <div class="grid2">
           <div class="card">
@@ -281,14 +302,30 @@
             <input id="stGraceDays" type="number" />
             <div class="row">
               <button id="btnSaveSettings" class="ok">Lưu toàn bộ Cấu hình</button>
-              <button id="btnPreviewQr" class="sec">Xem trước VietQR mẫu</button>
             </div>
+
+            <hr style="border:0;border-top:1px solid #cbd5e1;margin:14px 0" />
+            <h4 style="margin:0 0 6px">Xem trước mã VietQR riêng theo Đối tượng &amp; Gói</h4>
+            <p style="margin:0 0 8px;font-size:12px;color:#475569">Mã QR tự tính số tiền đúng theo gói <b>Cá nhân</b> hoặc <b>Tổ chức</b> được chọn (không áp chung 1 mức giá).</p>
+            <div class="grid2">
+              <div><label>Chọn Gói / Đối tượng xem thử QR</label><select id="qrPreviewPlan"></select></div>
+              <div>
+                <label>Chu kỳ thanh toán</label>
+                <select id="qrPreviewMonths">
+                  <option value="1">1 tháng</option>
+                  <option value="3">3 tháng</option>
+                  <option value="6">6 tháng</option>
+                  <option value="12">12 tháng (1 năm)</option>
+                </select>
+              </div>
+            </div>
+            <div class="row"><button type="button" id="btnPreviewQr" class="sec">Tạo ảnh VietQR theo gói đã chọn</button></div>
             <div id="qrPreviewBox" style="margin-top:10px"></div>
           </div>
         </div>
       </section>
     </main>
   </div>
-  <script type="module" src="./shared/v90-superadmin.js?v=904"></script>
+  <script type="module" src="./shared/v90-superadmin.js?v=905"></script>
 </body>
 </html>
