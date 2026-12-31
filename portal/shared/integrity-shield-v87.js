@@ -122,6 +122,15 @@
       domObserver: null,
       domScanTimer: null,
       seenInjected: new Set(),
+      spotlightMask: Boolean(opts.spotlightMask),
+      splitViewMask: Boolean(opts.splitViewMask),
+      adaptiveReverseQuery: Boolean(opts.adaptiveReverseQuery),
+      spotCurtainEl: null,
+      spotHintEl: null,
+      spotHideTimer: null,
+      qFirstSeenMs: {},
+      rqAskedQids: {},
+      fastHardCount: 0,
       boundHandlers: []
     };
 
@@ -326,6 +335,140 @@
       state.boundHandlers.push({ target, evt, fn, capture });
     }
 
+
+    function obscureSpotlight() {
+      if (!state.spotlightMask || !state.spotCurtainEl) return;
+      state.spotCurtainEl.style.display = "block";
+      state.spotCurtainEl.style.background = "rgba(15, 23, 42, 0.92)";
+      if (state.spotHintEl) state.spotHintEl.style.display = "block";
+    }
+
+    function illuminateSpotlight(clientX, clientY, targetEl) {
+      if (!state.spotlightMask || !state.spotCurtainEl) return;
+      clearTimeout(state.spotHideTimer);
+      state.spotCurtainEl.style.display = "block";
+      if (state.spotHintEl) state.spotHintEl.style.display = "none";
+      let radius = 132;
+      let cx = Number(clientX) || 180;
+      let cy = Number(clientY) || 220;
+      const media = targetEl && targetEl.closest ? targetEl.closest("img, table, .katex-display, .es-math-compiled") : null;
+      if (media && typeof media.getBoundingClientRect === "function") {
+        const r = media.getBoundingClientRect();
+        cx = r.left + r.width / 2;
+        cy = r.top + r.height / 2;
+        radius = Math.min(265, Math.max(145, Math.max(r.width, r.height) * 0.64));
+      }
+      state.spotCurtainEl.style.background = `radial-gradient(circle ${Math.round(radius)}px at ${Math.round(cx)}px ${Math.round(cy)}px, rgba(15,23,42,0.0) 0%, rgba(15,23,42,0.0) 68%, rgba(15,23,42,0.93) 88%, rgba(15,23,42,0.96) 100%)`;
+    }
+
+    function scheduleSpotlightHide() {
+      if (!state.spotlightMask) return;
+      clearTimeout(state.spotHideTimer);
+      state.spotHideTimer = setTimeout(obscureSpotlight, 1200);
+    }
+
+    function initSpotlightCurtain() {
+      if (!state.spotlightMask || typeof document === "undefined" || !document.body) return;
+      let cur = document.getElementById("esV90SpotCurtain");
+      if (!cur) {
+        cur = document.createElement("div");
+        cur.id = "esV90SpotCurtain";
+        cur.setAttribute("aria-hidden", "true");
+        document.body.appendChild(cur);
+      }
+      let hint = document.getElementById("esV90SpotHint");
+      if (!hint) {
+        hint = document.createElement("div");
+        hint.id = "esV90SpotHint";
+        hint.textContent = "Chạm giữ hoặc di chuyển con trỏ để đọc vùng đề (Chế độ chống chụp)";
+        document.body.appendChild(hint);
+      }
+      state.spotCurtainEl = cur;
+      state.spotHintEl = hint;
+      obscureSpotlight();
+
+      const bindSpot = (evt, fn, opt) => {
+        document.addEventListener(evt, fn, opt);
+        state.boundHandlers.push({ target: document, evt, fn, capture: Boolean(opt && opt.capture) });
+      };
+      bindSpot("touchstart", (e) => { const t = e.touches && e.touches[0]; if (t) illuminateSpotlight(t.clientX, t.clientY, e.target); }, { passive: true });
+      bindSpot("touchmove", (e) => { const t = e.touches && e.touches[0]; if (t) illuminateSpotlight(t.clientX, t.clientY, e.target); }, { passive: true });
+      bindSpot("touchend", scheduleSpotlightHide, { passive: true });
+      bindSpot("pointerdown", (e) => illuminateSpotlight(e.clientX, e.clientY, e.target), false);
+      bindSpot("pointermove", (e) => { if (e.buttons > 0 || e.pointerType === "mouse") illuminateSpotlight(e.clientX, e.clientY, e.target); }, false);
+      bindSpot("pointerup", scheduleSpotlightHide, false);
+    }
+
+    function cleanupSpotlightCurtain() {
+      clearTimeout(state.spotHideTimer);
+      if (state.spotCurtainEl && state.spotCurtainEl.parentNode) {
+        try { state.spotCurtainEl.parentNode.removeChild(state.spotCurtainEl); } catch {}
+      }
+      if (state.spotHintEl && state.spotHintEl.parentNode) {
+        try { state.spotHintEl.parentNode.removeChild(state.spotHintEl); } catch {}
+      }
+      state.spotCurtainEl = null;
+      state.spotHintEl = null;
+      if (typeof document !== "undefined" && document.body) {
+        document.body.classList.remove("es-v90-split-mode");
+      }
+    }
+
+    function markQuestionSeen(qid) {
+      if (!qid) return;
+      if (!state.qFirstSeenMs[qid]) state.qFirstSeenMs[qid] = Date.now();
+    }
+
+    function checkReverseQueryOnAnswer(q, qIdx = 0) {
+      if (!q || !q.question_id) return { triggered: false };
+      const qid = String(q.question_id);
+      const firstSeen = state.qFirstSeenMs[qid] || state.examStartedMs;
+      const elapsedSec = Math.max(0, Math.round((Date.now() - firstSeen) / 1000));
+      const lv = String(q.level || q.bloom_level || q.level_tag || "").toUpperCase();
+      const tier = Number(q.difficulty_tier) || ((lv === "VD" || lv === "VDC" || lv === "PT" || lv === "DG" || lv === "ST") ? 2 : 1);
+      const isFastHard = tier >= 2 && elapsedSec < 5;
+
+      if (isFastHard) {
+        state.fastHardCount++;
+        recordEvent(12, elapsedSec * 1000, qIdx, "fast_hard_ans");
+      }
+      if (!state.adaptiveReverseQuery || state.rqAskedQids[qid]) {
+        return { triggered: false, isFastHard, elapsedSec };
+      }
+      if (!isFastHard && !q.reverse_query) {
+        return { triggered: false, isFastHard, elapsedSec };
+      }
+      state.rqAskedQids[qid] = true;
+
+      if (typeof document !== "undefined" && document.body && !document.getElementById("esV90RqBg")) {
+        const promptText = (q.reverse_query && (q.reverse_query.prompt || q.reverse_query.question))
+          || "Câu này em trả lời khá nhanh. Em hãy ghi ngắn gọn (1 câu) hướng giải hoặc công thức/tính chất em vừa áp dụng:";
+        const bg = document.createElement("div");
+        bg.id = "esV90RqBg";
+        bg.innerHTML = `<div class="es-v90-rq-box">
+          <div style="font-weight:800;font-size:15px;margin-bottom:6px">🔎 Xác minh nhanh tư duy (Câu ${qIdx})</div>
+          <div style="font-size:13.5px;line-height:1.45;color:#334155;margin-bottom:10px">${promptText.replace(/</g, "&lt;")}</div>
+          <input id="esV90RqInput" type="text" placeholder="Nhập ngắn gọn cách làm / tính chất đã dùng..." style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:13.5px;margin-bottom:10px" />
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" id="esV90RqSkip" style="padding:7px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;cursor:pointer;font-weight:700">Bỏ qua</button>
+            <button type="button" id="esV90RqOk" style="padding:7px 14px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;cursor:pointer;font-weight:700">Xác nhận</button>
+          </div>
+        </div>`;
+        document.body.appendChild(bg);
+        const closeRq = (kind) => {
+          const val = (document.getElementById("esV90RqInput")?.value || "").trim();
+          recordEvent(13, val.length, qIdx, kind + ":" + (val ? "filled" : "empty"));
+          if (bg.parentNode) bg.parentNode.removeChild(bg);
+          onUrgentFlush();
+        };
+        const btnOk = document.getElementById("esV90RqOk");
+        const btnSkip = document.getElementById("esV90RqSkip");
+        if (btnOk) btnOk.onclick = () => closeRq("rq_ok");
+        if (btnSkip) btnSkip.onclick = () => closeRq("rq_skip");
+      }
+      return { triggered: true, isFastHard, elapsedSec };
+    }
+
     function start() {
       if (state.active) return;
       ensureShieldCss();
@@ -419,6 +562,10 @@
       }
       state.domScanTimer = setInterval(scanDomForAiExtensions, 3500);
       scanDomForAiExtensions();
+      if (state.splitViewMask && typeof document !== "undefined" && document.body) {
+        document.body.classList.add("es-v90-split-mode");
+      }
+      initSpotlightCurtain();
     }
 
     function stop() {
@@ -430,6 +577,7 @@
         try { h.target.removeEventListener(h.evt, h.fn, h.capture); } catch {}
       }
       state.boundHandlers = [];
+      cleanupSpotlightCurtain();
       if (document.body) document.body.classList.remove("es-v87-locked-ui");
     }
 
@@ -479,6 +627,7 @@
       start, stop, unlock, triggerLock, suppressBlur,
       recordEvent, markItemFocus, markItemAnswered,
       attachInputMonitor, checkPhotoFreshness, scanDomForAiExtensions,
+      markQuestionSeen, checkReverseQueryOnAnswer, illuminateSpotlight, obscureSpotlight,
       getDeltaPayload, ackDelta, getSummary
     };
   }

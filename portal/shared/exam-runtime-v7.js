@@ -311,6 +311,7 @@
           if (v7State.shield) { try { v7State.shield.stop(); } catch {} }
           const sp = v7State.securityPolicy || {};
           const spatial = (sp.immutable_floor && sp.immutable_floor.spatial_invariants) || {};
+          const addEnh = sp.additive_enhancements || {};
           const isAssess = sp.exam_mode_type !== "practice";
           v7State.shield = window.EduShieldIntegrityV87.create({
             flow: "A",
@@ -320,6 +321,9 @@
             graceBudgetSec: spatial.grace_budget_sec ?? 2,
             maxLeaves: spatial.max_leaves ?? 2,
             splitPct: spatial.detect_split_screen_pct ?? 25,
+            spotlightMask: Boolean(addEnh.spotlight_mask),
+            splitViewMask: Boolean(addEnh.progressive_section_lock),
+            adaptiveReverseQuery: Boolean(addEnh.adaptive_reverse_query),
             onLock: (reason) => {
               if ($("v7LockDesc")) $("v7LockDesc").textContent = reason || "Phát hiện vi phạm quy chế phòng thi.";
               if ($("v7LockScreen")) $("v7LockScreen").style.display = "flex";
@@ -424,13 +428,29 @@
                 </div>
               </div>`;
           }
-          const hpHtml = (q.q_type === "essay" && v7State.honeypotSnippet) ? `<span class="es-hp-canary" aria-hidden="true">${String(v7State.honeypotSnippet).replace(/</g, "&lt;")}</span>` : "";
-          card.innerHTML = `<div class="q-header"><span>Câu ${idx + 1}</span><span class="q-type-tag">${typeLabelVi(q.q_type)}</span></div><div class="q-text">${safeFn(q.stem_html)}${hpHtml}</div><div>${inner}</div>`;
+          const spAdd = (v7State.securityPolicy && v7State.securityPolicy.additive_enhancements) || {};
+          const allowHp = spAdd.ai_dom_honeypot !== false && Boolean(v7State.honeypotSnippet);
+          const hpHtml = allowHp ? `<span class="es-hp-canary" aria-hidden="true">${String(v7State.honeypotSnippet).replace(/</g, "&lt;")}</span>` : "";
+          const splitBtnHtml = spAdd.progressive_section_lock ? `<div class="es-v90-split-bar"><button type="button" class="es-v90-split-btn js-v90-split-toggle">👁 Xem phương án (tạm ẩn đề)</button></div>` : "";
+          card.innerHTML = `<div class="q-header"><span>Câu ${idx + 1}</span><span class="q-type-tag">${typeLabelVi(q.q_type)}</span></div><div class="q-text">${safeFn(q.stem_html)}</div>${hpHtml}${splitBtnHtml}<div class="es-v90-opts-wrap">${inner}</div>`;
+          if (v7State.shield && typeof v7State.shield.markQuestionSeen === "function") v7State.shield.markQuestionSeen(q.question_id);
+          const splitToggle = card.querySelector(".js-v90-split-toggle");
+          if (splitToggle) {
+            splitToggle.onclick = () => {
+              const revealed = card.classList.toggle("es-v90-reveal-opts");
+              splitToggle.textContent = revealed ? "📖 Quay lại xem đề (ẩn phương án)" : "👁 Xem phương án (tạm ẩn đề)";
+            };
+          }
 
           card.querySelectorAll(".opt-btn").forEach(btn => {
             btn.onclick = () => {
               v7State.answers[q.question_id] = Number(btn.dataset.oi);
-              if (v7State.shield) v7State.shield.markItemAnswered(q.question_id, idx + 1);
+              if (v7State.shield) {
+                v7State.shield.markItemAnswered(q.question_id, idx + 1);
+                if (typeof v7State.shield.checkReverseQueryOnAnswer === "function") {
+                  v7State.shield.checkReverseQueryOnAnswer(q, idx + 1);
+                }
+              }
               card.querySelectorAll(".opt-btn").forEach(b => b.classList.remove("selected"));
               btn.classList.add("selected");
               persistLocalDraft();
