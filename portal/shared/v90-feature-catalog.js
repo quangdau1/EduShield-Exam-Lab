@@ -1,4 +1,4 @@
-// EduShield v9.0 — Danh mục Nhóm chức năng tách bạch theo Đối tượng (Cá nhân vs Tổ chức)
+// EduShield v9.0 — Danh mục Chức năng tách bạch Đối tượng & Bộ từ điển Việt hóa 100%
 
 export const FEATURE_GROUPS = [
   {
@@ -10,14 +10,14 @@ export const FEATURE_GROUPS = [
       {
         key: "QUESTION_BANK_3TIER",
         scope: "COMMON",
-        name: "Ngân hàng câu hỏi & Nhập đề Word/LaTeX",
-        desc: "Quản lý kho câu hỏi theo môn, chủ đề, mức độ (NB, TH, VD, VDC), nhập file Word/ảnh/công thức và chia sẻ kho."
+        name: "Ngân hàng câu hỏi & Nhập đề Word/Công thức",
+        desc: "Quản lý kho câu hỏi theo môn, chủ đề, mức độ (NB, TH, VD, VDC), nhập tệp Word/hình ảnh/công thức."
       },
       {
         key: "MATRIX_SPEC_BUILDER",
         scope: "COMMON",
         name: "Ma trận đề, Bản đặc tả & Trộn đề tự động",
-        desc: "Xây dựng ma trận kiểm tra, tự kiểm tra đủ câu hỏi trong kho và sinh nhiều mã đề ngẫu nhiên."
+        desc: "Xây dựng ma trận kiểm tra, tự rà soát đủ câu hỏi trong kho và trộn nhiều mã đề ngẫu nhiên."
       }
     ]
   },
@@ -30,20 +30,20 @@ export const FEATURE_GROUPS = [
       {
         key: "FAST_TEST_MODE",
         scope: "COMMON",
-        name: "Tổ chức kiểm tra trực tuyến / Phòng máy (Tùy chỉnh mọi thời lượng)",
-        desc: "Tự do đặt thời gian làm bài (15', 45', 60', 90'...), mở phòng bằng mã QR/mã phòng, chấm trắc nghiệm và thống kê điểm ngay."
+        name: "Tổ chức kiểm tra trực tuyến / Phòng máy (Mọi thời lượng)",
+        desc: "Tùy chỉnh tự do thời gian làm bài (15', 45', 60', 90'...), mở phòng bằng mã QR, tự chấm và thống kê ngay."
       },
       {
         key: "A4_QR_ESSAY_GRADING",
         scope: "COMMON",
         name: "Phiếu tự luận A4 mã QR & Chấm bài",
-        desc: "In phiếu trả lời tự luận gắn mã QR định danh, hỗ trợ nhập điểm tách phách và tổng hợp kết quả."
+        desc: "In phiếu tự luận gắn mã QR định danh, hỗ trợ nhập điểm tách phách và tổng hợp kết quả."
       },
       {
         key: "AI_GRADING_ASSIST",
         scope: "COMMON",
-        name: "Trợ lý AI kiểm định đề & gợi ý chấm",
-        desc: "Hỗ trợ rà soát lỗi câu hỏi, gợi ý nhận xét bài tự luận và phân tích lỗ hổng kiến thức."
+        name: "Trợ lý AI kiểm định đề & gợi ý nhận xét",
+        desc: "Hỗ trợ phát hiện lỗi đề thi, gợi ý nhận xét bài làm và chỉ ra lỗ hổng kiến thức của học sinh."
       }
     ]
   },
@@ -56,20 +56,20 @@ export const FEATURE_GROUPS = [
       {
         key: "STUDENT_BANK_ROLLOVER",
         scope: "ORGANIZATION",
-        name: "Kho Học sinh toàn trường, Snapshot & Lên lớp",
-        desc: "Quản lý danh sách học sinh nhiều khối/lớp, sao lưu trạng thái (Snapshot) và kết chuyển năm học mới."
+        name: "Kho Học sinh toàn trường, Lưu dự phòng & Lên lớp",
+        desc: "Quản lý danh sách học sinh toàn trường, tạo bản sao lưu định kỳ và kết chuyển năm học mới."
       },
       {
         key: "ADAPTIVE_DUTY_GUARD",
         scope: "ORGANIZATION",
         name: "Phân công Giám thị tự động (1–3 GT/phòng)",
-        desc: "Tự động xếp lịch coi thi chéo môn, chống trùng ca thi và trùng môn giảng dạy."
+        desc: "Tự động xếp lịch coi thi chéo môn, chống trùng ca và tránh trùng môn giảng dạy."
       },
       {
         key: "BLIND_EXAM_VAULT",
         scope: "ORGANIZATION",
         name: "Két sắt đề thi bảo mật & Cứu hộ phòng thi",
-        desc: "Niêm phong đề đến đúng giờ thi, bù giờ và chuyển máy an toàn khi thí sinh gặp sự cố."
+        desc: "Niêm phong đề tới đúng giờ thi, hỗ trợ bù giờ và chuyển máy an toàn khi học sinh gặp sự cố."
       },
       {
         key: "REGRADE_WORKFLOW",
@@ -116,6 +116,72 @@ export const FEATURE_PRESETS = {
   ALL: ALL_FEATURES.map(f => f.key)
 };
 
+// --- Bộ từ điển Việt hóa trạng thái, nhật ký, lỗi ---
+export const STATUS_VI = {
+  ACTIVE: { label: "Đang hoạt động", cls: "st-active" },
+  TRIAL: { label: "Đang dùng thử", cls: "st-trial" },
+  GRACE: { label: "Ân hạn quá hạn", cls: "st-grace" },
+  EXPIRED: { label: "Đã hết hạn", cls: "st-expired" },
+  SUSPENDED: { label: "Đang tạm khóa", cls: "st-suspended" },
+  NEW: { label: "Chờ duyệt", cls: "st-trial" },
+  CONTACTED: { label: "Đã liên hệ", cls: "st-grace" },
+  APPROVED: { label: "Đã duyệt", cls: "st-active" },
+  AUTO_APPROVED: { label: "Tự động kích hoạt", cls: "st-active" },
+  REJECTED: { label: "Đã từ chối", cls: "st-expired" },
+  PENDING_PAYMENT: { label: "Chờ xác nhận tiền", cls: "st-grace" },
+  PAID: { label: "Đã thu tiền", cls: "st-active" },
+  CANCELLED: { label: "Đã hủy", cls: "st-expired" }
+};
+
+export const AUDIT_VI = {
+  SAAS_SETTINGS_UPDATE: "Cập nhật thông tin liên hệ & ngân hàng",
+  SAAS_PLAN_UPSERT: "Cập nhật gói dịch vụ",
+  SAAS_TENANT_CREATE: "Cấp mới đơn vị sử dụng",
+  SAAS_TENANT_EXTEND: "Gia hạn thời gian sử dụng",
+  SAAS_TENANT_STATUS: "Thay đổi trạng thái khóa/mở đơn vị",
+  SAAS_LEAD_REJECT: "Từ chối yêu cầu đăng ký",
+  SAAS_ORDER_REJECT: "Từ chối đơn gia hạn"
+};
+
+export function translateStatus(code) {
+  return STATUS_VI[String(code || "").toUpperCase()] || { label: String(code || "Không xác định"), cls: "st-trial" };
+}
+
+export function translateAuditAction(action) {
+  return AUDIT_VI[action] || String(action || "Hoạt động quản trị");
+}
+
+export function tenantTypeLabel(t) {
+  if (t === "INDIVIDUAL") return "Giáo viên cá nhân";
+  if (t === "ANY") return "Tổ chức & Cá nhân";
+  return "Tổ chức (Trường/Trung tâm)";
+}
+
+export function formatPlanPriceText(plan) {
+  if (!plan) return "Thỏa thuận";
+  if (plan.is_trial) return "Miễn phí dùng thử";
+  const p = Number(plan.price_monthly_vnd || 0);
+  if (p <= 0) return "Giá linh hoạt / Thỏa thuận";
+  return p.toLocaleString("vi-VN") + " đ/tháng (tham khảo)";
+}
+
+export function translateError(raw) {
+  const msg = String(raw || "");
+  if (/INVALID_CREDENTIALS|INVALID_LOGIN_CREDENTIALS|wrong-password|user-not-found/i.test(msg)) return "Sai email/tên đăng nhập hoặc mật khẩu.";
+  if (/SUPER_ADMIN_REQUIRED/i.test(msg)) return "Tài khoản này chưa được cấp quyền Quản trị Hệ thống.";
+  if (/UNAUTHORIZED/i.test(msg)) return "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.";
+  if (/SCHOOL_NAME_REQUIRED/i.test(msg)) return "Vui lòng nhập tên đơn vị hoặc họ tên giáo viên.";
+  if (/SCHOOL_CODE_EXISTS/i.test(msg)) return "Mã đơn vị này đã tồn tại trên hệ thống, vui lòng chọn mã khác hoặc để trống để tự tạo.";
+  if (/PLAN_CODE_REQUIRED/i.test(msg)) return "Vui lòng nhập mã gói dịch vụ.";
+  if (/REASON_REQUIRED/i.test(msg)) return "Vui lòng nhập lý do thực hiện để lưu vào nhật ký.";
+  if (/MISSING_REQUIRED_FIELDS/i.test(msg)) return "Vui lòng điền đầy đủ Tên đơn vị, Số điện thoại và Email.";
+  if (/LEAD_ALREADY_APPROVED/i.test(msg)) return "Yêu cầu đăng ký này đã được duyệt trước đó.";
+  if (/ORDER_ALREADY_PAID/i.test(msg)) return "Đơn gia hạn này đã được xác nhận thanh toán trước đó.";
+  if (/unauthorized-domain/i.test(msg)) return "Tên miền hiện tại chưa được cấp phép đăng nhập bằng Google trong cài đặt Firebase.";
+  if (/Failed to fetch|NetworkError/i.test(msg)) return "Không kết nối được tới máy chủ. Vui lòng kiểm tra mạng và thử lại.";
+  return msg;
+}
+
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 }
@@ -127,32 +193,30 @@ export function getFeatureLabel(key) {
 export function renderFeatureBadgesHtml(keys) {
   const arr = Array.isArray(keys) ? keys : [];
   if (!arr.length) return "<span style='color:#64748b;font-size:12px'>Chưa chọn chức năng</span>";
-  return arr.map(k => `<span style="display:inline-block;background:#e0f2fe;color:#0369a1;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;margin:2px 4px 2px 0">${esc(getFeatureLabel(k))}</span>`).join("");
+  return arr.map(k => `<span class="ft-chip">${esc(getFeatureLabel(k))}</span>`).join("");
 }
 
 export function renderFeatureCheckboxesHtml(prefix, selectedKeys = [], tenantType = "ORGANIZATION") {
   const set = new Set(Array.isArray(selectedKeys) ? selectedKeys : []);
   const groups = getGroupsForTenantType(tenantType);
   const scopeBanner = tenantType === "INDIVIDUAL"
-    ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:8px 10px;border-radius:8px;font-size:12px;margin-bottom:10px">Đang hiển thị <b>chức năng dành cho Giáo viên Cá nhân</b> (các nghiệp vụ Hội đồng thi / Giám thị / Đa điểm trường của Tổ chức đã được ẩn để tránh tích nhầm).</div>`
-    : `<div style="background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;padding:8px 10px;border-radius:8px;font-size:12px;margin-bottom:10px">Đang hiển thị <b>đầy đủ chức năng cho Tổ chức (Trường học / Trung tâm)</b> gồm nhóm dùng chung và nhóm Hội đồng thi.</div>`;
+    ? `<div class="scope-note ind">Đang hiển thị <b>chức năng dành cho Giáo viên cá nhân</b> (các nghiệp vụ Hội đồng thi / Giám thị / Đa điểm trường của Tổ chức đã được tự động ẩn).</div>`
+    : `<div class="scope-note org">Đang hiển thị <b>đầy đủ chức năng cho Tổ chức (Trường học / Trung tâm)</b> gồm nhóm dùng chung và nhóm Hội đồng thi.</div>`;
 
   return scopeBanner + groups.map(g => {
     const isOrg = g.scope === "ORGANIZATION";
-    const badgeBg = isOrg ? "#fef3c7" : "#e0f2fe";
-    const badgeCol = isOrg ? "#92400e" : "#0369a1";
     return `
-      <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff">
-        <div style="font-weight:700;font-size:13px;color:#0f172a;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
-          <span>${esc(g.title)} <span style="background:${badgeBg};color:${badgeCol};font-size:10px;padding:2px 7px;border-radius:99px;font-weight:700;margin-left:4px">${esc(g.badge)}</span></span>
-          <button type="button" class="sm sec" data-toggle-group="${esc(prefix)}:${esc(g.group_id)}" style="padding:2px 8px;font-size:11px">Tích/Bỏ nhóm</button>
+      <div class="fg-card">
+        <div class="fg-head">
+          <span>${esc(g.title)} <span class="fg-badge ${isOrg ? "org" : "cm"}">${esc(g.badge)}</span></span>
+          <button type="button" class="btn btn-xs btn-ghost" data-toggle-group="${esc(prefix)}:${esc(g.group_id)}">Tích / Bỏ nhóm</button>
         </div>
         ${g.items.map(it => `
-          <label style="display:flex;align-items:flex-start;gap:8px;margin:6px 0;font-weight:400;color:#0f172a;cursor:pointer">
-            <input type="checkbox" data-fg-prefix="${esc(prefix)}" data-fg-group="${esc(g.group_id)}" value="${esc(it.key)}" ${set.has(it.key) ? "checked" : ""} style="width:16px;height:16px;margin-top:2px;flex:0 0 auto" />
+          <label class="fg-item">
+            <input type="checkbox" data-fg-prefix="${esc(prefix)}" data-fg-group="${esc(g.group_id)}" value="${esc(it.key)}" ${set.has(it.key) ? "checked" : ""} />
             <span>
-              <b style="font-size:13px">${esc(it.name)}</b>
-              <span style="display:block;font-size:12px;color:#64748b">${esc(it.desc)}</span>
+              <b>${esc(it.name)}</b>
+              <small>${esc(it.desc)}</small>
             </span>
           </label>
         `).join("")}
@@ -163,8 +227,7 @@ export function renderFeatureCheckboxesHtml(prefix, selectedKeys = [], tenantTyp
 
 export function getCheckedFeatureKeys(container, prefix) {
   if (!container) return [];
-  const boxes = container.querySelectorAll(`input[type="checkbox"][data-fg-prefix="${prefix}"]:checked`);
-  return [...boxes].map(b => b.value);
+  return [...container.querySelectorAll(`input[type="checkbox"][data-fg-prefix="${prefix}"]:checked`)].map(b => b.value);
 }
 
 export function setCheckedFeatureKeys(container, prefix, keys) {
