@@ -49,3 +49,19 @@
   s.defer = true;
   document.head.appendChild(s);
 })();
+
+// Dong bo dang xuat da tab cho cac trang phan he con
+(function bindMultiTabLogoutGuard() {
+  if (typeof window === "undefined" || window.__edushieldMultiTabGuardBound) return;
+  window.__edushieldMultiTabGuardBound = true;
+  const pathname = String((window.location && window.location.pathname) || "").toLowerCase();
+  const isLoginIndex = pathname.endsWith("/portal/") || pathname.endsWith("/portal/index.html") || pathname === "/index.html" || pathname === "/";
+  if (isLoginIndex) return;
+  window.addEventListener("storage", function (ev) {
+    if (!ev) return;
+    if (ev.key === "edushield_v90_logout_ts" || (ev.key === "edushield_v90_jwt" && !ev.newValue)) {
+      try { sessionStorage.removeItem("es_cloud_jwt"); } catch {}
+      window.location.href = "./index.html";
+    }
+  });
+})();

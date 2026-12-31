@@ -338,7 +338,7 @@
         </p>
         <div class="field">
           <label for="inpEmail">Email tài khoản</label>
-          <input id="inpEmail" type="email" placeholder="giaovien@truong.edu.vn" autocomplete="username" />
+          <input id="inpEmail" type="text" autocomplete="username" inputmode="email" placeholder="giaovien@truong.edu.vn" autocomplete="username" />
         </div>
         <div class="field" style="margin-bottom:18px">
           <label for="inpPass">Mật khẩu</label>
@@ -475,7 +475,11 @@
             cloudOk = true;
             // Dong bo ngam phien Firebase neu trung tai khoan de mo cac phan he cu muot ma
             signInWithEmailAndPassword(auth, email, pass).catch(() => {});
-          } catch (_) {
+          } catch (cloudErr) {
+            if (cloudErr && cloudErr.fatal) {
+              showMsg(cloudErr.message || "Tài khoản hiện không thể đăng nhập.", "err");
+              return;
+            }
             cloudOk = false;
           }
         }
@@ -483,15 +487,31 @@
           await signInWithEmailAndPassword(auth, email, pass);
         }
       } catch (e) {
-        showMsg("Email/Tài khoản hoặc mật khẩu chưa chính xác. Vui lòng kiểm tra lại.", "err");
+        const msg = (e && e.code === "auth/too-many-requests")
+          ? "Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút."
+          : "Email/Tài khoản hoặc mật khẩu chưa chính xác. Vui lòng kiểm tra lại.";
+        showMsg(msg, "err");
       } finally {
         $("btnLogin").disabled = false;
         $("btnLogin").textContent = "Đăng nhập";
       }
     });
 
+    $("inpEmail").addEventListener("keydown", e => { if (e.key === "Enter") $("btnLogin").click(); });
     $("inpPass").addEventListener("keydown", e => { if (e.key === "Enter") $("btnLogin").click(); });
-    $("btnLogout").addEventListener("click", () => signOut(auth));
+    $("btnLogout").addEventListener("click", async () => {
+      if (typeof window.__edushieldClearCloudSession === "function") {
+        window.__edushieldClearCloudSession(true);
+      } else {
+        try { localStorage.removeItem("edushield_v90_jwt"); sessionStorage.removeItem("es_cloud_jwt"); } catch {}
+      }
+      try { await signOut(auth); } catch {}
+      hideMsg();
+      $("userBar").classList.add("hidden");
+      $("dashCard").classList.add("hidden");
+      $("bootstrapCard").classList.add("hidden");
+      $("loginCard").classList.remove("hidden");
+    });
 
     let currentUser = null;
     $("btnBootstrap").addEventListener("click", async () => {
@@ -511,8 +531,12 @@
 
     onAuthStateChanged(auth, async (user) => {
       currentUser = user;
-      hideMsg();
       if (!user) {
+        // Bao ve phien Cloud Core v9.0 dang hoat dong: khong de Firebase null day nguoc ve man hinh dang nhap
+        const cloudAlive = (typeof window.__edushieldHasActiveCloudSession === "function" && window.__edushieldHasActiveCloudSession())
+          || Boolean(localStorage.getItem("edushield_v90_jwt") || sessionStorage.getItem("es_cloud_jwt"));
+        if (cloudAlive) return;
+        hideMsg();
         $("userBar").classList.add("hidden");
         $("dashCard").classList.add("hidden");
         $("bootstrapCard").classList.add("hidden");
