@@ -1,4 +1,4 @@
-// EduShield v9.0 — Bộ điều khiển Cổng Quản trị Hệ thống (5 mục tách bạch, 100% tiếng Việt, giá linh hoạt)
+// EduShield v9.0 — Bộ điều khiển Cổng Quản trị Hệ thống (Mục Gói dịch vụ chọn qua menu đổ xuống, công tắc gạt 2 cột)
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 import {
@@ -6,7 +6,6 @@ import {
   FEATURE_PRESETS,
   getAllowedKeysForTenantType,
   renderFeatureCheckboxesHtml,
-  renderFeatureBadgesHtml,
   getCheckedFeatureKeys,
   setCheckedFeatureKeys,
   bindGroupToggleButtons,
@@ -34,7 +33,7 @@ const SECTION_META = {
   overview: { title: "Tổng quan hệ thống", hint: "Theo dõi số lượng đơn vị, cảnh báo sắp hết hạn và nhật ký thao tác gần nhất." },
   tenants: { title: "Quản lý Đơn vị sử dụng", hint: "Cấp mới, gia hạn thời gian, tạm khóa hoặc tùy chỉnh chức năng riêng cho từng đơn vị." },
   inbox: { title: "Yêu cầu đăng ký & Đối soát tiền", hint: "Duyệt yêu cầu đăng ký mới từ trang công khai và xác nhận đơn gia hạn chuyển khoản." },
-  plans: { title: "Gói dịch vụ & Bảng giá linh hoạt", hint: "Nơi duy nhất cấu hình các gói mẫu, mức giá (linh hoạt/tham khảo) và nhóm chức năng đi kèm." },
+  plans: { title: "Gói dịch vụ & Bảng giá", hint: "Chọn gói từ menu đổ xuống để chỉnh mức phí, hạn mức và bật/tắt nhóm chức năng." },
   settings: { title: "Liên hệ, Ngân hàng & Dùng thử", hint: "Thiết lập Hotline, Zalo, tài khoản ngân hàng VietQR và quy tắc cấp dùng thử." }
 };
 
@@ -47,7 +46,10 @@ const state = {
   leads: [],
   orders: [],
   plans: [],
-  settings: null
+  settings: null,
+  planScope: "ORGANIZATION",
+  activePlanCode: "",
+  planPriceMode: "FLEXIBLE"
 };
 
 let toastTimer = null;
@@ -131,10 +133,7 @@ function switchSection(sec) {
 
 async function verifyAndLoadAll(silent = false) {
   state.cloudUrl = readCloudUrl();
-  if (!state.token) {
-    showLoggedOut("");
-    return;
-  }
+  if (!state.token) { showLoggedOut(""); return; }
   if (!silent) setLoginStatus("Đang xác thực quyền Quản trị Hệ thống...");
   try {
     const meOut = await api("GET", "/v1/auth/me");
@@ -188,16 +187,14 @@ async function verifyAndLoadAll(silent = false) {
 function renderBadges() {
   const o = state.overview || {};
   const expCount = Number(o.expiring_soon_15d || 0) + Number(o.expired_or_grace || 0);
-  const bExp = $("navBadgeExp");
-  bExp.textContent = expCount;
-  bExp.classList.toggle("hidden", expCount <= 0);
+  $("navBadgeExp").textContent = expCount;
+  $("navBadgeExp").classList.toggle("hidden", expCount <= 0);
 
   const pendLeads = Number(o.pending_leads || 0);
   const pendOrders = Number(o.pending_orders || 0);
   const inboxTotal = pendLeads + pendOrders;
-  const bInbox = $("navBadgeInbox");
-  bInbox.textContent = inboxTotal;
-  bInbox.classList.toggle("hidden", inboxTotal <= 0);
+  $("navBadgeInbox").textContent = inboxTotal;
+  $("navBadgeInbox").classList.toggle("hidden", inboxTotal <= 0);
   $("cntLeadsPending").textContent = pendLeads;
   $("cntOrdersPending").textContent = pendOrders;
 }
@@ -348,10 +345,55 @@ function renderOrders() {
   }).join("") || "<tr><td colspan='5' style='text-align:center;color:var(--muted);padding:24px'>Chưa có đơn gia hạn nào.</td></tr>";
 }
 
-function syncPlanPriceModeUi() {
-  const mode = $("plPriceMode").value;
+// === MỤC 4: GÓI DỊCH VỤ & GIÁ (CHỌN QUA MENU ĐỔ XUỐNG + THẺ TỐI GIẢN) ===
+function setPresetDropdown(selId, customId, val) {
+  const sel = $(selId);
+  const cust = $(customId);
+  const str = String(val ?? "");
+  const hasOpt = [...sel.options].some(o => o.value === str);
+  if (hasOpt) {
+    sel.value = str;
+    cust.classList.add("hidden");
+    cust.value = str;
+  } else {
+    sel.value = "CUSTOM";
+    cust.classList.remove("hidden");
+    cust.value = val || "";
+  }
+}
+
+function getPresetValue(selId, customId, fallback) {
+  const sel = $(selId);
+  const cust = $(customId);
+  const raw = sel.value === "CUSTOM" ? Number(cust.value) : Number(sel.value);
+  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+
+function autoPlanCodeFromName(name, tenantType) {
+  const slug = String(name || "GOI")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 18) || "MOI";
+  const prefix = tenantType === "INDIVIDUAL" ? "IND_" : "ORG_";
+  let code = prefix + slug;
+  let i = 2;
+  while (state.plans.some(p => p.plan_code === code)) { code = prefix + slug + "_" + (i++); }
+  return code;
+}
+
+function setPlanPriceMode(mode) {
+  state.planPriceMode = mode;
+  document.querySelectorAll("#plPriceModeCards .pm-card").forEach(b => b.classList.toggle("active", b.dataset.pmode === mode));
   $("plPriceWrap").classList.toggle("hidden", mode !== "FIXED");
   if (mode !== "FIXED") $("plPrice").value = 0;
+  updatePlanLiveSummary();
+}
+
+function syncLimitsColsByType() {
+  const isInd = $("plType").value === "INDIVIDUAL";
+  $("plTeaCol").classList.toggle("hidden", isInd);
+  $("plCampCol").classList.toggle("hidden", isInd);
+  $("plLimitsGrid").className = isInd ? "grid2" : "grid4";
 }
 
 function renderPlanFeaturesByType(selectedKeys) {
@@ -362,54 +404,115 @@ function renderPlanFeaturesByType(selectedKeys) {
     ? selectedKeys.filter(k => allowed.has(k))
     : getCheckedFeatureKeys(grid, "pl").filter(k => allowed.has(k));
   grid.innerHTML = renderFeatureCheckboxesHtml("pl", cur, tType);
-  bindGroupToggleButtons(grid);
+  bindGroupToggleButtons(grid, updatePlanLiveSummary);
+  updatePlanLiveSummary();
 }
 
-function loadPlanIntoForm(plan) {
-  $("planFormTitle").textContent = plan.plan_code ? `Đang sửa gói: ${plan.plan_name}` : "Tạo gói dịch vụ mới";
-  $("plCode").value = plan.plan_code || "";
+function updatePlanLiveSummary() {
+  const name = $("plName").value.trim() || "Gói chưa đặt tên";
+  const tType = $("plType").value;
+  const days = getPresetValue("plDaysPreset", "plDaysCustom", 30);
+  const stu = getPresetValue("plStuPreset", "plStuCustom", 100);
+  const checkedCount = getCheckedFeatureKeys($("plFeaturesGrid"), "pl").length;
+  let priceStr = "Giá linh hoạt / Thỏa thuận";
+  if (state.planPriceMode === "TRIAL") priceStr = "Miễn phí dùng thử";
+  else if (state.planPriceMode === "FIXED") {
+    const p = Number($("plPrice").value || 0);
+    priceStr = p > 0 ? p.toLocaleString("vi-VN") + " đ/tháng" : "Giá linh hoạt";
+  }
+  $("plLiveSummary").innerHTML = `<b>${esc(name)}</b> (${esc(tenantTypeLabel(tType))}) • <b style="color:var(--pri)">${esc(priceStr)}</b> • ${days} ngày • ${stu.toLocaleString("vi-VN")} HS • Đang bật <b>${checkedCount} chức năng</b>`;
+}
+
+function populatePlanDropdown() {
+  const orgs = state.plans.filter(p => p.tenant_type !== "INDIVIDUAL");
+  const inds = state.plans.filter(p => p.tenant_type === "INDIVIDUAL");
+  const opts = [];
+  if (orgs.length) {
+    opts.push(`<optgroup label="Tổ chức (Trường học / Trung tâm)">${orgs.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} — ${esc(formatPlanPriceText(p))}</option>`).join("")}</optgroup>`);
+  }
+  if (inds.length) {
+    opts.push(`<optgroup label="Giáo viên cá nhân">${inds.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} — ${esc(formatPlanPriceText(p))}</option>`).join("")}</optgroup>`);
+  }
+  opts.push(`<option value="__NEW__">+ Tạo gói dịch vụ mới...</option>`);
+  $("plSelect").innerHTML = opts.join("");
+}
+
+function renderPlanCardsStrip() {
+  document.querySelectorAll("#planScopeTabs .seg-tab").forEach(b => b.classList.toggle("active", b.dataset.pscope === state.planScope));
+  const list = state.plans.filter(p => state.planScope === "INDIVIDUAL" ? p.tenant_type === "INDIVIDUAL" : p.tenant_type !== "INDIVIDUAL");
+  $("planCardsStrip").innerHTML = list.map(p => {
+    const isSel = p.plan_code === state.activePlanCode;
+    const fCount = Array.isArray(p.feature_keys_json) ? p.feature_keys_json.length : 0;
+    return `
+      <button type="button" class="plan-tile ${isSel ? "active" : ""}" data-act="selectPlanCard" data-id="${esc(p.plan_code)}">
+        <div class="plan-tile-top">
+          <span class="plan-tile-name">${esc(p.plan_name)}</span>
+          <span class="pill ${p.is_trial ? "st-trial" : "st-active"}">${p.is_trial ? "Dùng thử" : "Chính thức"}</span>
+        </div>
+        <div class="plan-tile-price">${esc(formatPlanPriceText(p))}</div>
+        <div class="plan-tile-meta">
+          <span>${p.default_days} ngày</span>•
+          <span>Tối đa ${Number(p.max_students || 0).toLocaleString("vi-VN")} HS</span>•
+          <span>${fCount} chức năng</span>
+        </div>
+      </button>
+    `;
+  }).join("") || "<p style='color:var(--muted)'>Chưa có gói nào trong nhóm này.</p>";
+}
+
+function loadPlanIntoEditor(codeOrNew) {
+  state.activePlanCode = codeOrNew;
+  if ($("plSelect").value !== codeOrNew) $("plSelect").value = codeOrNew;
+
+  if (codeOrNew === "__NEW__") {
+    const tType = state.planScope || "ORGANIZATION";
+    $("plModeBadge").textContent = "Đang tạo gói mới";
+    $("plModeBadge").className = "pill st-trial";
+    $("plCodeHint").textContent = "Mã gói sẽ tự động sinh khi lưu";
+    $("plName").value = "";
+    $("plType").value = tType;
+    setPlanPriceMode("FLEXIBLE");
+    $("plPrice").value = 0;
+    syncLimitsColsByType();
+    setPresetDropdown("plDaysPreset", "plDaysCustom", tType === "INDIVIDUAL" ? 30 : 365);
+    setPresetDropdown("plStuPreset", "plStuCustom", tType === "INDIVIDUAL" ? 300 : 1500);
+    setPresetDropdown("plTeaPreset", "plTeaCustom", 120);
+    setPresetDropdown("plCampPreset", "plCampCustom", 2);
+    $("plDesc").value = "";
+    renderPlanFeaturesByType(tType === "INDIVIDUAL" ? FEATURE_PRESETS.INDIVIDUAL : FEATURE_PRESETS.SCHOOL_STD);
+    renderPlanCardsStrip();
+    return;
+  }
+
+  const plan = state.plans.find(p => p.plan_code === codeOrNew);
+  if (!plan) return;
+  state.planScope = plan.tenant_type === "INDIVIDUAL" ? "INDIVIDUAL" : "ORGANIZATION";
+  $("plModeBadge").textContent = "Đang cấu hình gói";
+  $("plModeBadge").className = "pill st-active";
+  $("plCodeHint").textContent = "Mã tham chiếu: " + plan.plan_code;
   $("plName").value = plan.plan_name || "";
-  $("plType").value = plan.tenant_type || "ORGANIZATION";
-  if (plan.is_trial) $("plPriceMode").value = "TRIAL";
-  else if (Number(plan.price_monthly_vnd || 0) > 0) $("plPriceMode").value = "FIXED";
-  else $("plPriceMode").value = "FLEXIBLE";
+  $("plType").value = plan.tenant_type === "INDIVIDUAL" ? "INDIVIDUAL" : "ORGANIZATION";
+  syncLimitsColsByType();
+  if (plan.is_trial) setPlanPriceMode("TRIAL");
+  else if (Number(plan.price_monthly_vnd || 0) > 0) setPlanPriceMode("FIXED");
+  else setPlanPriceMode("FLEXIBLE");
   $("plPrice").value = plan.price_monthly_vnd ?? 0;
-  syncPlanPriceModeUi();
-  $("plDays").value = plan.default_days ?? 30;
-  $("plMaxStu").value = plan.max_students ?? 100;
-  $("plMaxTea").value = plan.max_teachers ?? 10;
-  $("plMaxCamp").value = plan.max_campuses ?? 1;
+  setPresetDropdown("plDaysPreset", "plDaysCustom", plan.default_days ?? 30);
+  setPresetDropdown("plStuPreset", "plStuCustom", plan.max_students ?? 100);
+  setPresetDropdown("plTeaPreset", "plTeaCustom", plan.max_teachers ?? 120);
+  setPresetDropdown("plCampPreset", "plCampCustom", plan.max_campuses ?? 2);
   $("plDesc").value = plan.description || "";
   renderPlanFeaturesByType(plan.feature_keys_json || []);
+  renderPlanCardsStrip();
 }
 
 function renderPlans() {
-  if (!$("plFeaturesGrid").innerHTML.trim()) {
-    syncPlanPriceModeUi();
-    renderPlanFeaturesByType(FEATURE_PRESETS.SCHOOL_STD);
+  populatePlanDropdown();
+  if (!state.activePlanCode || (state.activePlanCode !== "__NEW__" && !state.plans.some(p => p.plan_code === state.activePlanCode))) {
+    const first = state.plans.find(p => state.planScope === "INDIVIDUAL" ? p.tenant_type === "INDIVIDUAL" : p.tenant_type !== "INDIVIDUAL") || state.plans[0];
+    state.activePlanCode = first ? first.plan_code : "__NEW__";
   }
-  const renderGroup = (title, arr) => `
-    <div style="margin-bottom:14px">
-      <div style="font-weight:800;font-size:13px;color:#334155;margin-bottom:8px">${title}</div>
-      ${arr.map(p => `
-        <div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;background:#f8fafc">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
-            <div>
-              <b>${esc(p.plan_name)}</b> <small style="color:var(--muted)">(${esc(p.plan_code)})</small>
-              <div style="font-size:13px;margin-top:3px">
-                <b style="color:#0369a1">${esc(formatPlanPriceText(p))}</b> • Gợi ý ${p.default_days} ngày • Tối đa ${p.max_students} HS, ${p.max_teachers} GV, ${p.max_campuses} cơ sở
-              </div>
-            </div>
-            <button type="button" class="btn btn-xs btn-outline" data-act="editPlan" data-id="${esc(p.plan_code)}">Chỉnh sửa</button>
-          </div>
-          <div style="margin-top:7px">${renderFeatureBadgesHtml(p.feature_keys_json)}</div>
-          ${p.description ? `<div style="font-size:12px;color:var(--muted);margin-top:5px">${esc(p.description)}</div>` : ""}
-        </div>`).join("")}
-    </div>`;
-
-  const orgs = state.plans.filter(p => p.tenant_type !== "INDIVIDUAL");
-  const inds = state.plans.filter(p => p.tenant_type === "INDIVIDUAL");
-  $("plansList").innerHTML = renderGroup("A. Nhóm gói Tổ chức (Trường học / Trung tâm)", orgs) + renderGroup("B. Nhóm gói Giáo viên cá nhân", inds);
+  loadPlanIntoEditor(state.activePlanCode);
 }
 
 function renderSettings() {
@@ -525,7 +628,6 @@ async function loginWithFirebase(useGoogle) {
 }
 
 function initEvents() {
-  // Chuyển tab đăng nhập
   document.querySelectorAll("#saLoginTabs .seg-tab").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#saLoginTabs .seg-tab").forEach(b => b.classList.remove("active"));
@@ -535,12 +637,10 @@ function initEvents() {
     });
   });
 
-  // Điều hướng 5 mục chính
   document.querySelectorAll("#saNav .nav-btn").forEach(btn => {
     btn.addEventListener("click", () => switchSection(btn.dataset.sec));
   });
 
-  // Sub-tabs mục Yêu cầu & Đối soát
   document.querySelectorAll("#inboxSubtabs .subtab").forEach(btn => {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#inboxSubtabs .subtab").forEach(b => b.classList.remove("active"));
@@ -550,12 +650,88 @@ function initEvents() {
     });
   });
 
-  // Đóng modal
+  // Scope tabs & Dropdown cho Mục 4 (Gói dịch vụ)
+  document.querySelectorAll("#planScopeTabs .seg-tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.planScope = btn.dataset.pscope;
+      const first = state.plans.find(p => state.planScope === "INDIVIDUAL" ? p.tenant_type === "INDIVIDUAL" : p.tenant_type !== "INDIVIDUAL");
+      loadPlanIntoEditor(first ? first.plan_code : "__NEW__");
+    });
+  });
+
+  $("plSelect").addEventListener("change", () => loadPlanIntoEditor($("plSelect").value));
+  $("btnNewPlan").addEventListener("click", () => loadPlanIntoEditor("__NEW__"));
+
+  document.querySelectorAll("#plPriceModeCards .pm-card").forEach(btn => {
+    btn.addEventListener("click", () => setPlanPriceMode(btn.dataset.pmode));
+  });
+
+  $("plType").addEventListener("change", () => {
+    syncLimitsColsByType();
+    renderPlanFeaturesByType($("plType").value === "INDIVIDUAL" ? FEATURE_PRESETS.INDIVIDUAL : FEATURE_PRESETS.SCHOOL_STD);
+  });
+
+  [["plDaysPreset", "plDaysCustom"], ["plStuPreset", "plStuCustom"], ["plTeaPreset", "plTeaCustom"], ["plCampPreset", "plCampCustom"]].forEach(([sId, cId]) => {
+    $(sId).addEventListener("change", () => {
+      $(cId).classList.toggle("hidden", $(sId).value !== "CUSTOM");
+      updatePlanLiveSummary();
+    });
+    $(cId).addEventListener("input", updatePlanLiveSummary);
+  });
+  $("plName").addEventListener("input", updatePlanLiveSummary);
+  $("plPrice").addEventListener("input", updatePlanLiveSummary);
+
+  $("btnPlPresetDefault").addEventListener("click", () => {
+    setCheckedFeatureKeys($("plFeaturesGrid"), "pl", $("plType").value === "INDIVIDUAL" ? FEATURE_PRESETS.INDIVIDUAL : FEATURE_PRESETS.SCHOOL_STD);
+    updatePlanLiveSummary();
+  });
+  $("btnPlPresetAll").addEventListener("click", () => {
+    setCheckedFeatureKeys($("plFeaturesGrid"), "pl", getAllowedKeysForTenantType($("plType").value));
+    updatePlanLiveSummary();
+  });
+  $("btnPlPresetClear").addEventListener("click", () => {
+    setCheckedFeatureKeys($("plFeaturesGrid"), "pl", []);
+    updatePlanLiveSummary();
+  });
+
+  $("btnSavePlan").addEventListener("click", async () => {
+    try {
+      const name = $("plName").value.trim();
+      if (!name) { showToast("Vui lòng nhập tên gói hiển thị.", "err"); return; }
+      const tType = $("plType").value;
+      const isInd = tType === "INDIVIDUAL";
+      const planCode = state.activePlanCode === "__NEW__" ? autoPlanCodeFromName(name, tType) : state.activePlanCode;
+      const allowed = new Set(getAllowedKeysForTenantType(tType));
+      const checkedKeys = getCheckedFeatureKeys($("plFeaturesGrid"), "pl").filter(k => allowed.has(k));
+
+      await api("POST", "/v1/platform/saas/plans", {
+        plan_code: planCode,
+        plan_name: name,
+        tenant_type: tType,
+        is_trial: state.planPriceMode === "TRIAL",
+        price_monthly_vnd: state.planPriceMode === "FIXED" ? Math.max(0, Number($("plPrice").value || 0)) : 0,
+        default_days: getPresetValue("plDaysPreset", "plDaysCustom", isInd ? 30 : 365),
+        max_students: getPresetValue("plStuPreset", "plStuCustom", isInd ? 300 : 1500),
+        max_teachers: isInd ? 1 : getPresetValue("plTeaPreset", "plTeaCustom", 120),
+        max_campuses: isInd ? 1 : getPresetValue("plCampPreset", "plCampCustom", 2),
+        feature_keys_json: checkedKeys,
+        description: $("plDesc").value.trim()
+      });
+      state.activePlanCode = planCode;
+      state.planScope = tType;
+      showToast(`Đã lưu cấu hình gói "${name}" thành công!`, "ok");
+      await verifyAndLoadAll(true);
+    } catch (err) { showToast(translateError(err.message), "err"); }
+  });
+
+  // Đóng modal + nút chọn nhanh
   document.body.addEventListener("click", (ev) => {
     const closeBtn = ev.target.closest("[data-close-modal]");
     if (closeBtn) closeModal(closeBtn.dataset.closeModal);
     const qDays = ev.target.closest("[data-quick-days]");
     if (qDays) $("extDays").value = qDays.dataset.quickDays;
+    const qPrice = ev.target.closest("[data-quick-price]");
+    if (qPrice) { $("plPrice").value = qPrice.dataset.quickPrice; updatePlanLiveSummary(); }
   });
 
   // Đăng nhập
@@ -585,7 +761,6 @@ function initEvents() {
     showLoggedOut("Bạn đã đăng xuất khỏi hệ thống.");
   });
 
-  // Mở modal Cấp mới đơn vị
   $("btnQuickNewTenant").addEventListener("click", () => {
     syncCreateModalPlans();
     $("ntName").value = "";
@@ -623,7 +798,6 @@ function initEvents() {
     } catch (err) { showToast(translateError(err.message), "err"); }
   });
 
-  // Tùy chỉnh chức năng riêng của đơn vị (Modal 2)
   $("btnTcApplyPlan").addEventListener("click", () => {
     const t = state.tenants.find(x => x.school_id === $("tcSchoolId").value);
     const p = t ? state.plans.find(x => x.plan_code === t.plan_code) : null;
@@ -664,7 +838,6 @@ function initEvents() {
     } catch (err) { showToast(translateError(err.message), "err"); }
   });
 
-  // Gia hạn (Modal 3)
   $("btnConfirmExtend").addEventListener("click", async () => {
     try {
       const sid = $("extSchoolId").value;
@@ -677,7 +850,6 @@ function initEvents() {
     } catch (err) { showToast(translateError(err.message), "err"); }
   });
 
-  // Duyệt yêu cầu đăng ký (Modal 4)
   $("btnConfirmApproveLead").addEventListener("click", async () => {
     try {
       const lid = $("appLeadId").value;
@@ -698,7 +870,6 @@ function initEvents() {
     } catch (err) { showToast(translateError(err.message), "err"); }
   });
 
-  // Xác nhận thu tiền đơn gia hạn (Modal 5)
   $("btnSubmitConfirmOrder").addEventListener("click", async () => {
     try {
       const oid = $("confOrderId").value;
@@ -717,50 +888,11 @@ function initEvents() {
     showToast("Đã sao chép phiếu bàn giao để gửi Zalo.", "ok");
   });
 
-  // Bộ lọc danh sách đơn vị
   ["fltTenantType", "fltTenantStatus", "fltTenantSearch"].forEach(id => {
     $(id).addEventListener("input", renderTenants);
     $(id).addEventListener("change", renderTenants);
   });
 
-  // Gói dịch vụ (Mục 4)
-  $("plPriceMode").addEventListener("change", syncPlanPriceModeUi);
-  $("plType").addEventListener("change", () => {
-    renderPlanFeaturesByType($("plType").value === "INDIVIDUAL" ? FEATURE_PRESETS.INDIVIDUAL : FEATURE_PRESETS.SCHOOL_STD);
-  });
-  $("btnPlPresetInd").addEventListener("click", () => { $("plType").value = "INDIVIDUAL"; renderPlanFeaturesByType(FEATURE_PRESETS.INDIVIDUAL); });
-  $("btnPlPresetOrg").addEventListener("click", () => { $("plType").value = "ORGANIZATION"; renderPlanFeaturesByType(FEATURE_PRESETS.SCHOOL_STD); });
-  $("btnPlPresetAll").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", getAllowedKeysForTenantType($("plType").value)));
-  $("btnPlPresetClear").addEventListener("click", () => setCheckedFeatureKeys($("plFeaturesGrid"), "pl", []));
-  $("btnResetPlanForm").addEventListener("click", () => {
-    loadPlanIntoForm({ plan_code: "", plan_name: "", tenant_type: "ORGANIZATION", is_trial: false, price_monthly_vnd: 0, default_days: 365, max_students: 1500, max_teachers: 120, max_campuses: 2, description: "", feature_keys_json: FEATURE_PRESETS.SCHOOL_STD });
-  });
-
-  $("btnSavePlan").addEventListener("click", async () => {
-    try {
-      const tType = $("plType").value;
-      const mode = $("plPriceMode").value;
-      const allowed = new Set(getAllowedKeysForTenantType(tType));
-      const checkedKeys = getCheckedFeatureKeys($("plFeaturesGrid"), "pl").filter(k => allowed.has(k));
-      await api("POST", "/v1/platform/saas/plans", {
-        plan_code: $("plCode").value.trim(),
-        plan_name: $("plName").value.trim(),
-        tenant_type: tType,
-        is_trial: mode === "TRIAL",
-        price_monthly_vnd: mode === "FIXED" ? Math.max(0, Number($("plPrice").value || 0)) : 0,
-        default_days: Number($("plDays").value),
-        max_students: Number($("plMaxStu").value),
-        max_teachers: Number($("plMaxTea").value),
-        max_campuses: Number($("plMaxCamp").value),
-        feature_keys_json: checkedKeys,
-        description: $("plDesc").value.trim()
-      });
-      showToast("Đã lưu cấu hình gói dịch vụ.", "ok");
-      await verifyAndLoadAll(true);
-    } catch (err) { showToast(translateError(err.message), "err"); }
-  });
-
-  // Cấu hình Liên hệ & Ngân hàng (Mục 5)
   $("btnSaveSettings").addEventListener("click", async () => {
     try {
       await api("PUT", "/v1/platform/saas/settings", {
@@ -792,14 +924,15 @@ function initEvents() {
   });
   $("btnPreviewQr").addEventListener("click", renderVietQrPreview);
 
-  // Thao tác trên các bảng
   document.body.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("button[data-act]");
     if (!btn) return;
     const act = btn.dataset.act;
     const id = btn.dataset.id;
     try {
-      if (act === "openExtend") {
+      if (act === "selectPlanCard") {
+        loadPlanIntoEditor(id);
+      } else if (act === "openExtend") {
         const t = state.tenants.find(x => x.school_id === id);
         if (!t) return;
         $("extSchoolId").value = t.school_id;
@@ -856,13 +989,6 @@ function initEvents() {
         await api("POST", `/v1/platform/saas/orders/${encodeURIComponent(id)}/reject`, { reason: "Chưa đối soát được giao dịch chuyển khoản" });
         showToast("Đã từ chối đơn gia hạn.", "ok");
         await verifyAndLoadAll(true);
-      } else if (act === "editPlan") {
-        const p = state.plans.find(x => x.plan_code === id);
-        if (p) {
-          loadPlanIntoForm(p);
-          showToast(`Đang chỉnh sửa gói "${p.plan_name}".`, "ok");
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
       }
     } catch (err) { showToast(translateError(err.message), "err"); }
   });

@@ -8,15 +8,15 @@
     :root {
       --bg:#f1f5f9; --surface:#ffffff; --sidebar:#0f172a; --sidebar-hover:#1e293b;
       --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --bd:#cbd5e1;
-      --pri:#2563eb; --pri-dark:#1d4ed8; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
-      --radius:12px; --shadow:0 4px 20px rgba(15,23,42,.06);
+      --pri:#2563eb; --pri-soft:#eff6ff; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
+      --radius:14px; --shadow:0 4px 20px rgba(15,23,42,.06);
     }
     * { box-sizing:border-box; }
     body { margin:0; font:14px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); }
     .hidden { display:none !important; }
 
     /* Buttons */
-    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:9px 14px; border:0; border-radius:9px; font:600 13px/1.2 inherit; cursor:pointer; background:var(--pri); color:#fff; transition:.15s; text-decoration:none; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:9px 15px; border:0; border-radius:9px; font:600 13px/1.2 inherit; cursor:pointer; background:var(--pri); color:#fff; transition:.15s; text-decoration:none; }
     .btn:hover { filter:brightness(.94); }
     .btn-ok { background:var(--ok); }
     .btn-warn { background:var(--warn); }
@@ -24,14 +24,14 @@
     .btn-sec { background:#334155; }
     .btn-ghost { background:#e2e8f0; color:#0f172a; }
     .btn-outline { background:#fff; color:#0f172a; border:1px solid var(--bd); }
-    .btn-sm { padding:6px 10px; font-size:12px; border-radius:7px; }
-    .btn-xs { padding:4px 8px; font-size:11px; border-radius:6px; }
+    .btn-sm { padding:6px 11px; font-size:12px; border-radius:8px; }
+    .btn-xs { padding:4px 9px; font-size:11.5px; border-radius:6px; }
 
     /* Forms */
     label { display:block; font-size:12px; font-weight:700; color:#334155; margin:10px 0 4px; }
-    input, select, textarea { width:100%; padding:9px 11px; border:1px solid var(--bd); border-radius:9px; font:inherit; background:#fff; color:var(--ink); transition:border .15s; }
+    input, select, textarea { width:100%; padding:9px 11px; border:1px solid var(--bd); border-radius:9px; font:inherit; background:#fff; color:var(--ink); transition:border .15s, box-shadow .15s; }
     input:focus, select:focus, textarea:focus { outline:none; border-color:var(--pri); box-shadow:0 0 0 3px rgba(37,99,235,.12); }
-    textarea { min-height:72px; resize:vertical; }
+    textarea { min-height:66px; resize:vertical; }
 
     /* Login Gate */
     .login-screen { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:radial-gradient(circle at top left,#1e3a8a,#0f172a 65%); }
@@ -40,8 +40,8 @@
     .brand-icon { width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#2563eb,#0ea5e9); display:grid; place-items:center; color:#fff; flex:0 0 auto; }
     .login-card h1 { margin:0; font-size:20px; }
     .login-card .sub { margin:2px 0 0; font-size:13px; color:var(--muted); }
-    .seg-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; background:#f1f5f9; padding:4px; border-radius:10px; margin:14px 0; }
-    .seg-tab { border:0; background:transparent; padding:8px; border-radius:8px; font:600 13px/1.2 inherit; color:var(--muted); cursor:pointer; }
+    .seg-tabs { display:inline-grid; grid-auto-flow:column; gap:4px; background:#e2e8f0; padding:4px; border-radius:10px; }
+    .seg-tab { border:0; background:transparent; padding:8px 14px; border-radius:8px; font:600 13px/1.2 inherit; color:#334155; cursor:pointer; transition:.15s; }
     .seg-tab.active { background:#fff; color:var(--ink); box-shadow:0 2px 6px rgba(15,23,42,.08); }
     .alert { padding:10px 12px; border-radius:10px; font-size:13px; margin:10px 0; background:#e2e8f0; color:#1e293b; }
     .alert.ok { background:#dcfce7; color:#166534; }
@@ -49,7 +49,7 @@
 
     /* App Shell */
     .shell { display:flex; min-height:100vh; }
-    .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; padding:18px 14px; flex:0 0 auto; position:sticky; top:0; height:100vh; }
+    .sidebar { width:256px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; padding:18px 14px; flex:0 0 auto; position:sticky; top:0; height:100vh; }
     .sb-brand { display:flex; align-items:center; gap:10px; padding:6px 8px 16px; border-bottom:1px solid rgba(255,255,255,.1); margin-bottom:14px; }
     .sb-brand b { font-size:16px; color:#fff; display:block; }
     .sb-brand span { font-size:11px; color:#94a3b8; }
@@ -57,7 +57,6 @@
     .nav-btn { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; border:0; background:transparent; color:#cbd5e1; padding:11px 12px; border-radius:10px; font:600 13.5px/1.2 inherit; cursor:pointer; text-align:left; transition:.15s; }
     .nav-btn:hover { background:var(--sidebar-hover); color:#fff; }
     .nav-btn.active { background:linear-gradient(90deg,#2563eb,#1d4ed8); color:#fff; box-shadow:0 4px 12px rgba(37,99,235,.35); }
-    .nav-left { display:flex; align-items:center; gap:10px; }
     .nav-badge { background:#ef4444; color:#fff; font-size:11px; font-weight:700; padding:1px 7px; border-radius:99px; }
     .sb-footer { border-top:1px solid rgba(255,255,255,.1); padding-top:12px; font-size:12px; color:#94a3b8; }
 
@@ -65,12 +64,12 @@
     .topbar { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; position:sticky; top:0; z-index:20; }
     .topbar h2 { margin:0; font-size:19px; }
     .topbar .hint { margin:2px 0 0; font-size:12.5px; color:var(--muted); }
-    .content { padding:20px 24px 60px; max-width:1320px; width:100%; margin:0 auto; }
+    .content { padding:20px 24px 60px; max-width:1280px; width:100%; margin:0 auto; }
 
     .section { display:none; }
     .section.active { display:block; }
 
-    /* Cards, Grids & KPIs */
+    /* Cards & Grids */
     .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:20px; }
     .kpi { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:16px; box-shadow:var(--shadow); border-left:4px solid var(--pri); }
     .kpi.ok { border-left-color:var(--ok); }
@@ -79,57 +78,91 @@
     .kpi .val { font-size:26px; font-weight:800; color:var(--ink); line-height:1.15; }
     .kpi .lbl { font-size:12.5px; color:var(--muted); margin-top:4px; }
 
-    .card { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:18px; box-shadow:var(--shadow); margin-bottom:16px; }
-    .card-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
+    .card-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
     .card-head h3 { margin:0; font-size:16px; }
     .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-    .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+    .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 
     /* Table */
     .tbl-wrap { overflow:auto; }
     table { width:100%; border-collapse:collapse; font-size:13.5px; }
     th, td { border-bottom:1px solid var(--line); padding:11px 10px; text-align:left; vertical-align:middle; }
-    th { background:#f8fafc; font-size:12px; font-weight:700; color:var(--muted); text-transform:none; white-space:nowrap; }
+    th { background:#f8fafc; font-size:12px; font-weight:700; color:var(--muted); white-space:nowrap; }
     tbody tr:hover { background:#f8fafc; }
 
-    /* Status Badges & Feature Chips */
+    /* Status Badges */
     .pill { display:inline-block; padding:3px 9px; border-radius:99px; font-size:11.5px; font-weight:700; white-space:nowrap; }
     .st-active { background:#dcfce7; color:#166534; }
     .st-trial { background:#dbeafe; color:#1e40af; }
     .st-grace { background:#fef3c7; color:#92400e; }
     .st-expired, .st-suspended { background:#fee2e2; color:#991b1b; }
-    .ft-chip { display:inline-block; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:2px 8px; border-radius:99px; font-size:11.5px; font-weight:600; margin:2px 4px 2px 0; }
 
-    /* Feature Checkboxes */
-    .scope-note { padding:9px 12px; border-radius:9px; font-size:12.5px; margin-bottom:10px; }
-    .scope-note.ind { background:#eff6ff; border:1px solid #bfdbfe; color:#1e40af; }
-    .scope-note.org { background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; }
-    .fg-card { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px; background:#f8fafc; }
-    .fg-head { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:700; font-size:13px; margin-bottom:6px; flex-wrap:wrap; }
-    .fg-badge { font-size:10.5px; padding:2px 7px; border-radius:99px; font-weight:700; margin-left:4px; }
+    /* === REDESIGNED PLANS UI === */
+    .plan-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-bottom:18px; }
+    .plan-tile { background:#fff; border:1.5px solid var(--line); border-radius:13px; padding:14px 16px; cursor:pointer; transition:.15s; text-align:left; display:flex; flex-direction:column; gap:6px; box-shadow:0 2px 10px rgba(15,23,42,.04); }
+    .plan-tile:hover { border-color:#93c5fd; transform:translateY(-1px); }
+    .plan-tile.active { border-color:var(--pri); background:var(--pri-soft); box-shadow:0 6px 20px rgba(37,99,235,.12); }
+    .plan-tile-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    .plan-tile-name { font-size:14.5px; font-weight:700; color:var(--ink); }
+    .plan-tile-price { font-size:15px; font-weight:800; color:var(--pri); }
+    .plan-tile-meta { font-size:12px; color:var(--muted); display:flex; gap:8px; flex-wrap:wrap; }
+
+    .plan-picker-bar { background:#f8fafc; border:1px solid var(--line); border-radius:12px; padding:14px 16px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-bottom:18px; }
+    .plan-picker-main { flex:1; min-width:260px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+    .plan-picker-main label { margin:0; font-size:13px; white-space:nowrap; }
+    .plan-picker-main select { max-width:440px; font-weight:700; border-color:#93c5fd; background:#fff; }
+
+    .step-block { padding:16px 0; border-top:1px solid var(--line); }
+    .step-block:first-of-type { border-top:0; padding-top:4px; }
+    .step-title { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+    .step-title h4 { margin:0; font-size:14.5px; display:flex; align-items:center; gap:8px; }
+    .step-num { width:22px; height:22px; border-radius:99px; background:var(--pri); color:#fff; font-size:12px; font-weight:800; display:inline-grid; place-items:center; }
+
+    .price-mode-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:6px; }
+    .pm-card { border:1.5px solid var(--bd); border-radius:11px; padding:11px 13px; cursor:pointer; background:#fff; transition:.15s; text-align:left; }
+    .pm-card:hover { border-color:#93c5fd; }
+    .pm-card.active { border-color:var(--pri); background:var(--pri-soft); }
+    .pm-card b { display:block; font-size:13.5px; color:var(--ink); }
+    .pm-card small { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+
+    /* Sleek Toggle Switches (2-column feature grid) */
+    .fg-section { margin-bottom:14px; }
+    .fg-section-hd { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; font-weight:700; color:#334155; }
+    .fg-badge { font-size:10.5px; padding:2px 8px; border-radius:99px; font-weight:700; margin-left:4px; }
     .fg-badge.cm { background:#dbeafe; color:#1e40af; }
     .fg-badge.org { background:#fef3c7; color:#92400e; }
-    .fg-item { display:flex; align-items:flex-start; gap:9px; margin:7px 0; font-weight:400; color:var(--ink); cursor:pointer; }
-    .fg-item input { width:16px; height:16px; margin-top:2px; flex:0 0 auto; }
-    .fg-item b { display:block; font-size:13px; }
-    .fg-item small { display:block; font-size:12px; color:var(--muted); }
+    .fg-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .sw-card { display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--line); border-radius:11px; padding:10px 13px; background:#fff; cursor:pointer; margin:0; transition:.15s; }
+    .sw-card:hover { border-color:#93c5fd; }
+    .sw-card.is-on { border-color:#93c5fd; background:#f8fbff; }
+    .sw-text b { display:block; font-size:13px; font-weight:600; color:var(--ink); line-height:1.3; }
+    .sw-text small { display:block; font-size:11.5px; color:var(--muted); font-weight:400; margin-top:2px; line-height:1.35; }
+    .sw-wrap { position:relative; width:40px; height:22px; flex:0 0 auto; }
+    .sw-wrap input { opacity:0; width:0; height:0; position:absolute; }
+    .sw-track { position:absolute; inset:0; background:#cbd5e1; border-radius:99px; transition:.2s; }
+    .sw-track::after { content:""; position:absolute; width:16px; height:16px; left:3px; top:3px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.25); transition:.2s; }
+    .sw-wrap input:checked + .sw-track { background:var(--pri); }
+    .sw-wrap input:checked + .sw-track::after { transform:translateX(18px); }
 
-    /* Sub-tabs inside Yêu cầu & Đối soát */
+    .plan-footer-bar { margin-top:16px; padding:14px 16px; background:#f8fafc; border:1px solid var(--line); border-radius:12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .plan-summary-txt { font-size:13px; color:#334155; }
+
+    /* Subtabs & Modal & Toast */
     .subtabs { display:inline-flex; gap:6px; background:#e2e8f0; padding:4px; border-radius:10px; margin-bottom:14px; }
     .subtab { border:0; background:transparent; padding:8px 14px; border-radius:8px; font:600 13px/1.2 inherit; color:#334155; cursor:pointer; }
     .subtab.active { background:#fff; color:var(--ink); box-shadow:0 2px 6px rgba(15,23,42,.08); }
 
-    /* Modal */
     .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:16px; z-index:100; backdrop-filter:blur(2px); }
-    .modal { background:#fff; border-radius:16px; width:100%; max-width:680px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:hidden; }
+    .modal { background:#fff; border-radius:16px; width:100%; max-width:740px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:hidden; }
     .modal-hd { padding:15px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
     .modal-hd h3 { margin:0; font-size:17px; }
     .modal-bd { padding:18px 20px; overflow:auto; }
     .modal-ft { padding:12px 20px; border-top:1px solid var(--line); background:#f8fafc; display:flex; justify-content:flex-end; gap:8px; }
     pre.slip { background:#0f172a; color:#e2e8f0; padding:14px; border-radius:10px; white-space:pre-wrap; font-size:12.5px; line-height:1.6; margin:0; }
 
-    /* Toast */
     .toast { position:fixed; right:20px; bottom:20px; z-index:200; background:#0f172a; color:#fff; padding:12px 16px; border-radius:10px; box-shadow:0 12px 30px rgba(0,0,0,.25); font-size:13.5px; max-width:420px; display:none; }
     .toast.show { display:block; }
     .toast.ok { background:#15803d; }
@@ -141,7 +174,7 @@
       .nav-list { flex-direction:row; overflow:auto; }
       .nav-btn { width:auto; white-space:nowrap; }
       .sb-footer { display:none; }
-      .grid2, .grid3 { grid-template-columns:1fr; }
+      .grid2, .grid3, .grid4, .price-mode-grid, .fg-grid { grid-template-columns:1fr; }
       .content { padding:14px; }
     }
   </style>
@@ -162,7 +195,7 @@
 
       <div id="saLoginStatus" class="alert hidden"></div>
 
-      <div class="seg-tabs" id="saLoginTabs">
+      <div class="seg-tabs" id="saLoginTabs" style="display:grid;grid-template-columns:1fr 1fr;width:100%;margin:14px 0">
         <button type="button" class="seg-tab active" data-ltab="fb">Tài khoản Quản trị</button>
         <button type="button" class="seg-tab" data-ltab="v90">Tài khoản nội bộ</button>
       </div>
@@ -201,7 +234,7 @@
     </div>
   </section>
 
-  <!-- KHÔNG GIAN QUẢN TRỊ CHÍNH (5 MỤC RẠCH RÒI) -->
+  <!-- KHÔNG GIAN QUẢN TRỊ CHÍNH -->
   <div id="saWorkspace" class="shell hidden">
     <aside class="sidebar">
       <div class="sb-brand">
@@ -215,23 +248,11 @@
       </div>
 
       <nav class="nav-list" id="saNav">
-        <button type="button" class="nav-btn active" data-sec="overview">
-          <span class="nav-left"><span>Tổng quan</span></span>
-        </button>
-        <button type="button" class="nav-btn" data-sec="tenants">
-          <span class="nav-left"><span>Quản lý Đơn vị</span></span>
-          <span id="navBadgeExp" class="nav-badge hidden">0</span>
-        </button>
-        <button type="button" class="nav-btn" data-sec="inbox">
-          <span class="nav-left"><span>Yêu cầu &amp; Đối soát</span></span>
-          <span id="navBadgeInbox" class="nav-badge hidden">0</span>
-        </button>
-        <button type="button" class="nav-btn" data-sec="plans">
-          <span class="nav-left"><span>Gói dịch vụ &amp; Giá</span></span>
-        </button>
-        <button type="button" class="nav-btn" data-sec="settings">
-          <span class="nav-left"><span>Liên hệ &amp; Ngân hàng</span></span>
-        </button>
+        <button type="button" class="nav-btn active" data-sec="overview"><span>Tổng quan</span></button>
+        <button type="button" class="nav-btn" data-sec="tenants"><span>Quản lý Đơn vị</span><span id="navBadgeExp" class="nav-badge hidden">0</span></button>
+        <button type="button" class="nav-btn" data-sec="inbox"><span>Yêu cầu &amp; Đối soát</span><span id="navBadgeInbox" class="nav-badge hidden">0</span></button>
+        <button type="button" class="nav-btn" data-sec="plans"><span>Gói dịch vụ &amp; Giá</span></button>
+        <button type="button" class="nav-btn" data-sec="settings"><span>Liên hệ &amp; Ngân hàng</span></button>
       </nav>
 
       <div class="sb-footer">
@@ -268,7 +289,7 @@
           </div>
         </section>
 
-        <!-- 2. QUẢN LÝ ĐƠN VỊ (GỌN GÀNG, KHÔNG LẶP LẠI BẢNG CHECKBOX) -->
+        <!-- 2. QUẢN LÝ ĐƠN VỊ -->
         <section class="section" id="sec-tenants">
           <div class="card">
             <div class="card-head">
@@ -307,7 +328,7 @@
           </div>
         </section>
 
-        <!-- 3. YÊU CẦU ĐĂNG KÝ & ĐỐI SOÁT THANH TOÁN -->
+        <!-- 3. YÊU CẦU & ĐỐI SOÁT -->
         <section class="section" id="sec-inbox">
           <div class="subtabs" id="inboxSubtabs">
             <button type="button" class="subtab active" data-sub="leads">Yêu cầu đăng ký mới (<span id="cntLeadsPending">0</span>)</button>
@@ -357,67 +378,173 @@
           </div>
         </section>
 
-        <!-- 4. GÓI DỊCH VỤ & BẢNG GIÁ LINH HOẠT (NƠI DUY NHẤT CẤU HÌNH GÓI) -->
+        <!-- 4. GÓI DỊCH VỤ & GIÁ (THIẾT KẾ LẠI GỌN SẠCH — CHỌN QUA MENU ĐỔ XUỐNG) -->
         <section class="section" id="sec-plans">
-          <div class="grid2">
-            <div class="card">
-              <div class="card-head">
-                <h3 id="planFormTitle">Chỉnh sửa / Tạo Gói dịch vụ mẫu</h3>
-                <button type="button" id="btnResetPlanForm" class="btn btn-sm btn-ghost">+ Tạo gói mới</button>
+          <!-- Bộ lọc nhóm đối tượng + dãy thẻ gói tóm tắt -->
+          <div class="row" style="justify-content:space-between;margin-bottom:12px">
+            <div class="seg-tabs" id="planScopeTabs">
+              <button type="button" class="seg-tab active" data-pscope="ORGANIZATION">Tổ chức (Trường / Trung tâm)</button>
+              <button type="button" class="seg-tab" data-pscope="INDIVIDUAL">Giáo viên cá nhân</button>
+            </div>
+            <button type="button" id="btnNewPlan" class="btn btn-outline">+ Thêm gói mới</button>
+          </div>
+
+          <div id="planCardsStrip" class="plan-strip"></div>
+
+          <!-- Khung cấu hình tập trung 3 bước -->
+          <div class="card">
+            <div class="plan-picker-bar">
+              <div class="plan-picker-main">
+                <label for="plSelect">Chọn gói cần cấu hình:</label>
+                <select id="plSelect"></select>
+              </div>
+              <span id="plModeBadge" class="pill st-active">Đang sửa gói hiện có</span>
+            </div>
+
+            <!-- Bước 1: Tên, đối tượng & hình thức tính phí -->
+            <div class="step-block">
+              <div class="step-title">
+                <h4><span class="step-num">1</span> Thông tin gói &amp; Hình thức tính phí</h4>
+                <small id="plCodeHint" style="color:var(--muted)"></small>
               </div>
               <div class="grid2">
-                <div><label>Mã gói</label><input id="plCode" placeholder="VD: SCHOOL_STD" /></div>
-                <div><label>Tên gói hiển thị</label><input id="plName" placeholder="VD: Gói Trường học tiêu chuẩn" /></div>
+                <div>
+                  <label>Tên gói hiển thị cho khách hàng</label>
+                  <input id="plName" placeholder="VD: Gói Trường học tiêu chuẩn" />
+                </div>
                 <div>
                   <label>Đối tượng áp dụng</label>
                   <select id="plType">
-                    <option value="ORGANIZATION">Tổ chức (Trường / Trung tâm)</option>
+                    <option value="ORGANIZATION">Tổ chức (Trường học / Trung tâm)</option>
                     <option value="INDIVIDUAL">Giáo viên cá nhân</option>
-                    <option value="ANY">Cả hai đối tượng</option>
                   </select>
                 </div>
-                <div>
-                  <label>Hình thức tính phí</label>
-                  <select id="plPriceMode">
-                    <option value="FLEXIBLE">Giá linh hoạt / Thỏa thuận (không cố định)</option>
-                    <option value="FIXED">Có đơn giá tham khảo theo tháng</option>
-                    <option value="TRIAL">Miễn phí dùng thử (có dấu bản thử)</option>
-                  </select>
-                </div>
-                <div id="plPriceWrap">
-                  <label>Đơn giá tham khảo / tháng (VNĐ)</label>
-                  <input id="plPrice" type="number" min="0" value="0" placeholder="Nhập 0 nếu thỏa thuận" />
-                </div>
-                <div><label>Số ngày sử dụng gợi ý</label><input id="plDays" type="number" min="1" value="365" /></div>
-                <div><label>Hạn mức học sinh</label><input id="plMaxStu" type="number" min="1" value="1500" /></div>
-                <div><label>Hạn mức giáo viên</label><input id="plMaxTea" type="number" min="1" value="120" /></div>
-                <div><label>Hạn mức điểm trường</label><input id="plMaxCamp" type="number" min="1" value="2" /></div>
               </div>
 
-              <label style="margin-top:14px">Tích chọn các nhóm chức năng thuộc gói này:</label>
-              <div class="row" style="margin-bottom:8px">
-                <button type="button" id="btnPlPresetInd" class="btn btn-xs btn-ghost">Mẫu Giáo viên cá nhân</button>
-                <button type="button" id="btnPlPresetOrg" class="btn btn-xs btn-ghost">Mẫu Trường học chuẩn</button>
-                <button type="button" id="btnPlPresetAll" class="btn btn-xs btn-ghost">Chọn tất cả</button>
-                <button type="button" id="btnPlPresetClear" class="btn btn-xs btn-ghost">Bỏ chọn</button>
+              <label style="margin-top:12px">Hình thức tính phí</label>
+              <div class="price-mode-grid" id="plPriceModeCards">
+                <button type="button" class="pm-card active" data-pmode="FLEXIBLE">
+                  <b>Giá linh hoạt / Thỏa thuận</b>
+                  <small>Không khóa cứng mức tiền, báo giá theo quy mô</small>
+                </button>
+                <button type="button" class="pm-card" data-pmode="FIXED">
+                  <b>Giá tham khảo theo tháng</b>
+                  <small>Hiển thị mức đơn giá gợi ý (VNĐ/tháng)</small>
+                </button>
+                <button type="button" class="pm-card" data-pmode="TRIAL">
+                  <b>Miễn phí dùng thử</b>
+                  <small>Tự gắn dấu bản dùng thử trên phiếu in</small>
+                </button>
               </div>
-              <div id="plFeaturesGrid" style="max-height:360px;overflow:auto;padding-right:4px"></div>
 
-              <label>Mô tả ngắn cho khách hàng</label>
-              <textarea id="plDesc" placeholder="Mô tả rõ quyền lợi của gói..."></textarea>
-              <div class="row" style="margin-top:14px">
-                <button type="button" id="btnSavePlan" class="btn btn-ok">Lưu cấu hình gói</button>
+              <div id="plPriceWrap" class="hidden" style="margin-top:12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px">
+                <div class="row" style="justify-content:space-between">
+                  <div style="flex:1;min-width:220px">
+                    <label style="margin-top:0">Đơn giá tham khảo / tháng (VNĐ)</label>
+                    <input id="plPrice" type="number" min="0" step="10000" value="0" />
+                  </div>
+                  <div class="row" style="padding-top:18px">
+                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="99000">99.000 đ</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="290000">290.000 đ</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="490000">490.000 đ</button>
+                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="890000">890.000 đ</button>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="card">
-              <div class="card-head"><h3>Danh sách Gói dịch vụ hiện có</h3></div>
-              <div id="plansList">Đang tải...</div>
+            <!-- Bước 2: Hạn mức sử dụng (menu đổ xuống) -->
+            <div class="step-block">
+              <div class="step-title">
+                <h4><span class="step-num">2</span> Thời hạn &amp; Quy mô giới hạn</h4>
+              </div>
+              <div class="grid4" id="plLimitsGrid">
+                <div>
+                  <label>Thời hạn gợi ý</label>
+                  <select id="plDaysPreset">
+                    <option value="7">7 ngày</option>
+                    <option value="14">14 ngày</option>
+                    <option value="30">30 ngày (1 tháng)</option>
+                    <option value="90">90 ngày (3 tháng)</option>
+                    <option value="180">180 ngày (6 tháng)</option>
+                    <option value="365" selected>365 ngày (1 năm)</option>
+                    <option value="CUSTOM">Nhập số ngày khác...</option>
+                  </select>
+                  <input id="plDaysCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số ngày" />
+                </div>
+
+                <div>
+                  <label>Số học sinh tối đa</label>
+                  <select id="plStuPreset">
+                    <option value="30">30 học sinh</option>
+                    <option value="50">50 học sinh</option>
+                    <option value="100">100 học sinh</option>
+                    <option value="300">300 học sinh</option>
+                    <option value="500">500 học sinh</option>
+                    <option value="1000">1.000 học sinh</option>
+                    <option value="1500" selected>1.500 học sinh</option>
+                    <option value="3000">3.000 học sinh</option>
+                    <option value="5000">5.000 học sinh</option>
+                    <option value="CUSTOM">Nhập số HS khác...</option>
+                  </select>
+                  <input id="plStuCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số học sinh" />
+                </div>
+
+                <div id="plTeaCol">
+                  <label>Số giáo viên tối đa</label>
+                  <select id="plTeaPreset">
+                    <option value="10">10 giáo viên</option>
+                    <option value="30">30 giáo viên</option>
+                    <option value="60">60 giáo viên</option>
+                    <option value="120" selected>120 giáo viên</option>
+                    <option value="200">200 giáo viên</option>
+                    <option value="300">300 giáo viên</option>
+                    <option value="CUSTOM">Nhập số GV khác...</option>
+                  </select>
+                  <input id="plTeaCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số giáo viên" />
+                </div>
+
+                <div id="plCampCol">
+                  <label>Số điểm trường</label>
+                  <select id="plCampPreset">
+                    <option value="1">1 điểm trường</option>
+                    <option value="2" selected>2 điểm trường</option>
+                    <option value="3">3 điểm trường</option>
+                    <option value="5">5 điểm trường</option>
+                    <option value="10">10 điểm trường</option>
+                    <option value="CUSTOM">Nhập số cơ sở khác...</option>
+                  </select>
+                  <input id="plCampCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số điểm trường" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Bước 3: Bật / Tắt chức năng bằng công tắc gạt 2 cột -->
+            <div class="step-block">
+              <div class="step-title">
+                <h4><span class="step-num">3</span> Bật / Tắt chức năng của gói</h4>
+                <div class="row">
+                  <button type="button" id="btnPlPresetDefault" class="btn btn-xs btn-ghost">Chọn mẫu chuẩn</button>
+                  <button type="button" id="btnPlPresetAll" class="btn btn-xs btn-ghost">Bật tất cả</button>
+                  <button type="button" id="btnPlPresetClear" class="btn btn-xs btn-ghost">Tắt tất cả</button>
+                </div>
+              </div>
+              <div id="plFeaturesGrid"></div>
+
+              <details style="margin-top:8px">
+                <summary style="cursor:pointer;font-size:12.5px;color:var(--muted);font-weight:600">Chỉnh sửa câu mô tả hiển thị cho khách hàng (tùy chọn)</summary>
+                <textarea id="plDesc" style="margin-top:8px" placeholder="Mô tả ngắn gọn quyền lợi của gói..."></textarea>
+              </details>
+            </div>
+
+            <div class="plan-footer-bar">
+              <div id="plLiveSummary" class="plan-summary-txt">-</div>
+              <button type="button" id="btnSavePlan" class="btn btn-ok">Lưu cấu hình gói này</button>
             </div>
           </div>
         </section>
 
-        <!-- 5. LIÊN HỆ, NGÂN HÀNG (VIETQR LINH HOẠT) & QUY TẮC DÙNG THỬ -->
+        <!-- 5. LIÊN HỆ & NGÂN HÀNG -->
         <section class="section" id="sec-settings">
           <div class="grid2">
             <div class="card">
@@ -497,7 +624,6 @@
   </div>
 
   <!-- CÁC HỘP THOẠI NỔI (MODALS) -->
-  <!-- Modal 1: Cấp mới đơn vị -->
   <div id="mdCreateTenant" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-hd">
@@ -537,7 +663,6 @@
     </div>
   </div>
 
-  <!-- Modal 2: Tùy chỉnh chức năng riêng & Đặt lại mật khẩu cho 1 đơn vị -->
   <div id="mdTenantConfig" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-hd">
@@ -546,7 +671,7 @@
       </div>
       <div class="modal-bd">
         <input type="hidden" id="tcSchoolId" />
-        <div class="row" style="margin-bottom:10px">
+        <div class="row" style="margin-bottom:12px">
           <button type="button" id="btnTcApplyPlan" class="btn btn-xs btn-ghost">Đặt lại theo gói mẫu</button>
           <button type="button" id="btnTcAll" class="btn btn-xs btn-ghost">Bật tất cả phù hợp</button>
           <button type="button" id="btnTcNone" class="btn btn-xs btn-ghost">Tắt tất cả</button>
@@ -567,7 +692,6 @@
     </div>
   </div>
 
-  <!-- Modal 3: Gia hạn / Điều chỉnh thời hạn -->
   <div id="mdExtend" class="modal-backdrop hidden">
     <div class="modal" style="max-width:480px">
       <div class="modal-hd">
@@ -596,7 +720,6 @@
     </div>
   </div>
 
-  <!-- Modal 4: Duyệt yêu cầu đăng ký -->
   <div id="mdApproveLead" class="modal-backdrop hidden">
     <div class="modal" style="max-width:520px">
       <div class="modal-hd">
@@ -628,7 +751,6 @@
     </div>
   </div>
 
-  <!-- Modal 5: Xác nhận thu tiền đơn gia hạn -->
   <div id="mdConfirmOrder" class="modal-backdrop hidden">
     <div class="modal" style="max-width:480px">
       <div class="modal-hd">
@@ -641,7 +763,7 @@
         <label>Mã giao dịch ngân hàng (tùy chọn)</label>
         <input id="confBankRef" placeholder="VD: FT2636500198" />
         <label>Ghi chú đối soát</label>
-        <input id="confOrderNote" placeholder="VD: Đã khớp sao kê MB Bank" />
+        <input id="confOrderNote" placeholder="VD: Đã khớp sao kê ngân hàng" />
       </div>
       <div class="modal-ft">
         <button type="button" class="btn btn-ghost" data-close-modal="mdConfirmOrder">Hủy</button>
@@ -650,7 +772,6 @@
     </div>
   </div>
 
-  <!-- Modal 6: Phiếu bàn giao tài khoản -->
   <div id="mdSlip" class="modal-backdrop hidden">
     <div class="modal" style="max-width:580px">
       <div class="modal-hd">
@@ -669,6 +790,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./shared/v90-superadmin.js?v=907"></script>
+  <script type="module" src="./shared/v90-superadmin.js?v=908"></script>
 </body>
 </html>
