@@ -132,7 +132,7 @@ export function createCloudCoreServer({
   aiProvider = undefined,
   storage = null,
   firebaseAuth = new FirebaseAuthBridge(),
-  allowedOrigins = ["*"],
+  allowedOrigins = (process.env.NODE_ENV === "production" ? (process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",").map(s => s.trim()).filter(Boolean) : ["https://edushield-exam-edu.web.app", "https://edushield-exam-edu.firebaseapp.com"]) : ["*"]),
   runtimeInfo = { store_mode: "memory_rls", storage_mode: "local_disk_cas", ai_provider: "local_deterministic_rubric" },
   readinessCheck = async () => ({ ready: true }),
   onDeliverOtp = null

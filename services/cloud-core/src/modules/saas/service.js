@@ -1132,6 +1132,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
     },
 
     async extendTenantSubscription(actorUid, schoolId, input) {
+        if (!input.expires_at) validateAddDays(input.add_days ?? 30);
       const reason = String(input.reason || "").trim();
       if (!reason) throw new Error("REASON_REQUIRED");
       await withTx(async (c) => {
