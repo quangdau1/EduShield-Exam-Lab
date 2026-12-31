@@ -100,7 +100,7 @@
     .st-grace { background:#fef3c7; color:#92400e; }
     .st-expired, .st-suspended { background:#fee2e2; color:#991b1b; }
 
-    /* === MINIMALIST PLANS WORKSPACE (STRICTLY SEPARATED BY SCOPE) === */
+    /* Plans Workspace */
     .scope-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
     .plan-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding-bottom:16px; border-bottom:1px solid var(--line); margin-bottom:18px; }
     .plan-toolbar-left { display:flex; flex-wrap:wrap; align-items:center; gap:10px; flex:1; min-width:260px; }
@@ -112,7 +112,7 @@
     .cfg-title { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
     .cfg-title h4 { margin:0; font-size:14px; color:var(--ink); }
 
-    /* Toggle Switches (2-column clean grid) */
+    /* Toggle Switches */
     .fg-section { margin-bottom:14px; }
     .fg-section:last-child { margin-bottom:0; }
     .fg-section-hd { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:12.5px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.02em; }
@@ -131,6 +131,10 @@
 
     .plan-footer-bar { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
     .plan-summary-txt { font-size:13px; color:#334155; }
+
+    /* Memo Live Preview Box */
+    .memo-preview { margin-top:8px; padding:10px 12px; background:#f8fafc; border:1px solid var(--line); border-radius:10px; font-size:12.5px; line-height:1.65; color:#334155; }
+    .memo-preview code { background:#e0f2fe; color:#0369a1; padding:2px 7px; border-radius:6px; font-weight:700; font-family:ui-monospace,Consolas,monospace; }
 
     /* Modal & Toast */
     .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:16px; z-index:100; backdrop-filter:blur(2px); }
@@ -229,7 +233,7 @@
         <button type="button" class="nav-btn active" data-sec="overview"><span>Tổng quan</span></button>
         <button type="button" class="nav-btn" data-sec="tenants"><span>Quản lý Đơn vị</span><span id="navBadgeExp" class="nav-badge hidden">0</span></button>
         <button type="button" class="nav-btn" data-sec="inbox"><span>Yêu cầu &amp; Đối soát</span><span id="navBadgeInbox" class="nav-badge hidden">0</span></button>
-        <button type="button" class="nav-btn" data-sec="plans"><span>Gói dịch vụ &amp; Giá</span></button>
+        <button type="button" class="nav-btn" data-sec="plans"><span>Gói dịch vụ &amp; Chính sách</span></button>
         <button type="button" class="nav-btn" data-sec="settings"><span>Liên hệ &amp; Ngân hàng</span></button>
       </nav>
 
@@ -240,7 +244,6 @@
     </aside>
 
     <div class="main-area">
-      <!-- TOPBAR SẠCH: CHỈ HIỂN THỊ TIÊU ĐỀ MỤC HIỆN TẠI, KHÔNG LẶP NÚT TOÀN CỤC -->
       <header class="topbar">
         <h2 id="pageTitle">Tổng quan hệ thống</h2>
         <p id="pageHint" class="hint">Theo dõi số lượng đơn vị, cảnh báo sắp hết hạn và nhật ký thao tác gần nhất.</p>
@@ -265,7 +268,7 @@
           </div>
         </section>
 
-        <!-- 2. QUẢN LÝ ĐƠN VỊ (CHỈ ĐẶT NÚT + CẤP MỚI ĐƠN VỊ TẠI ĐÂY) -->
+        <!-- 2. QUẢN LÝ ĐƠN VỊ -->
         <section class="section" id="sec-tenants">
           <div class="card">
             <div class="card-head">
@@ -352,7 +355,7 @@
           </div>
         </section>
 
-        <!-- 4. GÓI DỊCH VỤ & GIÁ (TÁCH CỨNG TỔ CHỨC / CÁ NHÂN — 1 KHUNG DUY NHẤT, KHÔNG GIÁ CỨNG) -->
+        <!-- 4. GÓI DỊCH VỤ & CHÍNH SÁCH (NƠI DUY NHẤT QUẢN LÝ GÓI, GIÁ & QUY TẮC DÙNG THỬ) -->
         <section class="section" id="sec-plans">
           <div class="scope-bar">
             <div class="seg-tabs" id="planScopeTabs">
@@ -362,7 +365,6 @@
           </div>
 
           <div class="card">
-            <!-- Thanh chọn gói duy nhất theo đúng đối tượng đang mở -->
             <div class="plan-toolbar">
               <div class="plan-toolbar-left">
                 <label id="plSelectLabel" for="plSelect">Chọn gói Tổ chức:</label>
@@ -371,11 +373,10 @@
               <button type="button" id="btnNewPlan" class="btn btn-sm btn-outline">+ Thêm gói mới</button>
             </div>
 
-            <!-- Nhóm 1: Thông tin & Mức phí (không trộn Tổ chức/Cá nhân, không ép giá cố định) -->
             <div class="cfg-group">
               <div class="cfg-title">
-                <h4>Thông tin cơ bản &amp; Mức phí</h4>
-                <span id="plModeBadge" class="pill st-active">Đang cấu hình gói</span>
+                <h4>Thông tin gói &amp; Mức phí</h4>
+                <span id="plModeBadge" class="pill st-active">Gói Tổ chức</span>
               </div>
 
               <div class="grid3" id="plInfoGrid">
@@ -405,7 +406,6 @@
               </div>
             </div>
 
-            <!-- Nhóm 2: Thời hạn & Hạn mức (chỉ hiện các ô thuộc đối tượng đang chọn) -->
             <div class="cfg-group">
               <div class="cfg-title">
                 <h4>Thời hạn &amp; Giới hạn quy mô</h4>
@@ -471,7 +471,6 @@
               </div>
             </div>
 
-            <!-- Nhóm 3: Chức năng của gói (chỉ hiển thị nhóm thuộc đối tượng đang chọn) -->
             <div class="cfg-group">
               <div class="cfg-title">
                 <h4 id="plFeatTitle">Chức năng dành cho Tổ chức</h4>
@@ -494,71 +493,115 @@
               <button type="button" id="btnSavePlan" class="btn btn-ok">Lưu cấu hình gói</button>
             </div>
           </div>
+
+          <!-- Chính sách dùng thử & ân hạn (chuyển từ Tab 5 về đây cho đúng chỗ, không trùng lặp số ngày/HS) -->
+          <div class="card">
+            <div class="card-head">
+              <h3>Chính sách cấp Dùng thử &amp; Ân hạn hết hạn</h3>
+              <button type="button" id="btnSavePolicy" class="btn btn-sm btn-ok">Lưu chính sách</button>
+            </div>
+            <div class="grid2" style="align-items:center">
+              <div>
+                <label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-weight:500;margin:0">
+                  <input id="polAutoTrialInd" type="checkbox" style="width:17px;height:17px;flex:0 0 auto" />
+                  <span>Tự động kích hoạt gói Dùng thử cho <b>Giáo viên cá nhân</b> khi SĐT và Email chưa từng dùng thử (Tổ chức luôn chờ duyệt tay).</span>
+                </label>
+                <div style="font-size:12px;color:var(--muted);margin-top:6px">Số ngày và giới hạn học sinh dùng thử sẽ tự động lấy theo <b>Gói dùng thử</b> thầy cấu hình ở khung phía trên.</div>
+              </div>
+              <div>
+                <label style="margin-top:0">Số ngày ân hạn sau khi hết hạn (chỉ cho xuất báo cáo, khóa tạo kỳ thi mới)</label>
+                <select id="polGracePreset">
+                  <option value="0">Không ân hạn (khóa ngay khi hết hạn)</option>
+                  <option value="3">3 ngày ân hạn</option>
+                  <option value="5">5 ngày ân hạn</option>
+                  <option value="7">7 ngày ân hạn</option>
+                  <option value="15">15 ngày ân hạn</option>
+                  <option value="CUSTOM">Nhập số ngày khác...</option>
+                </select>
+                <input id="polGraceCustom" type="number" min="0" class="hidden" style="margin-top:6px" placeholder="Nhập số ngày ân hạn" />
+              </div>
+            </div>
+          </div>
         </section>
 
-        <!-- 5. LIÊN HỆ & NGÂN HÀNG -->
+        <!-- 5. LIÊN HỆ & NGÂN HÀNG (100% THUẦN LIÊN HỆ + TÀI KHOẢN NGÂN HÀNG, KHÔNG TRÙNG GIÁ/DÙNG THỬ) -->
         <section class="section" id="sec-settings">
           <div class="grid2">
             <div class="card">
-              <div class="card-head"><h3>Thông tin Liên hệ &amp; Quy tắc Dùng thử</h3></div>
-              <label>Tên nền tảng / Đơn vị cung cấp</label><input id="stProviderName" />
-              <label>Người phụ trách / Tư vấn</label><input id="stContactPerson" />
+              <div class="card-head"><h3>Thông tin Liên hệ công khai</h3></div>
+              <label>Tên nền tảng / Đơn vị cung cấp</label><input id="stProviderName" placeholder="VD: EduShield" />
+              <label>Người phụ trách tư vấn</label><input id="stContactPerson" placeholder="Họ tên người liên hệ" />
               <div class="grid2">
-                <div><label>Đường dây nóng</label><input id="stHotline" placeholder="09xxxxxxxx" /></div>
-                <div><label>Zalo hỗ trợ</label><input id="stZalo" placeholder="09xxxxxxxx" /></div>
+                <div><label>Đường dây nóng (Hotline)</label><input id="stHotline" placeholder="09xxxxxxxx" /></div>
+                <div><label>Số Zalo hỗ trợ</label><input id="stZalo" placeholder="09xxxxxxxx" /></div>
               </div>
               <div class="grid2">
-                <div><label>Email tiếp nhận</label><input id="stEmail" placeholder="lienhe@edushield.vn" /></div>
-                <div><label>Giờ hỗ trợ</label><input id="stHours" /></div>
+                <div><label>Email tiếp nhận hỗ trợ</label><input id="stEmail" placeholder="lienhe@edushield.vn" /></div>
+                <div><label>Khung giờ hỗ trợ</label><input id="stHours" placeholder="VD: 07:30 - 21:00 hàng ngày" /></div>
               </div>
               <div class="grid2">
-                <div><label>Địa chỉ</label><input id="stAddress" /></div>
-                <div><label>Mã số thuế</label><input id="stTax" /></div>
+                <div><label>Địa chỉ liên hệ</label><input id="stAddress" /></div>
+                <div><label>Mã số thuế (nếu có)</label><input id="stTax" /></div>
               </div>
-              <label>Thông báo chung tới các đơn vị</label>
+              <label>Thông báo chung hiển thị tới các đơn vị</label>
               <input id="stBanner" placeholder="Để trống nếu không có thông báo" />
-
-              <hr style="border:0;border-top:1px solid var(--line);margin:16px 0" />
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500">
-                <input id="stAutoTrialInd" type="checkbox" style="width:17px;height:17px" />
-                <span>Tự động cấp Dùng thử cho <b>Giáo viên cá nhân</b> chưa từng dùng thử</span>
-              </label>
-              <div class="grid2">
-                <div><label>Ngày dùng thử mặc định (Tổ chức)</label><input id="stTrialDaysOrg" type="number" /></div>
-                <div><label>HS dùng thử mặc định (Tổ chức)</label><input id="stTrialStuOrg" type="number" /></div>
-                <div><label>Ngày dùng thử mặc định (Cá nhân)</label><input id="stTrialDaysInd" type="number" /></div>
-                <div><label>HS dùng thử mặc định (Cá nhân)</label><input id="stTrialStuInd" type="number" /></div>
-              </div>
-              <label>Số ngày ân hạn sau khi hết hạn</label>
-              <input id="stGraceDays" type="number" />
             </div>
 
             <div class="card">
-              <div class="card-head"><h3>Tài khoản Ngân hàng &amp; Mã VietQR</h3></div>
+              <div class="card-head"><h3>Tài khoản Ngân hàng nhận chuyển khoản</h3></div>
+              <label>Chọn Ngân hàng thụ hưởng</label>
+              <select id="stBankSelect">
+                <option value="MB|Ngân hàng Quân đội (MB Bank)">MB Bank — Ngân hàng Quân đội</option>
+                <option value="VCB|Vietcombank">Vietcombank (VCB)</option>
+                <option value="BIDV|BIDV">BIDV — Đầu tư &amp; Phát triển Việt Nam</option>
+                <option value="ICB|VietinBank">VietinBank (ICB)</option>
+                <option value="VBA|Agribank">Agribank (VBA)</option>
+                <option value="TCB|Techcombank">Techcombank (TCB)</option>
+                <option value="ACB|Ngân hàng Á Châu (ACB)">ACB — Ngân hàng Á Châu</option>
+                <option value="VPB|VPBank">VPBank (VPB)</option>
+                <option value="TPB|TPBank">TPBank (TPB)</option>
+                <option value="STB|Sacombank">Sacombank (STB)</option>
+                <option value="VIB|VIB">VIB — Ngân hàng Quốc tế</option>
+                <option value="SHB|SHB">SHB — Sài Gòn Hà Nội</option>
+                <option value="HDB|HDBank">HDBank (HDB)</option>
+                <option value="OCB|OCB">OCB — Phương Đông</option>
+                <option value="MSB|MSB">MSB — Hàng Hải</option>
+                <option value="LPB|LPBank">LPBank (LPB)</option>
+                <option value="OTHER">Ngân hàng khác (tự nhập)...</option>
+              </select>
+
+              <div id="stBankCustomWrap" class="grid2 hidden">
+                <div><label>Mã viết tắt Ngân hàng</label><input id="stBankBin" placeholder="VD: MB, VCB..." /></div>
+                <div><label>Tên Ngân hàng</label><input id="stBankName" placeholder="VD: Ngân hàng Quân đội" /></div>
+              </div>
+
               <div class="grid2">
-                <div><label>Mã Ngân hàng (MB, VCB, BIDV, TCB...)</label><input id="stBankBin" /></div>
-                <div><label>Tên Ngân hàng</label><input id="stBankName" /></div>
                 <div><label>Số tài khoản nhận tiền</label><input id="stBankAcc" placeholder="Nhập số tài khoản" /></div>
                 <div><label>Chủ tài khoản (IN HOA KHÔNG DẤU)</label><input id="stBankOwner" placeholder="NGUYEN VAN A" /></div>
               </div>
-              <label>Mẫu nội dung chuyển khoản</label>
-              <input id="stMemoTpl" />
-              <label>Ghi chú hợp đồng / xuất hóa đơn</label>
-              <textarea id="stInvoiceNote"></textarea>
 
-              <div class="row" style="margin-top:14px">
-                <button type="button" id="btnSaveSettings" class="btn btn-ok">Lưu cấu hình</button>
+              <label>Kiểu nội dung chuyển khoản tự động khi khách gia hạn</label>
+              <select id="stMemoPreset">
+                <option value="ES_STD">Ngắn gọn (Khuyên dùng): ES + Mã đơn vị + Mã đơn</option>
+                <option value="GIAHAN_STD">Rõ mục đích: GIA HAN ES + Mã đơn vị + Mã đơn</option>
+                <option value="TT_STD">Đầy đủ: THANH TOAN + Mã đơn vị + Mã đơn</option>
+                <option value="ORDER_ONLY">Siêu ngắn (chỉ mã đơn): ES + Mã đơn</option>
+                <option value="CUSTOM_PREFIX">Tự đặt cụm chữ mở đầu riêng...</option>
+              </select>
+
+              <div id="stMemoPrefixWrap" class="hidden">
+                <label>Cụm chữ mở đầu (không dấu, ngắn gọn — VD: EDUSHIELD)</label>
+                <input id="stMemoPrefix" placeholder="VD: EDUSHIELD" value="EDUSHIELD" />
               </div>
 
-              <hr style="border:0;border-top:1px solid var(--line);margin:18px 0" />
-              <h4 style="margin:0 0 6px;font-size:14px">Tạo nhanh mã VietQR gửi khách (Linh hoạt số tiền)</h4>
-              <p style="margin:0 0 10px;font-size:12.5px;color:var(--muted)">Nhập số tiền đã thỏa thuận với khách hoặc để <b>0</b> để tạo mã QR mở.</p>
-              <div class="grid2">
-                <div><label>Mã đơn vị / Tên khách</label><input id="qrCustomCode" value="THCS01" /></div>
-                <div><label>Số tiền cần thu (VNĐ — 0 = QR mở)</label><input id="qrCustomAmount" type="number" min="0" step="10000" value="0" /></div>
-              </div>
-              <div class="row" style="margin-top:10px">
-                <button type="button" id="btnPreviewQr" class="btn btn-sm btn-sec">Tạo ảnh VietQR</button>
+              <div id="stMemoPreview" class="memo-preview"></div>
+
+              <label>Hướng dẫn ký hợp đồng / xuất hóa đơn cho trường học</label>
+              <textarea id="stInvoiceNote" placeholder="VD: Hỗ trợ hợp đồng và hóa đơn điện tử theo yêu cầu nhà trường..."></textarea>
+
+              <div class="row" style="margin-top:16px">
+                <button type="button" id="btnSaveSettings" class="btn btn-ok">Lưu thông tin Liên hệ &amp; Ngân hàng</button>
+                <button type="button" id="btnPreviewQr" class="btn btn-outline">Kiểm tra ảnh QR tài khoản</button>
               </div>
               <div id="qrPreviewBox" style="margin-top:12px"></div>
             </div>
@@ -734,6 +777,6 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./shared/v90-superadmin.js?v=909"></script>
+  <script type="module" src="./shared/v90-superadmin.js?v=910"></script>
 </body>
 </html>

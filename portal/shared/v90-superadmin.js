@@ -1,4 +1,4 @@
-// EduShield v9.0 — Bộ điều khiển Cổng Quản trị Hệ thống (Tối giản, tách cứng Tổ chức/Cá nhân, giá linh hoạt)
+// EduShield v9.0 — Bộ điều khiển Cổng Quản trị Hệ thống (Tách sạch Mục 4 & Mục 5, Mẫu chuyển khoản thân thiện)
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 import {
@@ -32,8 +32,15 @@ const SECTION_META = {
   overview: { title: "Tổng quan hệ thống", hint: "Theo dõi số lượng đơn vị, cảnh báo sắp hết hạn và nhật ký thao tác gần nhất." },
   tenants: { title: "Quản lý Đơn vị", hint: "Cấp mới, gia hạn, tạm khóa hoặc tùy chỉnh chức năng riêng cho từng đơn vị." },
   inbox: { title: "Yêu cầu & Đối soát", hint: "Duyệt yêu cầu đăng ký mới và xác nhận đơn gia hạn chuyển khoản." },
-  plans: { title: "Gói dịch vụ & Giá", hint: "Chọn đối tượng (Tổ chức hoặc Cá nhân) rồi chọn gói từ menu đổ xuống để cấu hình." },
-  settings: { title: "Liên hệ & Ngân hàng", hint: "Thiết lập Hotline, Zalo, tài khoản ngân hàng VietQR và quy tắc dùng thử." }
+  plans: { title: "Gói dịch vụ & Chính sách", hint: "Cấu hình gói cho Tổ chức / Cá nhân và quy tắc dùng thử, ân hạn." },
+  settings: { title: "Liên hệ & Ngân hàng", hint: "Thông tin đầu mối hỗ trợ công khai và tài khoản ngân hàng nhận chuyển khoản." }
+};
+
+const MEMO_TEMPLATES = {
+  ES_STD: "ES {SCHOOL_CODE} {ORDER_CODE}",
+  GIAHAN_STD: "GIA HAN ES {SCHOOL_CODE} {ORDER_CODE}",
+  TT_STD: "THANH TOAN {SCHOOL_CODE} {ORDER_CODE}",
+  ORDER_ONLY: "ES {ORDER_CODE}"
 };
 
 const state = {
@@ -82,6 +89,12 @@ function fmtDate(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
   return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("vi-VN");
+}
+
+function toAsciiUpper(s) {
+  return String(s || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d")
+    .toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function openModal(id) { $(id)?.classList.remove("hidden"); }
@@ -168,6 +181,7 @@ async function verifyAndLoadAll(silent = false) {
     renderLeads();
     renderOrders();
     renderPlansForCurrentScope();
+    renderPolicyBlock();
     renderSettings();
     if (!silent) showToast("Đã cập nhật dữ liệu mới nhất.", "ok");
   } catch (err) {
@@ -338,7 +352,7 @@ function renderOrders() {
   }).join("") || "<tr><td colspan='5' style='text-align:center;color:var(--muted);padding:24px'>Chưa có đơn gia hạn nào.</td></tr>";
 }
 
-// === MỤC 4: GÓI DỊCH VỤ & GIÁ — TÁCH CỨNG TỔ CHỨC / CÁ NHÂN, KHÔNG GIÁ CỨNG ===
+// === MỤC 4: GÓI DỊCH VỤ & CHÍNH SÁCH ===
 function getScopedPlans(scope) {
   return state.plans.filter(p => scope === "INDIVIDUAL" ? p.tenant_type === "INDIVIDUAL" : p.tenant_type !== "INDIVIDUAL");
 }
@@ -354,15 +368,17 @@ function setPresetDropdown(selId, customId, val) {
   } else {
     sel.value = "CUSTOM";
     cust.classList.remove("hidden");
-    cust.value = val || "";
+    cust.value = val ?? "";
   }
 }
 
-function getPresetValue(selId, customId, fallback) {
+function getPresetValue(selId, customId, fallback, allowZero = false) {
   const sel = $(selId);
   const cust = $(customId);
   const raw = sel.value === "CUSTOM" ? Number(cust.value) : Number(sel.value);
-  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+  if (!Number.isFinite(raw)) return fallback;
+  if (allowZero ? raw >= 0 : raw > 0) return raw;
+  return fallback;
 }
 
 function autoPlanCodeFromName(name, scope) {
@@ -413,7 +429,6 @@ function renderPlansForCurrentScope() {
   $("plCampCol").classList.toggle("hidden", isInd);
   $("plLimitsGrid").className = isInd ? "grid2" : "grid4";
 
-  // Menu đổ xuống CHỈ chứa gói của đúng đối tượng đang chọn, KHÔNG ghi giá tiền cố định
   const scopedPlans = getScopedPlans(scope);
   const opts = scopedPlans.map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)} (${p.is_trial ? "Dùng thử" : "Chính thức"})</option>`);
   opts.push(`<option value="__NEW__">+ Tạo gói mới cho ${isInd ? "Giáo viên cá nhân" : "Tổ chức"}...</option>`);
@@ -471,6 +486,81 @@ function loadPlanIntoEditor(codeOrNew) {
   syncKindAndFeeUi();
 }
 
+function renderPolicyBlock() {
+  const s = state.settings || {};
+  $("polAutoTrialInd").checked = Boolean(s.auto_trial_individual);
+  setPresetDropdown("polGracePreset", "polGraceCustom", s.default_grace_days ?? 5);
+}
+
+// === MỤC 5: LIÊN HỆ & NGÂN HÀNG (CHỌN NGÂN HÀNG + MẪU NỘI DUNG CK THÂN THIỆN) ===
+function getCurrentBankPair() {
+  const sel = $("stBankSelect").value;
+  if (sel === "OTHER") {
+    return { bin: $("stBankBin").value.trim().toUpperCase(), name: $("stBankName").value.trim() };
+  }
+  const [bin, name] = sel.split("|");
+  return { bin: bin.trim(), name: name.trim() };
+}
+
+function setBankDropdownFromSettings(bin, name) {
+  const normBin = String(bin || "").trim().toUpperCase();
+  const sel = $("stBankSelect");
+  const match = [...sel.options].find(o => o.value !== "OTHER" && o.value.split("|")[0].toUpperCase() === normBin);
+  if (match) {
+    sel.value = match.value;
+    $("stBankCustomWrap").classList.add("hidden");
+    $("stBankBin").value = match.value.split("|")[0];
+    $("stBankName").value = match.value.split("|")[1];
+  } else if (!normBin) {
+    sel.value = "MB|Ngân hàng Quân đội (MB Bank)";
+    $("stBankCustomWrap").classList.add("hidden");
+  } else {
+    sel.value = "OTHER";
+    $("stBankCustomWrap").classList.remove("hidden");
+    $("stBankBin").value = bin || "";
+    $("stBankName").value = name || "";
+  }
+}
+
+function getSelectedMemoTemplate() {
+  const preset = $("stMemoPreset").value;
+  if (preset === "CUSTOM_PREFIX") {
+    const pfx = toAsciiUpper($("stMemoPrefix").value) || "EDUSHIELD";
+    return `${pfx} {SCHOOL_CODE} {ORDER_CODE}`;
+  }
+  return MEMO_TEMPLATES[preset] || MEMO_TEMPLATES.ES_STD;
+}
+
+function setMemoPresetFromTemplate(tpl) {
+  const norm = String(tpl || "").trim().replace(/\s+/g, " ");
+  const foundKey = Object.keys(MEMO_TEMPLATES).find(k => MEMO_TEMPLATES[k] === norm);
+  if (foundKey) {
+    $("stMemoPreset").value = foundKey;
+    $("stMemoPrefixWrap").classList.add("hidden");
+  } else if (norm) {
+    $("stMemoPreset").value = "CUSTOM_PREFIX";
+    $("stMemoPrefixWrap").classList.remove("hidden");
+    const pfx = norm.replace(/\{SCHOOL_CODE\}/g, "").replace(/\{ORDER_CODE\}/g, "").trim();
+    $("stMemoPrefix").value = pfx || "EDUSHIELD";
+  } else {
+    $("stMemoPreset").value = "ES_STD";
+    $("stMemoPrefixWrap").classList.add("hidden");
+  }
+  updateMemoLivePreview();
+}
+
+function updateMemoLivePreview() {
+  const tpl = getSelectedMemoTemplate();
+  const exOrg = tpl.replace(/\{SCHOOL_CODE\}/g, "THCSLELOI").replace(/\{ORDER_CODE\}/g, "DH261201");
+  const exInd = tpl.replace(/\{SCHOOL_CODE\}/g, "GVNGUYENA").replace(/\{ORDER_CODE\}/g, "DH261202");
+  $("stMemoPreview").innerHTML = `
+    <div><b>Ví dụ nội dung chuyển khoản thực tế khách sẽ thấy:</b></div>
+    <div>• Trường học: <code>${esc(exOrg)}</code></div>
+    <div>• Giáo viên cá nhân: <code>${esc(exInd)}</code></div>
+    <div style="color:var(--muted);font-size:11.5px;margin-top:3px">Hệ thống tự điền Mã đơn vị &amp; Mã đơn không dấu để ứng dụng ngân hàng không bị cắt chữ khi đối soát.</div>
+  `;
+}
+
 function renderSettings() {
   const s = state.settings || {};
   $("stProviderName").value = s.provider_name || "";
@@ -482,18 +572,37 @@ function renderSettings() {
   $("stAddress").value = s.provider_address || "";
   $("stTax").value = s.tax_code || "";
   $("stBanner").value = s.broadcast_banner || "";
-  $("stBankBin").value = s.bank_bin || "";
-  $("stBankName").value = s.bank_name || "";
+  setBankDropdownFromSettings(s.bank_bin, s.bank_name);
   $("stBankAcc").value = s.bank_account_no || "";
   $("stBankOwner").value = s.bank_account_name || "";
-  $("stMemoTpl").value = s.transfer_memo_template || "";
+  setMemoPresetFromTemplate(s.transfer_memo_template);
   $("stInvoiceNote").value = s.invoice_note || "";
-  $("stAutoTrialInd").checked = Boolean(s.auto_trial_individual);
-  $("stTrialDaysOrg").value = s.default_trial_days_org ?? 14;
-  $("stTrialStuOrg").value = s.default_trial_students_org ?? 50;
-  $("stTrialDaysInd").value = s.default_trial_days_ind ?? 7;
-  $("stTrialStuInd").value = s.default_trial_students_ind ?? 30;
-  $("stGraceDays").value = s.default_grace_days ?? 5;
+}
+
+function renderAccountQrCheck() {
+  const { bin, name } = getCurrentBankPair();
+  const acc = $("stBankAcc").value.trim();
+  const owner = $("stBankOwner").value.trim();
+  if (!bin || !acc) {
+    $("qrPreviewBox").innerHTML = "<div class='alert err'>Vui lòng chọn Ngân hàng và nhập Số tài khoản trước khi kiểm tra ảnh QR.</div>";
+    return;
+  }
+  const sampleMemo = getSelectedMemoTemplate().replace(/\{SCHOOL_CODE\}/g, "THCSLELOI").replace(/\{ORDER_CODE\}/g, "DH261201");
+  const qs = new URLSearchParams();
+  qs.set("addInfo", sampleMemo);
+  if (owner) qs.set("accountName", owner);
+  const url = `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acc)}-compact2.png?${qs.toString()}`;
+  $("qrPreviewBox").innerHTML = `
+    <div style="border:1px solid var(--line);border-radius:12px;padding:14px;background:#f8fafc;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+      <img src="${url}" alt="Ảnh QR tài khoản" style="max-width:190px;border:1px solid var(--bd);border-radius:10px;background:#fff" />
+      <div style="font-size:13px;line-height:1.7">
+        <div><b>Ảnh kiểm tra tài khoản thụ hưởng</b></div>
+        <div>Ngân hàng: <b>${esc(name || bin)}</b></div>
+        <div>Số tài khoản: <b>${esc(acc)}</b></div>
+        <div>Chủ tài khoản: <b>${esc(owner || "-")}</b></div>
+        <div>Nội dung mẫu: <code>${esc(sampleMemo)}</code></div>
+      </div>
+    </div>`;
 }
 
 function syncCreateModalPlans() {
@@ -531,35 +640,6 @@ async function openTenantConfigModal(schoolId) {
     grid.innerHTML = renderFeatureCheckboxesHtml("tc", p ? p.feature_keys_json : [], t.tenant_type || "ORGANIZATION");
     bindGroupToggleButtons(grid);
   }
-}
-
-function renderVietQrPreview() {
-  const bin = $("stBankBin").value.trim();
-  const acc = $("stBankAcc").value.trim();
-  const owner = $("stBankOwner").value.trim();
-  if (!bin || !acc) {
-    $("qrPreviewBox").innerHTML = "<div class='alert err'>Vui lòng nhập Mã ngân hàng và Số tài khoản trước.</div>";
-    return;
-  }
-  const amount = Math.max(0, Number($("qrCustomAmount").value || 0));
-  const code = ($("qrCustomCode").value.trim() || "DONVI").toUpperCase();
-  const memo = ($("stMemoTpl").value.trim() || "ES {SCHOOL_CODE} {ORDER_CODE}")
-    .replace(/\{SCHOOL_CODE\}/g, code)
-    .replace(/\{ORDER_CODE\}/g, "TT");
-  const qs = new URLSearchParams();
-  if (amount > 0) qs.set("amount", String(Math.round(amount)));
-  qs.set("addInfo", memo);
-  if (owner) qs.set("accountName", owner);
-  const url = `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acc)}-compact2.png?${qs.toString()}`;
-  $("qrPreviewBox").innerHTML = `
-    <div style="border:1px solid var(--line);border-radius:12px;padding:14px;background:#f8fafc;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
-      <img src="${url}" alt="Mã VietQR" style="max-width:200px;border:1px solid var(--bd);border-radius:10px;background:#fff" />
-      <div style="font-size:13px;line-height:1.7">
-        <div><b>${amount > 0 ? "Số tiền: " + amount.toLocaleString("vi-VN") + " đ" : "Mã QR mở (khách tự nhập số tiền)"}</b></div>
-        <div>Ngân hàng: <b>${esc($("stBankName").value || bin)}</b> • STK: <b>${esc(acc)}</b></div>
-        <div>Chủ TK: <b>${esc(owner || "-")}</b> • ND: <code>${esc(memo)}</code></div>
-      </div>
-    </div>`;
 }
 
 async function loginWithFirebase(useGoogle) {
@@ -605,7 +685,7 @@ function initEvents() {
     });
   });
 
-  // Tab tách cứng Tổ chức / Cá nhân ở mục Gói dịch vụ
+  // Mục 4: Gói dịch vụ & Chính sách
   document.querySelectorAll("#planScopeTabs .seg-tab").forEach(btn => {
     btn.addEventListener("click", () => {
       state.planScope = btn.dataset.pscope;
@@ -621,12 +701,18 @@ function initEvents() {
   $("plName").addEventListener("input", updatePlanLiveSummary);
   $("plPrice").addEventListener("input", updatePlanLiveSummary);
 
-  [["plDaysPreset", "plDaysCustom"], ["plStuPreset", "plStuCustom"], ["plTeaPreset", "plTeaCustom"], ["plCampPreset", "plCampCustom"]].forEach(([sId, cId]) => {
+  [
+    ["plDaysPreset", "plDaysCustom"],
+    ["plStuPreset", "plStuCustom"],
+    ["plTeaPreset", "plTeaCustom"],
+    ["plCampPreset", "plCampCustom"],
+    ["polGracePreset", "polGraceCustom"]
+  ].forEach(([sId, cId]) => {
     $(sId).addEventListener("change", () => {
       $(cId).classList.toggle("hidden", $(sId).value !== "CUSTOM");
-      updatePlanLiveSummary();
+      if (sId.startsWith("pl")) updatePlanLiveSummary();
     });
-    $(cId).addEventListener("input", updatePlanLiveSummary);
+    $(cId).addEventListener("input", () => { if (sId.startsWith("pl")) updatePlanLiveSummary(); });
   });
 
   $("btnPlPresetDefault").addEventListener("click", () => {
@@ -653,6 +739,8 @@ function initEvents() {
       const allowed = new Set(getAllowedKeysForTenantType(scope));
       const checkedKeys = getCheckedFeatureKeys($("plFeaturesGrid"), "pl").filter(k => allowed.has(k));
       const priceVnd = (!isTrial && $("plFeeMode").value === "REFERENCE") ? Math.max(0, Number($("plPrice").value || 0)) : 0;
+      const daysVal = getPresetValue("plDaysPreset", "plDaysCustom", isInd ? 30 : 365);
+      const stuVal = getPresetValue("plStuPreset", "plStuCustom", isInd ? 300 : 1500);
 
       await api("POST", "/v1/platform/saas/plans", {
         plan_code: planCode,
@@ -660,20 +748,81 @@ function initEvents() {
         tenant_type: scope,
         is_trial: isTrial,
         price_monthly_vnd: priceVnd,
-        default_days: getPresetValue("plDaysPreset", "plDaysCustom", isInd ? 30 : 365),
-        max_students: getPresetValue("plStuPreset", "plStuCustom", isInd ? 300 : 1500),
+        default_days: daysVal,
+        max_students: stuVal,
         max_teachers: isInd ? 1 : getPresetValue("plTeaPreset", "plTeaCustom", 120),
         max_campuses: isInd ? 1 : getPresetValue("plCampPreset", "plCampCustom", 2),
         feature_keys_json: checkedKeys,
         description: $("plDesc").value.trim()
       });
+
+      // Tự đồng bộ hạn mức mặc định khi chỉnh Gói dùng thử (1 nguồn sự thật duy nhất)
+      if (isTrial && state.settings) {
+        const patch = isInd
+          ? { default_trial_days_ind: daysVal, default_trial_students_ind: stuVal }
+          : { default_trial_days_org: daysVal, default_trial_students_org: stuVal };
+        await api("PUT", "/v1/platform/saas/settings", { ...state.settings, ...patch });
+      }
+
       state.activePlanCode = planCode;
       showToast(`Đã lưu gói "${name}".`, "ok");
       await verifyAndLoadAll(true);
     } catch (err) { showToast(translateError(err.message), "err"); }
   });
 
-  // Sự kiện dùng chung: đóng modal, chọn nhanh ngày, nút Cập nhật theo ngữ cảnh
+  $("btnSavePolicy").addEventListener("click", async () => {
+    try {
+      const grace = getPresetValue("polGracePreset", "polGraceCustom", 5, true);
+      await api("PUT", "/v1/platform/saas/settings", {
+        ...(state.settings || {}),
+        auto_trial_individual: $("polAutoTrialInd").checked,
+        default_grace_days: grace
+      });
+      showToast("Đã lưu chính sách Dùng thử & Ân hạn!", "ok");
+      await verifyAndLoadAll(true);
+    } catch (err) { showToast(translateError(err.message), "err"); }
+  });
+
+  // Mục 5: Liên hệ & Ngân hàng
+  $("stBankSelect").addEventListener("change", () => {
+    const isOther = $("stBankSelect").value === "OTHER";
+    $("stBankCustomWrap").classList.toggle("hidden", !isOther);
+  });
+  $("stMemoPreset").addEventListener("change", () => {
+    $("stMemoPrefixWrap").classList.toggle("hidden", $("stMemoPreset").value !== "CUSTOM_PREFIX");
+    updateMemoLivePreview();
+  });
+  $("stMemoPrefix").addEventListener("input", updateMemoLivePreview);
+
+  $("btnSaveSettings").addEventListener("click", async () => {
+    try {
+      const { bin, name } = getCurrentBankPair();
+      await api("PUT", "/v1/platform/saas/settings", {
+        ...(state.settings || {}),
+        provider_name: $("stProviderName").value.trim(),
+        contact_person: $("stContactPerson").value.trim(),
+        hotline: $("stHotline").value.trim(),
+        zalo_contact: $("stZalo").value.trim(),
+        support_email: $("stEmail").value.trim(),
+        support_hours: $("stHours").value.trim(),
+        provider_address: $("stAddress").value.trim(),
+        tax_code: $("stTax").value.trim(),
+        broadcast_banner: $("stBanner").value.trim(),
+        bank_bin: bin,
+        bank_name: name,
+        bank_account_no: $("stBankAcc").value.trim(),
+        bank_account_name: toAsciiUpper($("stBankOwner").value),
+        transfer_memo_template: getSelectedMemoTemplate(),
+        invoice_note: $("stInvoiceNote").value.trim()
+      });
+      showToast("Đã lưu thông tin Liên hệ & Ngân hàng!", "ok");
+      await verifyAndLoadAll(true);
+    } catch (err) { showToast(translateError(err.message), "err"); }
+  });
+
+  $("btnPreviewQr").addEventListener("click", renderAccountQrCheck);
+
+  // Sự kiện chung
   document.body.addEventListener("click", (ev) => {
     const closeBtn = ev.target.closest("[data-close-modal]");
     if (closeBtn) closeModal(closeBtn.dataset.closeModal);
@@ -708,7 +857,7 @@ function initEvents() {
     showLoggedOut("Bạn đã đăng xuất.");
   });
 
-  // Cấp mới đơn vị (chỉ có trong mục Quản lý Đơn vị)
+  // Cấp mới đơn vị
   $("btnNewTenant").addEventListener("click", () => {
     syncCreateModalPlans();
     $("ntName").value = "";
@@ -842,37 +991,6 @@ function initEvents() {
     $(id).addEventListener("change", renderTenants);
   });
 
-  $("btnSaveSettings").addEventListener("click", async () => {
-    try {
-      await api("PUT", "/v1/platform/saas/settings", {
-        provider_name: $("stProviderName").value.trim(),
-        contact_person: $("stContactPerson").value.trim(),
-        hotline: $("stHotline").value.trim(),
-        zalo_contact: $("stZalo").value.trim(),
-        support_email: $("stEmail").value.trim(),
-        support_hours: $("stHours").value.trim(),
-        provider_address: $("stAddress").value.trim(),
-        tax_code: $("stTax").value.trim(),
-        broadcast_banner: $("stBanner").value.trim(),
-        bank_bin: $("stBankBin").value.trim(),
-        bank_name: $("stBankName").value.trim(),
-        bank_account_no: $("stBankAcc").value.trim(),
-        bank_account_name: $("stBankOwner").value.trim(),
-        transfer_memo_template: $("stMemoTpl").value.trim(),
-        invoice_note: $("stInvoiceNote").value.trim(),
-        auto_trial_individual: $("stAutoTrialInd").checked,
-        default_trial_days_org: Number($("stTrialDaysOrg").value),
-        default_trial_students_org: Number($("stTrialStuOrg").value),
-        default_trial_days_ind: Number($("stTrialDaysInd").value),
-        default_trial_students_ind: Number($("stTrialStuInd").value),
-        default_grace_days: Number($("stGraceDays").value)
-      });
-      showToast("Đã lưu cấu hình!", "ok");
-      await verifyAndLoadAll(true);
-    } catch (err) { showToast(translateError(err.message), "err"); }
-  });
-  $("btnPreviewQr").addEventListener("click", renderVietQrPreview);
-
   document.body.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("button[data-act]");
     if (!btn) return;
@@ -915,8 +1033,9 @@ function initEvents() {
         }
         const matched = getScopedPlans(l.tenant_type);
         $("appLeadPlan").innerHTML = (matched.length ? matched : state.plans).map(p => `<option value="${esc(p.plan_code)}">${esc(p.plan_name)}</option>`).join("");
-        $("appLeadDays").value = l.tenant_type === "INDIVIDUAL" ? (state.settings?.default_trial_days_ind || 7) : (state.settings?.default_trial_days_org || 14);
-        $("appLeadStu").value = l.tenant_type === "INDIVIDUAL" ? (state.settings?.default_trial_students_ind || 30) : (state.settings?.default_trial_students_org || 50);
+        const trialPlan = matched.find(p => p.is_trial);
+        $("appLeadDays").value = trialPlan ? trialPlan.default_days : (l.tenant_type === "INDIVIDUAL" ? (state.settings?.default_trial_days_ind || 7) : (state.settings?.default_trial_days_org || 14));
+        $("appLeadStu").value = trialPlan ? trialPlan.max_students : (l.tenant_type === "INDIVIDUAL" ? (state.settings?.default_trial_students_ind || 30) : (state.settings?.default_trial_students_org || 50));
         openModal("mdApproveLead");
       } else if (act === "rejectLead") {
         if (!confirm("Xác nhận từ chối yêu cầu đăng ký này?")) return;
