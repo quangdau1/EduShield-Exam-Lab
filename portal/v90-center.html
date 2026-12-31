@@ -232,6 +232,18 @@
 
     <pre id="v90Out" class="out">// Kết quả phản hồi JSON từ Cloud Core v9.0 sẽ hiển thị tại đây...</pre>
   </div>
-  <script type="module" src="./shared/v90-center.js"></script>
+    <script>
+    window.addEventListener("error", function (ev) {
+      var el = document.getElementById("globalStatus");
+      if (el) { el.className = "status err"; el.textContent = "Lỗi nạp JS: " + (ev.message || "Không tải được script"); }
+    });
+    setTimeout(function () {
+      if (!window.__V90_CENTER_READY__) {
+        var el = document.getElementById("globalStatus");
+        if (el) { el.className = "status err"; el.textContent = "Chưa nạp được v90-center.js — hãy nhấn Ctrl+F5 để tải bản mới."; }
+      }
+    }, 2500);
+  </script>
+  <script type="module" src="./shared/v90-center.js?v=901"></script>
 </body>
 </html>

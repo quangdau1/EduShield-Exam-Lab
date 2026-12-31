@@ -1,44 +1,80 @@
-import { loadCloudCoreConfig, saveCloudCoreConfig } from "./cloud-core-client.js";
+import * as cloudClient from "./cloud-core-client.js";
+import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 
 const JWT_KEY = "edushield_v90_jwt";
 const $ = (id) => document.getElementById(id);
 
+function readCfg() {
+  const fn = cloudClient.getCloudCoreConfig || cloudClient.loadCloudCoreConfig || cloudClient.readCloudCoreConfig;
+  if (typeof fn === "function") {
+    try { return fn() || {}; } catch {}
+  }
+  return { cloudUrl: localStorage.getItem("es_v7_cloud_url") || DEFAULT_V7_CLOUD_URL || "", manualJwt: "" };
+}
+
+function saveCfg(cloudUrl) {
+  if (typeof cloudClient.saveCloudCoreConfig === "function") {
+    try { cloudClient.saveCloudCoreConfig({ cloudUrl }); return; } catch {}
+  }
+  localStorage.setItem("es_v7_cloud_url", cloudUrl);
+}
+
 function setStatus(msg, kind = "") {
   const el = $("globalStatus");
+  if (!el) return;
   el.textContent = msg;
   el.className = "status" + (kind ? " " + kind : "");
 }
 
 function showOut(data) {
-  $("v90Out").textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  const el = $("v90Out");
+  if (!el) return;
+  el.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
 }
 
 function getBase() {
-  return String($("v90CloudUrl").value || "").trim().replace(/\/+$/, "");
+  return String($("v90CloudUrl").value || DEFAULT_V7_CLOUD_URL || "").trim().replace(/\/+$/, "");
 }
 
 function getJwt() {
-  return String($("v90Jwt").value || localStorage.getItem(JWT_KEY) || "").trim();
+  return String($("v90Jwt").value || localStorage.getItem(JWT_KEY) || sessionStorage.getItem("es_cloud_jwt") || "").trim();
 }
 
 async function api(method, pathUrl, body, withAuth = true) {
   const base = getBase();
   if (!base) throw new Error("Vui lòng nhập URL Cloud Core v9.0");
+  setStatus(`Đang gửi ${method} ${pathUrl} tới ${base}... (nếu máy chủ Render vừa ngủ có thể mất 15-45 giây)`);
+  showOut(`// Đang chờ phản hồi từ ${base}${pathUrl} ...`);
   const headers = { "content-type": "application/json" };
   if (withAuth && getJwt()) headers.authorization = "Bearer " + getJwt();
-  const res = await fetch(base + pathUrl, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined
-  });
-  const data = await res.json().catch(() => ({ raw_status: res.status }));
-  showOut({ status: res.status, path: pathUrl, data });
-  if (!res.ok) {
-    setStatus(`Lỗi ${res.status} (${pathUrl}): ${data.error || "Request failed"}`, "err");
-  } else {
-    setStatus(`Thành công ${res.status} (${pathUrl})`, "ok");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    const res = await fetch(base + pathUrl, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal: ctrl.signal
+    });
+    const raw = await res.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { data = { raw_status: res.status, raw_head: raw.slice(0, 300) }; }
+    showOut({ status: res.status, url: base + pathUrl, data });
+    if (!res.ok) {
+      setStatus(`Lỗi ${res.status} (${pathUrl}): ${(data && data.error) || "Request failed"}`, "err");
+    } else {
+      setStatus(`Thành công ${res.status} (${pathUrl})`, "ok");
+    }
+    return { status: res.status, data };
+  } catch (err) {
+    const msg = err && err.name === "AbortError" ? "Quá thời gian chờ 60 giây (máy chủ không phản hồi)" : (err && err.message ? err.message : String(err));
+    setStatus(`Không kết nối được (${pathUrl}): ${msg}`, "err");
+    showOut({ error: msg, url: base + pathUrl });
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return { status: res.status, data };
 }
 
 function initTabs() {
@@ -58,23 +94,32 @@ function bindAction(id, fn) {
   const el = $(id);
   if (!el) return;
   el.addEventListener("click", async () => {
+    const oldDisabled = el.disabled;
+    el.disabled = true;
     try { await fn(); } catch (err) {
-      setStatus("Lỗi thao tác: " + (err && err.message ? err.message : String(err)), "err");
-      showOut({ error: err && err.message ? err.message : String(err) });
+      if (!$("globalStatus").classList.contains("err")) {
+        const msg = err && err.message ? err.message : String(err);
+        setStatus("Lỗi thao tác: " + msg, "err");
+        showOut({ error: msg });
+      }
+    } finally {
+      el.disabled = oldDisabled;
     }
   });
 }
 
 function init() {
+  window.__V90_CENTER_READY__ = true;
   initTabs();
-  const cfg = loadCloudCoreConfig();
-  $("v90CloudUrl").value = cfg.cloudUrl || "";
+  const cfg = readCfg();
+  $("v90CloudUrl").value = cfg.cloudUrl || DEFAULT_V7_CLOUD_URL || "";
   $("v90Jwt").value = localStorage.getItem(JWT_KEY) || cfg.manualJwt || sessionStorage.getItem("es_cloud_jwt") || "";
+  setStatus("Đã nạp Trung tâm v9.0 — sẵn sàng kết nối tới " + getBase(), "ok");
 
   bindAction("btnSaveCfg", async () => {
-    saveCloudCoreConfig({ cloudUrl: getBase() });
+    saveCfg(getBase());
     if ($("v90Jwt").value.trim()) localStorage.setItem(JWT_KEY, $("v90Jwt").value.trim());
-    setStatus("Đã lưu cấu hình Cloud Core v9.0", "ok");
+    setStatus("Đã lưu cấu hình Cloud Core v9.0: " + getBase(), "ok");
   });
   bindAction("btnHealth", () => api("GET", "/v1/health", undefined, false));
 
@@ -132,4 +177,8 @@ function init() {
   bindAction("btnRgResolve", () => api("POST", "/v1/regrade/requests/" + encodeURIComponent($("rgId").value.trim()) + "/resolve", { status: $("rgStatus").value, score_after: Number($("rgAfter").value) }));
 }
 
-init();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", init);
+} else {
+  init();
+}
