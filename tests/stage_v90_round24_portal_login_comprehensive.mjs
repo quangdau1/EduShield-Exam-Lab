@@ -123,6 +123,8 @@ async function main() {
     assert.equal(idxHtml.includes("__edushieldHasActiveCloudSession"), true, "R24-4c: Co chot bao ve chong Firebase null ghi de phien Cloud Core");
     assert.equal(idxHtml.includes("cloudErr.fatal"), true, "R24-4d: Khong nuot loi fatal (khoa tai khoan / 429)");
     assert.equal(idxHtml.includes("__edushieldClearCloudSession(true)"), true, "R24-4e: Dang xuat goi don sach 2 tang + phat da tab");
+    assert.equal(idxHtml.includes("__edushieldClearLoginInputs(true)") && gwJs.includes("function clearLoginInputs("), true, "R24-4f: Xoa trang #inpEmail va #inpPass khi dang xuat & vao dashboard");
+    assert.equal(idxHtml.includes('autocomplete="username"'), false, "R24-4g: Tat autocomplete=username tranh tu dien lai tren may dung chung");
 
     assert.equal(gwJs.includes("isSafePortalHref"), true, "R24-5a: Co bo loc an toan URL cong dong");
     assert.equal(gwJs.includes("edushield_v90_logout_ts"), true, "R24-5b: Co dong bo dang xuat da tab");

@@ -338,11 +338,11 @@
         </p>
         <div class="field">
           <label for="inpEmail">Email tài khoản</label>
-          <input id="inpEmail" type="text" autocomplete="username" inputmode="email" placeholder="giaovien@truong.edu.vn" autocomplete="username" />
+          <input id="inpEmail" type="text" autocomplete="off" inputmode="email" placeholder="giaovien@truong.edu.vn" autocomplete="off" />
         </div>
         <div class="field" style="margin-bottom:18px">
           <label for="inpPass">Mật khẩu</label>
-          <input id="inpPass" type="password" placeholder="••••••••" autocomplete="current-password" />
+          <input id="inpPass" type="password" placeholder="••••••••" / autocomplete="new-password">
         </div>
         <button id="btnLogin" class="btn btn-primary">Đăng nhập</button>
         <div id="v90GatewayMount"></div>
@@ -406,6 +406,8 @@
     function hideMsg() { $("msgBox").classList.add("hidden"); }
 
     async function renderDashboard(user, profile) {
+      if (typeof window.__edushieldClearLoginInputs === "function") window.__edushieldClearLoginInputs(true);
+      else { if ($("inpEmail")) $("inpEmail").value = ""; if ($("inpPass")) { $("inpPass").value = ""; $("inpPass").type = "password"; } }
       $("loginCard").classList.add("hidden");
       $("bootstrapCard").classList.add("hidden");
       $("dashCard").classList.remove("hidden");
@@ -510,7 +512,14 @@
       $("userBar").classList.add("hidden");
       $("dashCard").classList.add("hidden");
       $("bootstrapCard").classList.add("hidden");
+      /* clear-on-logout */
+      if (typeof window.__edushieldClearLoginInputs === "function") window.__edushieldClearLoginInputs(true);
+      else { if ($("inpEmail")) $("inpEmail").value = ""; if ($("inpPass")) { $("inpPass").value = ""; $("inpPass").type = "password"; } }
       $("loginCard").classList.remove("hidden");
+      setTimeout(() => {
+        if (typeof window.__edushieldClearLoginInputs === "function") window.__edushieldClearLoginInputs(true);
+        else { if ($("inpEmail")) $("inpEmail").value = ""; if ($("inpPass")) $("inpPass").value = ""; }
+      }, 80);
     });
 
     let currentUser = null;
@@ -539,6 +548,9 @@
         hideMsg();
         $("userBar").classList.add("hidden");
         $("dashCard").classList.add("hidden");
+        /* clear-on-auth-null */
+        if (typeof window.__edushieldClearLoginInputs === "function") window.__edushieldClearLoginInputs(true);
+        else { if ($("inpEmail")) $("inpEmail").value = ""; if ($("inpPass")) { $("inpPass").value = ""; $("inpPass").type = "password"; } }
         $("bootstrapCard").classList.add("hidden");
         $("loginCard").classList.remove("hidden");
         return;

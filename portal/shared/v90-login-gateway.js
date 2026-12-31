@@ -121,11 +121,30 @@ function clearCloudSession(broadcast = true) {
   }
 }
 
+function clearLoginInputs(clearEmail = true) {
+  const em = $("inpEmail");
+  const pw = $("inpPass");
+  const tg = $("btnTogglePass");
+  const cl = $("capsLockWarn");
+  if (clearEmail && em) em.value = "";
+  if (pw) { pw.value = ""; pw.type = "password"; }
+  if (tg) tg.textContent = "Hiện";
+  if (cl) cl.style.display = "none";
+  ["v90FpId", "v90FpCode", "v90FpNewPw"].forEach((id) => {
+    const el = $(id);
+    if (el) el.value = "";
+  });
+  const fp = $("v90FpPanel");
+  if (fp) fp.style.display = "none";
+}
+
 function resetUiToLogin(notice = "") {
   const ub = $("userBar"); if (ub) ub.classList.add("hidden");
   const dc = $("dashCard"); if (dc) dc.classList.add("hidden");
   const bc = $("bootstrapCard"); if (bc) bc.classList.add("hidden");
+  clearLoginInputs(true);
   const lc = $("loginCard"); if (lc) lc.classList.remove("hidden");
+  setTimeout(() => clearLoginInputs(true), 80);
   const mb = $("msgBox");
   if (mb) {
     if (notice) {
@@ -142,6 +161,7 @@ function renderCloudDashboard(meData) {
   const u = (meData && meData.user) || {};
   const portals = Array.isArray(meData && meData.allowed_portals) ? meData.allowed_portals : [];
   window.__edushieldCloudSessionActive = true;
+  clearLoginInputs(true);
 
   if ($("loginCard")) $("loginCard").classList.add("hidden");
   if ($("bootstrapCard")) $("bootstrapCard").classList.add("hidden");
@@ -182,8 +202,11 @@ function renderCloudDashboard(meData) {
 }
 
 function enhancePasswordUx() {
+  const emailInput = $("inpEmail");
+  if (emailInput) emailInput.setAttribute("autocomplete", "off");
   const passInput = $("inpPass");
   if (!passInput || $("btnTogglePass")) return;
+  passInput.setAttribute("autocomplete", "new-password");
   const wrap = document.createElement("div");
   wrap.style.cssText = "position:relative;display:flex;align-items:center";
   passInput.parentNode.insertBefore(wrap, passInput);
@@ -307,6 +330,7 @@ window.__edushieldSmartCloudLogin = async function (identifier, password) {
 
 window.__edushieldHasActiveCloudSession = hasActiveCloudSession;
 window.__edushieldClearCloudSession = clearCloudSession;
+window.__edushieldClearLoginInputs = clearLoginInputs;
 window.__edushieldIsSafePortalHref = isSafePortalHref;
 
 // Dong bo dang xuat da tab (neu tab khac bam Dang xuat -> khoa ngay tab nay)
