@@ -74,7 +74,7 @@ export const DEFAULT_PLANS = [
     plan_name: "Giáo viên Cá nhân Pro",
     tenant_type: "INDIVIDUAL",
     is_trial: false,
-    price_monthly_vnd: 99000,
+    price_monthly_vnd: 0,
     default_days: 30,
     max_students: 300,
     max_teachers: 1,
@@ -89,7 +89,7 @@ export const DEFAULT_PLANS = [
     plan_name: "Trường học Tiêu chuẩn",
     tenant_type: "ORGANIZATION",
     is_trial: false,
-    price_monthly_vnd: 490000,
+    price_monthly_vnd: 0,
     default_days: 365,
     max_students: 1500,
     max_teachers: 120,
@@ -104,7 +104,7 @@ export const DEFAULT_PLANS = [
     plan_name: "Trường Liên cấp / Quy mô lớn",
     tenant_type: "ORGANIZATION",
     is_trial: false,
-    price_monthly_vnd: 890000,
+    price_monthly_vnd: 0,
     default_days: 365,
     max_students: 5000,
     max_teachers: 300,
@@ -843,6 +843,18 @@ export function createSaasService({ pgPool = null, platformService = null, authS
               `INSERT INTO saas_subscription_plans (plan_code, plan_name, tenant_type, is_trial, price_monthly_vnd, default_days, max_students, max_teachers, max_campuses, feature_keys_json, description, is_active, sort_order)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13) ON CONFLICT (plan_code) DO NOTHING`,
               [p.plan_code, p.plan_name, p.tenant_type, p.is_trial, p.price_monthly_vnd, p.default_days, p.max_students, p.max_teachers, p.max_campuses, JSON.stringify(p.feature_keys_json), p.description, p.is_active, p.sort_order]
+            );
+          }
+          const migFlex = await c.query("SELECT 1 FROM saas_audit_logs WHERE action = 'MIGRATION_FLEXIBLE_PRICING_V1' LIMIT 1");
+          if (migFlex.rowCount === 0) {
+            await c.query(
+              `UPDATE saas_subscription_plans SET price_monthly_vnd = 0, updated_at = NOW()
+               WHERE (plan_code = 'INDIVIDUAL_PRO' AND price_monthly_vnd = 99000)
+                  OR (plan_code = 'SCHOOL_STD' AND price_monthly_vnd = 490000)
+                  OR (plan_code = 'SCHOOL_PRO' AND price_monthly_vnd = 890000)`
+            );
+            await c.query(
+              "INSERT INTO saas_audit_logs (actor_uid, action, target_id, reason, detail_json) VALUES ('system', 'MIGRATION_FLEXIBLE_PRICING_V1', 'plans', 'Chuyển bảng giá mặc định sang hình thức linh hoạt', '{}'::jsonb)"
             );
           }
         } catch (err) {

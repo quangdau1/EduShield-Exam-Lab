@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EduShield — Cổng Quản trị Hệ thống</title>
+  <title>EduShield — Quản trị Hệ thống</title>
   <style>
     :root {
-      --bg:#f1f5f9; --surface:#ffffff; --sidebar:#0f172a; --sidebar-hover:#1e293b;
-      --ink:#0f172a; --muted:#475569; --line:#e2e8f0; --bd:#cbd5e1;
+      --bg:#f8fafc; --surface:#ffffff; --sidebar:#0f172a; --sidebar-hover:#1e293b;
+      --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bd:#cbd5e1;
       --pri:#2563eb; --pri-soft:#eff6ff; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
-      --radius:14px; --shadow:0 4px 20px rgba(15,23,42,.06);
+      --radius:14px; --shadow:0 2px 14px rgba(15,23,42,.05);
     }
     * { box-sizing:border-box; }
     body { margin:0; font:14px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--ink); }
@@ -22,9 +22,9 @@
     .btn-warn { background:var(--warn); }
     .btn-err { background:var(--err); }
     .btn-sec { background:#334155; }
-    .btn-ghost { background:#e2e8f0; color:#0f172a; }
+    .btn-ghost { background:#f1f5f9; color:#334155; border:1px solid var(--line); }
     .btn-outline { background:#fff; color:#0f172a; border:1px solid var(--bd); }
-    .btn-sm { padding:6px 11px; font-size:12px; border-radius:8px; }
+    .btn-sm { padding:6px 11px; font-size:12.5px; border-radius:8px; }
     .btn-xs { padding:4px 9px; font-size:11.5px; border-radius:6px; }
 
     /* Forms */
@@ -35,54 +35,54 @@
 
     /* Login Gate */
     .login-screen { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; background:radial-gradient(circle at top left,#1e3a8a,#0f172a 65%); }
-    .login-card { width:100%; max-width:460px; background:#fff; border-radius:18px; padding:28px; box-shadow:0 24px 60px rgba(0,0,0,.35); }
+    .login-card { width:100%; max-width:440px; background:#fff; border-radius:18px; padding:28px; box-shadow:0 24px 60px rgba(0,0,0,.35); }
     .brand-row { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
-    .brand-icon { width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,#2563eb,#0ea5e9); display:grid; place-items:center; color:#fff; flex:0 0 auto; }
-    .login-card h1 { margin:0; font-size:20px; }
+    .brand-icon { width:42px; height:42px; border-radius:12px; background:linear-gradient(135deg,#2563eb,#0ea5e9); display:grid; place-items:center; color:#fff; flex:0 0 auto; }
+    .login-card h1 { margin:0; font-size:19px; }
     .login-card .sub { margin:2px 0 0; font-size:13px; color:var(--muted); }
-    .seg-tabs { display:inline-grid; grid-auto-flow:column; gap:4px; background:#e2e8f0; padding:4px; border-radius:10px; }
-    .seg-tab { border:0; background:transparent; padding:8px 14px; border-radius:8px; font:600 13px/1.2 inherit; color:#334155; cursor:pointer; transition:.15s; }
-    .seg-tab.active { background:#fff; color:var(--ink); box-shadow:0 2px 6px rgba(15,23,42,.08); }
-    .alert { padding:10px 12px; border-radius:10px; font-size:13px; margin:10px 0; background:#e2e8f0; color:#1e293b; }
+    .seg-tabs { display:inline-grid; grid-auto-flow:column; gap:4px; background:#e2e8f0; padding:4px; border-radius:11px; }
+    .seg-tab { border:0; background:transparent; padding:8px 16px; border-radius:8px; font:600 13px/1.2 inherit; color:#475569; cursor:pointer; transition:.15s; }
+    .seg-tab.active { background:#fff; color:var(--ink); box-shadow:0 2px 6px rgba(15,23,42,.09); }
+    .alert { padding:10px 12px; border-radius:10px; font-size:13px; margin:10px 0; background:#f1f5f9; color:#1e293b; }
     .alert.ok { background:#dcfce7; color:#166534; }
     .alert.err { background:#fee2e2; color:#991b1b; }
 
     /* App Shell */
     .shell { display:flex; min-height:100vh; }
-    .sidebar { width:256px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; padding:18px 14px; flex:0 0 auto; position:sticky; top:0; height:100vh; }
-    .sb-brand { display:flex; align-items:center; gap:10px; padding:6px 8px 16px; border-bottom:1px solid rgba(255,255,255,.1); margin-bottom:14px; }
-    .sb-brand b { font-size:16px; color:#fff; display:block; }
-    .sb-brand span { font-size:11px; color:#94a3b8; }
+    .sidebar { width:248px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; padding:18px 14px; flex:0 0 auto; position:sticky; top:0; height:100vh; }
+    .sb-brand { display:flex; align-items:center; gap:10px; padding:4px 8px 16px; border-bottom:1px solid rgba(255,255,255,.08); margin-bottom:14px; }
+    .sb-brand b { font-size:15.5px; color:#fff; display:block; }
+    .sb-brand span { font-size:11.5px; color:#94a3b8; }
     .nav-list { display:flex; flex-direction:column; gap:4px; flex:1; }
     .nav-btn { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; border:0; background:transparent; color:#cbd5e1; padding:11px 12px; border-radius:10px; font:600 13.5px/1.2 inherit; cursor:pointer; text-align:left; transition:.15s; }
     .nav-btn:hover { background:var(--sidebar-hover); color:#fff; }
-    .nav-btn.active { background:linear-gradient(90deg,#2563eb,#1d4ed8); color:#fff; box-shadow:0 4px 12px rgba(37,99,235,.35); }
+    .nav-btn.active { background:var(--pri); color:#fff; }
     .nav-badge { background:#ef4444; color:#fff; font-size:11px; font-weight:700; padding:1px 7px; border-radius:99px; }
-    .sb-footer { border-top:1px solid rgba(255,255,255,.1); padding-top:12px; font-size:12px; color:#94a3b8; }
+    .sb-footer { border-top:1px solid rgba(255,255,255,.08); padding-top:12px; font-size:12px; color:#94a3b8; }
 
     .main-area { flex:1; min-width:0; display:flex; flex-direction:column; }
-    .topbar { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; position:sticky; top:0; z-index:20; }
-    .topbar h2 { margin:0; font-size:19px; }
+    .topbar { background:#fff; border-bottom:1px solid var(--line); padding:16px 26px; position:sticky; top:0; z-index:20; }
+    .topbar h2 { margin:0; font-size:19px; font-weight:700; }
     .topbar .hint { margin:2px 0 0; font-size:12.5px; color:var(--muted); }
-    .content { padding:20px 24px 60px; max-width:1280px; width:100%; margin:0 auto; }
+    .content { padding:22px 26px 60px; max-width:1240px; width:100%; margin:0 auto; }
 
     .section { display:none; }
     .section.active { display:block; }
 
     /* Cards & Grids */
     .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:20px; }
-    .kpi { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:16px; box-shadow:var(--shadow); border-left:4px solid var(--pri); }
-    .kpi.ok { border-left-color:var(--ok); }
-    .kpi.warn { border-left-color:var(--warn); }
-    .kpi.err { border-left-color:var(--err); }
+    .kpi { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:16px 18px; box-shadow:var(--shadow); }
     .kpi .val { font-size:26px; font-weight:800; color:var(--ink); line-height:1.15; }
-    .kpi .lbl { font-size:12.5px; color:var(--muted); margin-top:4px; }
+    .kpi.ok .val { color:var(--ok); }
+    .kpi.warn .val { color:var(--warn); }
+    .kpi.err .val { color:var(--err); }
+    .kpi .lbl { font-size:12.5px; color:var(--muted); margin-top:5px; }
 
-    .card { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:20px 22px; box-shadow:var(--shadow); margin-bottom:16px; }
     .card-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
-    .card-head h3 { margin:0; font-size:16px; }
+    .card-head h3 { margin:0; font-size:15.5px; }
     .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
     .grid4 { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 
@@ -100,40 +100,22 @@
     .st-grace { background:#fef3c7; color:#92400e; }
     .st-expired, .st-suspended { background:#fee2e2; color:#991b1b; }
 
-    /* === REDESIGNED PLANS UI === */
-    .plan-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-bottom:18px; }
-    .plan-tile { background:#fff; border:1.5px solid var(--line); border-radius:13px; padding:14px 16px; cursor:pointer; transition:.15s; text-align:left; display:flex; flex-direction:column; gap:6px; box-shadow:0 2px 10px rgba(15,23,42,.04); }
-    .plan-tile:hover { border-color:#93c5fd; transform:translateY(-1px); }
-    .plan-tile.active { border-color:var(--pri); background:var(--pri-soft); box-shadow:0 6px 20px rgba(37,99,235,.12); }
-    .plan-tile-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-    .plan-tile-name { font-size:14.5px; font-weight:700; color:var(--ink); }
-    .plan-tile-price { font-size:15px; font-weight:800; color:var(--pri); }
-    .plan-tile-meta { font-size:12px; color:var(--muted); display:flex; gap:8px; flex-wrap:wrap; }
+    /* === MINIMALIST PLANS WORKSPACE (STRICTLY SEPARATED BY SCOPE) === */
+    .scope-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+    .plan-toolbar { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding-bottom:16px; border-bottom:1px solid var(--line); margin-bottom:18px; }
+    .plan-toolbar-left { display:flex; flex-wrap:wrap; align-items:center; gap:10px; flex:1; min-width:260px; }
+    .plan-toolbar-left label { margin:0; font-size:13px; white-space:nowrap; color:var(--ink); }
+    .plan-toolbar-left select { max-width:380px; font-weight:700; border-color:#93c5fd; }
 
-    .plan-picker-bar { background:#f8fafc; border:1px solid var(--line); border-radius:12px; padding:14px 16px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; margin-bottom:18px; }
-    .plan-picker-main { flex:1; min-width:260px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-    .plan-picker-main label { margin:0; font-size:13px; white-space:nowrap; }
-    .plan-picker-main select { max-width:440px; font-weight:700; border-color:#93c5fd; background:#fff; }
+    .cfg-group { padding:16px 0; border-top:1px solid var(--line); }
+    .cfg-group:first-of-type { border-top:0; padding-top:0; }
+    .cfg-title { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+    .cfg-title h4 { margin:0; font-size:14px; color:var(--ink); }
 
-    .step-block { padding:16px 0; border-top:1px solid var(--line); }
-    .step-block:first-of-type { border-top:0; padding-top:4px; }
-    .step-title { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
-    .step-title h4 { margin:0; font-size:14.5px; display:flex; align-items:center; gap:8px; }
-    .step-num { width:22px; height:22px; border-radius:99px; background:var(--pri); color:#fff; font-size:12px; font-weight:800; display:inline-grid; place-items:center; }
-
-    .price-mode-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:6px; }
-    .pm-card { border:1.5px solid var(--bd); border-radius:11px; padding:11px 13px; cursor:pointer; background:#fff; transition:.15s; text-align:left; }
-    .pm-card:hover { border-color:#93c5fd; }
-    .pm-card.active { border-color:var(--pri); background:var(--pri-soft); }
-    .pm-card b { display:block; font-size:13.5px; color:var(--ink); }
-    .pm-card small { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
-
-    /* Sleek Toggle Switches (2-column feature grid) */
+    /* Toggle Switches (2-column clean grid) */
     .fg-section { margin-bottom:14px; }
-    .fg-section-hd { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; font-weight:700; color:#334155; }
-    .fg-badge { font-size:10.5px; padding:2px 8px; border-radius:99px; font-weight:700; margin-left:4px; }
-    .fg-badge.cm { background:#dbeafe; color:#1e40af; }
-    .fg-badge.org { background:#fef3c7; color:#92400e; }
+    .fg-section:last-child { margin-bottom:0; }
+    .fg-section-hd { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:12.5px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.02em; }
     .fg-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
     .sw-card { display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--line); border-radius:11px; padding:10px 13px; background:#fff; cursor:pointer; margin:0; transition:.15s; }
     .sw-card:hover { border-color:#93c5fd; }
@@ -147,18 +129,14 @@
     .sw-wrap input:checked + .sw-track { background:var(--pri); }
     .sw-wrap input:checked + .sw-track::after { transform:translateX(18px); }
 
-    .plan-footer-bar { margin-top:16px; padding:14px 16px; background:#f8fafc; border:1px solid var(--line); border-radius:12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .plan-footer-bar { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
     .plan-summary-txt { font-size:13px; color:#334155; }
 
-    /* Subtabs & Modal & Toast */
-    .subtabs { display:inline-flex; gap:6px; background:#e2e8f0; padding:4px; border-radius:10px; margin-bottom:14px; }
-    .subtab { border:0; background:transparent; padding:8px 14px; border-radius:8px; font:600 13px/1.2 inherit; color:#334155; cursor:pointer; }
-    .subtab.active { background:#fff; color:var(--ink); box-shadow:0 2px 6px rgba(15,23,42,.08); }
-
+    /* Modal & Toast */
     .modal-backdrop { position:fixed; inset:0; background:rgba(15,23,42,.55); display:flex; align-items:center; justify-content:center; padding:16px; z-index:100; backdrop-filter:blur(2px); }
-    .modal { background:#fff; border-radius:16px; width:100%; max-width:740px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:hidden; }
+    .modal { background:#fff; border-radius:16px; width:100%; max-width:720px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,.3); overflow:hidden; }
     .modal-hd { padding:15px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
-    .modal-hd h3 { margin:0; font-size:17px; }
+    .modal-hd h3 { margin:0; font-size:16.5px; }
     .modal-bd { padding:18px 20px; overflow:auto; }
     .modal-ft { padding:12px 20px; border-top:1px solid var(--line); background:#f8fafc; display:flex; justify-content:flex-end; gap:8px; }
     pre.slip { background:#0f172a; color:#e2e8f0; padding:14px; border-radius:10px; white-space:pre-wrap; font-size:12.5px; line-height:1.6; margin:0; }
@@ -174,22 +152,22 @@
       .nav-list { flex-direction:row; overflow:auto; }
       .nav-btn { width:auto; white-space:nowrap; }
       .sb-footer { display:none; }
-      .grid2, .grid3, .grid4, .price-mode-grid, .fg-grid { grid-template-columns:1fr; }
-      .content { padding:14px; }
+      .grid2, .grid3, .grid4, .fg-grid { grid-template-columns:1fr; }
+      .content, .topbar { padding:14px; }
     }
   </style>
 </head>
 <body>
-  <!-- MÀN HÌNH ĐĂNG NHẬP ĐỘC LẬP -->
+  <!-- ĐĂNG NHẬP ĐỘC LẬP -->
   <section id="saLoginGate" class="login-screen">
     <div class="login-card">
       <div class="brand-row">
         <div class="brand-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </div>
         <div>
           <h1>Quản trị Hệ thống EduShield</h1>
-          <p class="sub">Khu vực điều hành nền tảng dành riêng cho Chủ sở hữu</p>
+          <p class="sub">Khu vực điều hành dành riêng cho Chủ nền tảng</p>
         </div>
       </div>
 
@@ -201,12 +179,12 @@
       </div>
 
       <div id="ltab-fb">
-        <label>Email quản trị hệ thống</label>
+        <label>Email quản trị</label>
         <input id="saFbEmail" type="email" placeholder="Nhập email quản trị của bạn" />
         <label>Mật khẩu</label>
         <input id="saFbPw" type="password" placeholder="Nhập mật khẩu" />
         <div class="row" style="margin-top:16px">
-          <button type="button" id="btnLoginFbEmail" class="btn" style="flex:1">Đăng nhập hệ thống</button>
+          <button type="button" id="btnLoginFbEmail" class="btn" style="flex:1">Đăng nhập</button>
         </div>
       </div>
 
@@ -216,15 +194,15 @@
         <label>Mật khẩu</label>
         <input id="saLoginPw" type="password" placeholder="Nhập mật khẩu" />
         <div class="row" style="margin-top:16px">
-          <button type="button" id="btnLoginV90" class="btn" style="flex:1">Đăng nhập tài khoản nội bộ</button>
+          <button type="button" id="btnLoginV90" class="btn" style="flex:1">Đăng nhập</button>
         </div>
       </div>
 
       <details style="margin-top:18px;font-size:12px;color:#64748b">
-        <summary style="cursor:pointer">Cấu hình kết nối nâng cao</summary>
-        <label>Địa chỉ máy chủ nền tảng</label>
+        <summary style="cursor:pointer">Tùy chọn nâng cao</summary>
+        <label>Địa chỉ máy chủ</label>
         <input id="saCloudUrl" placeholder="https://edushield-cloud-core.onrender.com" />
-        <label>Dán mã phiên đăng nhập trực tiếp (tùy chọn)</label>
+        <label>Mã phiên đăng nhập trực tiếp</label>
         <input id="saManualJwt" type="password" placeholder="Chỉ dùng khi hỗ trợ kỹ thuật" />
         <div class="row" style="margin-top:8px">
           <button type="button" id="btnUseJwt" class="btn btn-sm btn-ghost">Áp dụng mã phiên</button>
@@ -262,15 +240,10 @@
     </aside>
 
     <div class="main-area">
+      <!-- TOPBAR SẠCH: CHỈ HIỂN THỊ TIÊU ĐỀ MỤC HIỆN TẠI, KHÔNG LẶP NÚT TOÀN CỤC -->
       <header class="topbar">
-        <div>
-          <h2 id="pageTitle">Tổng quan hệ thống</h2>
-          <p id="pageHint" class="hint">Theo dõi tình trạng hoạt động, hạn sử dụng và yêu cầu chờ xử lý.</p>
-        </div>
-        <div class="row">
-          <button type="button" id="btnQuickNewTenant" class="btn btn-ok">+ Cấp mới đơn vị</button>
-          <button type="button" id="btnSaRefresh" class="btn btn-outline">Làm mới dữ liệu</button>
-        </div>
+        <h2 id="pageTitle">Tổng quan hệ thống</h2>
+        <p id="pageHint" class="hint">Theo dõi số lượng đơn vị, cảnh báo sắp hết hạn và nhật ký thao tác gần nhất.</p>
       </header>
 
       <div class="content">
@@ -279,25 +252,27 @@
           <div class="kpis" id="ovKpis"></div>
           <div class="grid2">
             <div class="card">
-              <div class="card-head"><h3>Đơn vị sắp hết hạn (≤ 15 ngày) hoặc đã hết hạn</h3></div>
+              <div class="card-head">
+                <h3>Đơn vị sắp hết hạn (≤ 15 ngày) hoặc quá hạn</h3>
+                <button type="button" class="btn btn-xs btn-ghost" data-refresh-all="1">Cập nhật</button>
+              </div>
               <div id="ovExpiringList">Đang tải...</div>
             </div>
             <div class="card">
-              <div class="card-head"><h3>Nhật ký thao tác quản trị gần nhất</h3></div>
+              <div class="card-head"><h3>Nhật ký thao tác gần nhất</h3></div>
               <div id="ovAuditList">Đang tải...</div>
             </div>
           </div>
         </section>
 
-        <!-- 2. QUẢN LÝ ĐƠN VỊ -->
+        <!-- 2. QUẢN LÝ ĐƠN VỊ (CHỈ ĐẶT NÚT + CẤP MỚI ĐƠN VỊ TẠI ĐÂY) -->
         <section class="section" id="sec-tenants">
           <div class="card">
             <div class="card-head">
-              <h3>Danh sách Đơn vị đang sử dụng</h3>
               <div class="row">
                 <select id="fltTenantType" style="width:auto">
                   <option value="ALL">Tất cả đối tượng</option>
-                  <option value="ORGANIZATION">Tổ chức (Trường/Trung tâm)</option>
+                  <option value="ORGANIZATION">Tổ chức</option>
                   <option value="INDIVIDUAL">Giáo viên cá nhân</option>
                 </select>
                 <select id="fltTenantStatus" style="width:auto">
@@ -308,18 +283,22 @@
                   <option value="EXPIRED">Quá hạn / Ân hạn</option>
                   <option value="SUSPENDED">Đang tạm khóa</option>
                 </select>
-                <input id="fltTenantSearch" style="width:230px" placeholder="Tìm tên, mã đơn vị, SĐT..." />
+                <input id="fltTenantSearch" style="width:220px" placeholder="Tìm tên, mã, SĐT..." />
+              </div>
+              <div class="row">
+                <button type="button" class="btn btn-sm btn-ghost" data-refresh-all="1">Cập nhật</button>
+                <button type="button" id="btnNewTenant" class="btn btn-sm btn-ok">+ Cấp mới đơn vị</button>
               </div>
             </div>
             <div class="tbl-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Đơn vị &amp; Đầu mối liên hệ</th>
+                    <th>Đơn vị &amp; Liên hệ</th>
                     <th>Đối tượng &amp; Gói</th>
                     <th>Trạng thái &amp; Thời hạn</th>
                     <th>Hạn mức</th>
-                    <th>Thao tác quản trị</th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody id="tenantsTbody"></tbody>
@@ -330,22 +309,21 @@
 
         <!-- 3. YÊU CẦU & ĐỐI SOÁT -->
         <section class="section" id="sec-inbox">
-          <div class="subtabs" id="inboxSubtabs">
-            <button type="button" class="subtab active" data-sub="leads">Yêu cầu đăng ký mới (<span id="cntLeadsPending">0</span>)</button>
-            <button type="button" class="subtab" data-sub="orders">Đơn gia hạn &amp; Đối soát tiền (<span id="cntOrdersPending">0</span>)</button>
+          <div class="row" style="justify-content:space-between;margin-bottom:14px">
+            <div class="seg-tabs" id="inboxSubtabs">
+              <button type="button" class="seg-tab active" data-sub="leads">Yêu cầu đăng ký (<span id="cntLeadsPending">0</span>)</button>
+              <button type="button" class="seg-tab" data-sub="orders">Đơn gia hạn (<span id="cntOrdersPending">0</span>)</button>
+            </div>
+            <button type="button" class="btn btn-sm btn-ghost" data-refresh-all="1">Cập nhật danh sách</button>
           </div>
 
           <div id="sub-leads" class="card">
-            <div class="card-head">
-              <h3>Hàng đợi Yêu cầu đăng ký mới</h3>
-              <span style="font-size:12.5px;color:var(--muted)">Tự động cảnh báo nếu SĐT, Email hoặc tên đơn vị đã từng dùng thử</span>
-            </div>
             <div class="tbl-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Đơn vị / Giáo viên</th>
-                    <th>Thông tin liên hệ</th>
+                    <th>Liên hệ</th>
                     <th>Kiểm tra trùng dùng thử</th>
                     <th>Trạng thái</th>
                     <th>Xử lý</th>
@@ -357,17 +335,13 @@
           </div>
 
           <div id="sub-orders" class="card hidden">
-            <div class="card-head">
-              <h3>Đơn gia hạn &amp; Đối soát chuyển khoản</h3>
-              <span style="font-size:12.5px;color:var(--muted)">Kiểm tra tiền về tài khoản rồi bấm xác nhận để tự động cộng dồn ngày</span>
-            </div>
             <div class="tbl-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Mã đơn &amp; Đơn vị</th>
-                    <th>Gói &amp; Thời hạn cộng</th>
-                    <th>Số tiền &amp; Nội dung chuyển khoản</th>
+                    <th>Gói &amp; Ngày cộng</th>
+                    <th>Số tiền &amp; Nội dung CK</th>
                     <th>Trạng thái</th>
                     <th>Đối soát</th>
                   </tr>
@@ -378,85 +352,63 @@
           </div>
         </section>
 
-        <!-- 4. GÓI DỊCH VỤ & GIÁ (THIẾT KẾ LẠI GỌN SẠCH — CHỌN QUA MENU ĐỔ XUỐNG) -->
+        <!-- 4. GÓI DỊCH VỤ & GIÁ (TÁCH CỨNG TỔ CHỨC / CÁ NHÂN — 1 KHUNG DUY NHẤT, KHÔNG GIÁ CỨNG) -->
         <section class="section" id="sec-plans">
-          <!-- Bộ lọc nhóm đối tượng + dãy thẻ gói tóm tắt -->
-          <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <div class="scope-bar">
             <div class="seg-tabs" id="planScopeTabs">
-              <button type="button" class="seg-tab active" data-pscope="ORGANIZATION">Tổ chức (Trường / Trung tâm)</button>
-              <button type="button" class="seg-tab" data-pscope="INDIVIDUAL">Giáo viên cá nhân</button>
+              <button type="button" class="seg-tab active" data-pscope="ORGANIZATION">Gói cho Tổ chức (Trường / Trung tâm)</button>
+              <button type="button" class="seg-tab" data-pscope="INDIVIDUAL">Gói cho Giáo viên cá nhân</button>
             </div>
-            <button type="button" id="btnNewPlan" class="btn btn-outline">+ Thêm gói mới</button>
           </div>
 
-          <div id="planCardsStrip" class="plan-strip"></div>
-
-          <!-- Khung cấu hình tập trung 3 bước -->
           <div class="card">
-            <div class="plan-picker-bar">
-              <div class="plan-picker-main">
-                <label for="plSelect">Chọn gói cần cấu hình:</label>
+            <!-- Thanh chọn gói duy nhất theo đúng đối tượng đang mở -->
+            <div class="plan-toolbar">
+              <div class="plan-toolbar-left">
+                <label id="plSelectLabel" for="plSelect">Chọn gói Tổ chức:</label>
                 <select id="plSelect"></select>
               </div>
-              <span id="plModeBadge" class="pill st-active">Đang sửa gói hiện có</span>
+              <button type="button" id="btnNewPlan" class="btn btn-sm btn-outline">+ Thêm gói mới</button>
             </div>
 
-            <!-- Bước 1: Tên, đối tượng & hình thức tính phí -->
-            <div class="step-block">
-              <div class="step-title">
-                <h4><span class="step-num">1</span> Thông tin gói &amp; Hình thức tính phí</h4>
-                <small id="plCodeHint" style="color:var(--muted)"></small>
+            <!-- Nhóm 1: Thông tin & Mức phí (không trộn Tổ chức/Cá nhân, không ép giá cố định) -->
+            <div class="cfg-group">
+              <div class="cfg-title">
+                <h4>Thông tin cơ bản &amp; Mức phí</h4>
+                <span id="plModeBadge" class="pill st-active">Đang cấu hình gói</span>
               </div>
-              <div class="grid2">
+
+              <div class="grid3" id="plInfoGrid">
                 <div>
-                  <label>Tên gói hiển thị cho khách hàng</label>
-                  <input id="plName" placeholder="VD: Gói Trường học tiêu chuẩn" />
+                  <label>Tên gói hiển thị</label>
+                  <input id="plName" placeholder="Nhập tên gói..." />
                 </div>
                 <div>
-                  <label>Đối tượng áp dụng</label>
-                  <select id="plType">
-                    <option value="ORGANIZATION">Tổ chức (Trường học / Trung tâm)</option>
-                    <option value="INDIVIDUAL">Giáo viên cá nhân</option>
+                  <label>Loại gói</label>
+                  <select id="plKind">
+                    <option value="PAID">Gói chính thức</option>
+                    <option value="TRIAL">Gói dùng thử (Miễn phí, có dấu bản thử)</option>
+                  </select>
+                </div>
+                <div id="plFeeModeCol">
+                  <label>Hình thức mức phí</label>
+                  <select id="plFeeMode">
+                    <option value="FLEXIBLE">Thỏa thuận linh hoạt (không cố định giá)</option>
+                    <option value="REFERENCE">Đặt đơn giá tham khảo (VNĐ/tháng)</option>
                   </select>
                 </div>
               </div>
 
-              <label style="margin-top:12px">Hình thức tính phí</label>
-              <div class="price-mode-grid" id="plPriceModeCards">
-                <button type="button" class="pm-card active" data-pmode="FLEXIBLE">
-                  <b>Giá linh hoạt / Thỏa thuận</b>
-                  <small>Không khóa cứng mức tiền, báo giá theo quy mô</small>
-                </button>
-                <button type="button" class="pm-card" data-pmode="FIXED">
-                  <b>Giá tham khảo theo tháng</b>
-                  <small>Hiển thị mức đơn giá gợi ý (VNĐ/tháng)</small>
-                </button>
-                <button type="button" class="pm-card" data-pmode="TRIAL">
-                  <b>Miễn phí dùng thử</b>
-                  <small>Tự gắn dấu bản dùng thử trên phiếu in</small>
-                </button>
-              </div>
-
-              <div id="plPriceWrap" class="hidden" style="margin-top:12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px">
-                <div class="row" style="justify-content:space-between">
-                  <div style="flex:1;min-width:220px">
-                    <label style="margin-top:0">Đơn giá tham khảo / tháng (VNĐ)</label>
-                    <input id="plPrice" type="number" min="0" step="10000" value="0" />
-                  </div>
-                  <div class="row" style="padding-top:18px">
-                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="99000">99.000 đ</button>
-                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="290000">290.000 đ</button>
-                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="490000">490.000 đ</button>
-                    <button type="button" class="btn btn-xs btn-ghost" data-quick-price="890000">890.000 đ</button>
-                  </div>
-                </div>
+              <div id="plPriceInputRow" class="hidden" style="margin-top:10px;max-width:320px">
+                <label>Đơn giá tham khảo / tháng (VNĐ)</label>
+                <input id="plPrice" type="number" min="0" step="10000" value="0" placeholder="Nhập số tiền tham khảo..." />
               </div>
             </div>
 
-            <!-- Bước 2: Hạn mức sử dụng (menu đổ xuống) -->
-            <div class="step-block">
-              <div class="step-title">
-                <h4><span class="step-num">2</span> Thời hạn &amp; Quy mô giới hạn</h4>
+            <!-- Nhóm 2: Thời hạn & Hạn mức (chỉ hiện các ô thuộc đối tượng đang chọn) -->
+            <div class="cfg-group">
+              <div class="cfg-title">
+                <h4>Thời hạn &amp; Giới hạn quy mô</h4>
               </div>
               <div class="grid4" id="plLimitsGrid">
                 <div>
@@ -467,7 +419,7 @@
                     <option value="30">30 ngày (1 tháng)</option>
                     <option value="90">90 ngày (3 tháng)</option>
                     <option value="180">180 ngày (6 tháng)</option>
-                    <option value="365" selected>365 ngày (1 năm)</option>
+                    <option value="365">365 ngày (1 năm)</option>
                     <option value="CUSTOM">Nhập số ngày khác...</option>
                   </select>
                   <input id="plDaysCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số ngày" />
@@ -482,7 +434,7 @@
                     <option value="300">300 học sinh</option>
                     <option value="500">500 học sinh</option>
                     <option value="1000">1.000 học sinh</option>
-                    <option value="1500" selected>1.500 học sinh</option>
+                    <option value="1500">1.500 học sinh</option>
                     <option value="3000">3.000 học sinh</option>
                     <option value="5000">5.000 học sinh</option>
                     <option value="CUSTOM">Nhập số HS khác...</option>
@@ -496,7 +448,7 @@
                     <option value="10">10 giáo viên</option>
                     <option value="30">30 giáo viên</option>
                     <option value="60">60 giáo viên</option>
-                    <option value="120" selected>120 giáo viên</option>
+                    <option value="120">120 giáo viên</option>
                     <option value="200">200 giáo viên</option>
                     <option value="300">300 giáo viên</option>
                     <option value="CUSTOM">Nhập số GV khác...</option>
@@ -508,21 +460,21 @@
                   <label>Số điểm trường</label>
                   <select id="plCampPreset">
                     <option value="1">1 điểm trường</option>
-                    <option value="2" selected>2 điểm trường</option>
+                    <option value="2">2 điểm trường</option>
                     <option value="3">3 điểm trường</option>
                     <option value="5">5 điểm trường</option>
                     <option value="10">10 điểm trường</option>
                     <option value="CUSTOM">Nhập số cơ sở khác...</option>
                   </select>
-                  <input id="plCampCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số điểm trường" />
+                  <input id="plCampCustom" type="number" min="1" class="hidden" style="margin-top:6px" placeholder="Nhập số cơ sở" />
                 </div>
               </div>
             </div>
 
-            <!-- Bước 3: Bật / Tắt chức năng bằng công tắc gạt 2 cột -->
-            <div class="step-block">
-              <div class="step-title">
-                <h4><span class="step-num">3</span> Bật / Tắt chức năng của gói</h4>
+            <!-- Nhóm 3: Chức năng của gói (chỉ hiển thị nhóm thuộc đối tượng đang chọn) -->
+            <div class="cfg-group">
+              <div class="cfg-title">
+                <h4 id="plFeatTitle">Chức năng dành cho Tổ chức</h4>
                 <div class="row">
                   <button type="button" id="btnPlPresetDefault" class="btn btn-xs btn-ghost">Chọn mẫu chuẩn</button>
                   <button type="button" id="btnPlPresetAll" class="btn btn-xs btn-ghost">Bật tất cả</button>
@@ -531,15 +483,15 @@
               </div>
               <div id="plFeaturesGrid"></div>
 
-              <details style="margin-top:8px">
-                <summary style="cursor:pointer;font-size:12.5px;color:var(--muted);font-weight:600">Chỉnh sửa câu mô tả hiển thị cho khách hàng (tùy chọn)</summary>
+              <details style="margin-top:10px">
+                <summary style="cursor:pointer;font-size:12.5px;color:var(--muted);font-weight:600">Ghi chú mô tả hiển thị cho khách hàng (tùy chọn)</summary>
                 <textarea id="plDesc" style="margin-top:8px" placeholder="Mô tả ngắn gọn quyền lợi của gói..."></textarea>
               </details>
             </div>
 
             <div class="plan-footer-bar">
               <div id="plLiveSummary" class="plan-summary-txt">-</div>
-              <button type="button" id="btnSavePlan" class="btn btn-ok">Lưu cấu hình gói này</button>
+              <button type="button" id="btnSavePlan" class="btn btn-ok">Lưu cấu hình gói</button>
             </div>
           </div>
         </section>
@@ -548,72 +500,65 @@
         <section class="section" id="sec-settings">
           <div class="grid2">
             <div class="card">
-              <div class="card-head"><h3>Thông tin Chủ nền tảng &amp; Kênh liên hệ</h3></div>
+              <div class="card-head"><h3>Thông tin Liên hệ &amp; Quy tắc Dùng thử</h3></div>
               <label>Tên nền tảng / Đơn vị cung cấp</label><input id="stProviderName" />
-              <label>Họ tên người phụ trách / Tư vấn</label><input id="stContactPerson" />
+              <label>Người phụ trách / Tư vấn</label><input id="stContactPerson" />
               <div class="grid2">
-                <div><label>Số điện thoại đường dây nóng</label><input id="stHotline" placeholder="09xxxxxxxx" /></div>
-                <div><label>Số Zalo hoặc đường dẫn Zalo</label><input id="stZalo" placeholder="09xxxxxxxx" /></div>
+                <div><label>Đường dây nóng</label><input id="stHotline" placeholder="09xxxxxxxx" /></div>
+                <div><label>Zalo hỗ trợ</label><input id="stZalo" placeholder="09xxxxxxxx" /></div>
               </div>
               <div class="grid2">
-                <div><label>Email tiếp nhận đăng ký &amp; chứng từ</label><input id="stEmail" placeholder="lienhe@edushield.vn" /></div>
-                <div><label>Khung giờ hỗ trợ kỹ thuật</label><input id="stHours" /></div>
+                <div><label>Email tiếp nhận</label><input id="stEmail" placeholder="lienhe@edushield.vn" /></div>
+                <div><label>Giờ hỗ trợ</label><input id="stHours" /></div>
               </div>
               <div class="grid2">
-                <div><label>Địa chỉ liên hệ</label><input id="stAddress" /></div>
-                <div><label>Mã số thuế (nếu xuất hóa đơn)</label><input id="stTax" /></div>
+                <div><label>Địa chỉ</label><input id="stAddress" /></div>
+                <div><label>Mã số thuế</label><input id="stTax" /></div>
               </div>
-              <label>Thông báo chung gửi tới các đơn vị</label>
-              <input id="stBanner" placeholder="VD: Hệ thống bảo trì định kỳ Chủ nhật 22:00 - 22:30" />
+              <label>Thông báo chung tới các đơn vị</label>
+              <input id="stBanner" placeholder="Để trống nếu không có thông báo" />
 
               <hr style="border:0;border-top:1px solid var(--line);margin:16px 0" />
-              <h4 style="margin:0 0 8px">Quy tắc Dùng thử &amp; Ân hạn</h4>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:500">
                 <input id="stAutoTrialInd" type="checkbox" style="width:17px;height:17px" />
-                <span>Tự động cấp Dùng thử cho <b>Giáo viên cá nhân</b> khi SĐT &amp; Email chưa từng dùng thử</span>
+                <span>Tự động cấp Dùng thử cho <b>Giáo viên cá nhân</b> chưa từng dùng thử</span>
               </label>
               <div class="grid2">
-                <div><label>Gợi ý ngày dùng thử (Tổ chức)</label><input id="stTrialDaysOrg" type="number" /></div>
-                <div><label>Gợi ý số HS dùng thử (Tổ chức)</label><input id="stTrialStuOrg" type="number" /></div>
-                <div><label>Gợi ý ngày dùng thử (Cá nhân)</label><input id="stTrialDaysInd" type="number" /></div>
-                <div><label>Gợi ý số HS dùng thử (Cá nhân)</label><input id="stTrialStuInd" type="number" /></div>
+                <div><label>Ngày dùng thử mặc định (Tổ chức)</label><input id="stTrialDaysOrg" type="number" /></div>
+                <div><label>HS dùng thử mặc định (Tổ chức)</label><input id="stTrialStuOrg" type="number" /></div>
+                <div><label>Ngày dùng thử mặc định (Cá nhân)</label><input id="stTrialDaysInd" type="number" /></div>
+                <div><label>HS dùng thử mặc định (Cá nhân)</label><input id="stTrialStuInd" type="number" /></div>
               </div>
-              <label>Số ngày ân hạn sau khi hết hạn (chỉ cho xuất báo cáo, khóa tạo kỳ thi mới)</label>
+              <label>Số ngày ân hạn sau khi hết hạn</label>
               <input id="stGraceDays" type="number" />
             </div>
 
             <div class="card">
-              <div class="card-head"><h3>Tài khoản Ngân hàng &amp; Tạo mã VietQR linh hoạt</h3></div>
+              <div class="card-head"><h3>Tài khoản Ngân hàng &amp; Mã VietQR</h3></div>
               <div class="grid2">
-                <div><label>Mã Ngân hàng (MB, VCB, BIDV, TCB, ACB, VPB...)</label><input id="stBankBin" /></div>
+                <div><label>Mã Ngân hàng (MB, VCB, BIDV, TCB...)</label><input id="stBankBin" /></div>
                 <div><label>Tên Ngân hàng</label><input id="stBankName" /></div>
                 <div><label>Số tài khoản nhận tiền</label><input id="stBankAcc" placeholder="Nhập số tài khoản" /></div>
-                <div><label>Tên chủ tài khoản (IN HOA KHÔNG DẤU)</label><input id="stBankOwner" placeholder="NGUYEN VAN A" /></div>
+                <div><label>Chủ tài khoản (IN HOA KHÔNG DẤU)</label><input id="stBankOwner" placeholder="NGUYEN VAN A" /></div>
               </div>
-              <label>Mẫu nội dung chuyển khoản tự động</label>
+              <label>Mẫu nội dung chuyển khoản</label>
               <input id="stMemoTpl" />
-              <label>Hướng dẫn ký hợp đồng / xuất hóa đơn cho trường công lập</label>
+              <label>Ghi chú hợp đồng / xuất hóa đơn</label>
               <textarea id="stInvoiceNote"></textarea>
 
               <div class="row" style="margin-top:14px">
-                <button type="button" id="btnSaveSettings" class="btn btn-ok">Lưu toàn bộ cấu hình</button>
+                <button type="button" id="btnSaveSettings" class="btn btn-ok">Lưu cấu hình</button>
               </div>
 
               <hr style="border:0;border-top:1px solid var(--line);margin:18px 0" />
-              <h4 style="margin:0 0 6px">Tạo nhanh ảnh VietQR gửi khách (Linh hoạt số tiền)</h4>
-              <p style="margin:0 0 10px;font-size:12.5px;color:var(--muted)">Nhập trực tiếp số tiền đã thỏa thuận với từng đơn vị, hoặc để <b>0</b> để tạo mã QR mở (khách tự nhập số tiền khi quét).</p>
+              <h4 style="margin:0 0 6px;font-size:14px">Tạo nhanh mã VietQR gửi khách (Linh hoạt số tiền)</h4>
+              <p style="margin:0 0 10px;font-size:12.5px;color:var(--muted)">Nhập số tiền đã thỏa thuận với khách hoặc để <b>0</b> để tạo mã QR mở.</p>
               <div class="grid2">
-                <div>
-                  <label>Đối tượng / Mã đơn vị mẫu</label>
-                  <input id="qrCustomCode" value="THCS01" placeholder="VD: THCS01 hoặc GV-LAN" />
-                </div>
-                <div>
-                  <label>Số tiền cần thu (VNĐ — để 0 nếu không cố định)</label>
-                  <input id="qrCustomAmount" type="number" min="0" step="10000" value="0" />
-                </div>
+                <div><label>Mã đơn vị / Tên khách</label><input id="qrCustomCode" value="THCS01" /></div>
+                <div><label>Số tiền cần thu (VNĐ — 0 = QR mở)</label><input id="qrCustomAmount" type="number" min="0" step="10000" value="0" /></div>
               </div>
               <div class="row" style="margin-top:10px">
-                <button type="button" id="btnPreviewQr" class="btn btn-sec">Tạo ảnh VietQR ngay</button>
+                <button type="button" id="btnPreviewQr" class="btn btn-sm btn-sec">Tạo ảnh VietQR</button>
               </div>
               <div id="qrPreviewBox" style="margin-top:12px"></div>
             </div>
@@ -623,7 +568,7 @@
     </div>
   </div>
 
-  <!-- CÁC HỘP THOẠI NỔI (MODALS) -->
+  <!-- CÁC HỘP THOẠI NỔI -->
   <div id="mdCreateTenant" class="modal-backdrop hidden">
     <div class="modal">
       <div class="modal-hd">
@@ -639,9 +584,9 @@
               <option value="INDIVIDUAL">Giáo viên cá nhân</option>
             </select>
           </div>
-          <div><label>Áp dụng bộ chức năng từ gói mẫu</label><select id="ntPlan"></select></div>
+          <div><label>Gói mẫu áp dụng</label><select id="ntPlan"></select></div>
           <div><label>Tên trường / Họ tên giáo viên (*)</label><input id="ntName" placeholder="VD: Trường THCS Lê Lợi" /></div>
-          <div><label>Mã đơn vị (để trống hệ thống tự sinh)</label><input id="ntCode" placeholder="VD: THCS-LELOI" /></div>
+          <div><label>Mã đơn vị (để trống tự sinh)</label><input id="ntCode" placeholder="VD: THCS-LELOI" /></div>
           <div>
             <label>Trạng thái khởi tạo</label>
             <select id="ntStatus">
@@ -649,9 +594,9 @@
               <option value="ACTIVE">Hoạt động chính thức</option>
             </select>
           </div>
-          <div><label>Số ngày sử dụng được cấp</label><input id="ntDays" type="number" min="1" value="14" /></div>
-          <div><label>Hạn mức học sinh tối đa</label><input id="ntMaxStu" type="number" min="1" value="50" /></div>
-          <div><label>Họ tên người phụ trách</label><input id="ntContactName" placeholder="Nguyễn Văn A" /></div>
+          <div><label>Số ngày sử dụng</label><input id="ntDays" type="number" min="1" value="14" /></div>
+          <div><label>Số học sinh tối đa</label><input id="ntMaxStu" type="number" min="1" value="50" /></div>
+          <div><label>Người phụ trách</label><input id="ntContactName" placeholder="Nguyễn Văn A" /></div>
           <div><label>Số điện thoại / Zalo</label><input id="ntPhone" placeholder="09xxxxxxxx" /></div>
           <div><label>Email tài khoản Quản trị đầu mối</label><input id="ntEmail" type="email" placeholder="admin@truong.edu.vn" /></div>
         </div>
@@ -678,9 +623,9 @@
         </div>
         <div id="tcFeaturesGrid"></div>
         <hr style="border:0;border-top:1px solid var(--line);margin:14px 0" />
-        <h4 style="margin:0 0 6px;font-size:14px">Hỗ trợ quên mật khẩu cho quản trị đơn vị</h4>
+        <h4 style="margin:0 0 6px;font-size:13.5px">Hỗ trợ quên mật khẩu quản trị đơn vị</h4>
         <div class="row">
-          <input id="tcResetUid" style="flex:1" placeholder="Nhập mã tài khoản (VD: adm-xxxxxxxx)" />
+          <input id="tcResetUid" style="flex:1" placeholder="Mã tài khoản (VD: adm-xxxxxxxx)" />
           <button type="button" id="btnIssueReset" class="btn btn-sm btn-warn">Cấp mã đặt lại (30 phút)</button>
         </div>
         <div id="tcResetOut" style="margin-top:8px;font-weight:700;color:#166534"></div>
@@ -693,14 +638,14 @@
   </div>
 
   <div id="mdExtend" class="modal-backdrop hidden">
-    <div class="modal" style="max-width:480px">
+    <div class="modal" style="max-width:460px">
       <div class="modal-hd">
         <h3 id="mdExtTitle">Gia hạn thời gian sử dụng</h3>
         <button type="button" class="btn btn-xs btn-ghost" data-close-modal="mdExtend">Đóng</button>
       </div>
       <div class="modal-bd">
         <input type="hidden" id="extSchoolId" />
-        <label>Chọn nhanh số ngày cộng thêm</label>
+        <label>Chọn nhanh số ngày</label>
         <div class="row">
           <button type="button" class="btn btn-sm btn-ghost" data-quick-days="14">+14 ngày</button>
           <button type="button" class="btn btn-sm btn-ghost" data-quick-days="30">+30 ngày</button>
@@ -710,18 +655,18 @@
         </div>
         <label>Số ngày cộng dồn</label>
         <input id="extDays" type="number" min="1" value="30" />
-        <label>Ghi chú / Lý do gia hạn (*)</label>
-        <input id="extReason" placeholder="VD: Đã nhận thanh toán gói năm học 2026-2027" />
+        <label>Lý do gia hạn (*)</label>
+        <input id="extReason" placeholder="VD: Gia hạn năm học mới" />
       </div>
       <div class="modal-ft">
         <button type="button" class="btn btn-ghost" data-close-modal="mdExtend">Hủy</button>
-        <button type="button" id="btnConfirmExtend" class="btn btn-ok">Xác nhận cộng ngày</button>
+        <button type="button" id="btnConfirmExtend" class="btn btn-ok">Xác nhận</button>
       </div>
     </div>
   </div>
 
   <div id="mdApproveLead" class="modal-backdrop hidden">
-    <div class="modal" style="max-width:520px">
+    <div class="modal" style="max-width:500px">
       <div class="modal-hd">
         <h3 id="mdLeadTitle">Duyệt yêu cầu đăng ký</h3>
         <button type="button" class="btn btn-xs btn-ghost" data-close-modal="mdApproveLead">Đóng</button>
@@ -733,11 +678,11 @@
           <div>
             <label>Trạng thái cấp</label>
             <select id="appLeadStatus">
-              <option value="TRIAL">Dùng thử (có dấu bản thử)</option>
+              <option value="TRIAL">Dùng thử</option>
               <option value="ACTIVE">Hoạt động chính thức</option>
             </select>
           </div>
-          <div><label>Gói chức năng áp dụng</label><select id="appLeadPlan"></select></div>
+          <div><label>Gói áp dụng</label><select id="appLeadPlan"></select></div>
           <div><label>Số ngày sử dụng</label><input id="appLeadDays" type="number" min="1" value="14" /></div>
           <div><label>Hạn mức học sinh</label><input id="appLeadStu" type="number" min="1" value="50" /></div>
         </div>
@@ -752,9 +697,9 @@
   </div>
 
   <div id="mdConfirmOrder" class="modal-backdrop hidden">
-    <div class="modal" style="max-width:480px">
+    <div class="modal" style="max-width:460px">
       <div class="modal-hd">
-        <h3>Xác nhận đã thu tiền &amp; Cộng hạn</h3>
+        <h3>Xác nhận đã thu tiền</h3>
         <button type="button" class="btn btn-xs btn-ghost" data-close-modal="mdConfirmOrder">Đóng</button>
       </div>
       <div class="modal-bd">
@@ -773,23 +718,22 @@
   </div>
 
   <div id="mdSlip" class="modal-backdrop hidden">
-    <div class="modal" style="max-width:580px">
+    <div class="modal" style="max-width:560px">
       <div class="modal-hd">
-        <h3>Phiếu bàn giao tài khoản cho đơn vị</h3>
+        <h3>Phiếu bàn giao tài khoản</h3>
         <button type="button" class="btn btn-xs btn-ghost" data-close-modal="mdSlip">Đóng</button>
       </div>
       <div class="modal-bd">
-        <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">Bấm sao chép bên dưới để dán gửi trực tiếp qua Zalo hoặc Email cho người phụ trách đơn vị:</p>
         <pre id="handoverSlip" class="slip"></pre>
       </div>
       <div class="modal-ft">
         <button type="button" class="btn btn-ghost" data-close-modal="mdSlip">Đóng</button>
-        <button type="button" id="btnCopySlip" class="btn btn-ok">Sao chép phiếu gửi Zalo</button>
+        <button type="button" id="btnCopySlip" class="btn btn-ok">Sao chép gửi Zalo</button>
       </div>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./shared/v90-superadmin.js?v=908"></script>
+  <script type="module" src="./shared/v90-superadmin.js?v=909"></script>
 </body>
 </html>

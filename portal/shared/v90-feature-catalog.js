@@ -1,10 +1,9 @@
-// EduShield v9.0 — Danh mục Chức năng (công tắc gạt 2 cột theo đối tượng) & Bộ từ điển Việt hóa 100%
+// EduShield v9.0 — Danh mục Chức năng tách bạch Đối tượng & Bộ từ điển Việt hóa 100%
 
 export const FEATURE_GROUPS = [
   {
     group_id: "COMMON_BANK",
     scope: "COMMON",
-    badge: "Cá nhân & Tổ chức",
     title: "Ngân hàng câu hỏi & Biên soạn đề",
     items: [
       {
@@ -17,14 +16,13 @@ export const FEATURE_GROUPS = [
         key: "MATRIX_SPEC_BUILDER",
         scope: "COMMON",
         name: "Ma trận, Đặc tả & Trộn đề tự động",
-        desc: "Dựng ma trận kiểm tra, rà soát đủ câu hỏi và sinh nhiều mã đề."
+        desc: "Dựng ma trận kiểm tra, kiểm tra đủ câu hỏi và sinh nhiều mã đề."
       }
     ]
   },
   {
     group_id: "COMMON_TEST",
     scope: "COMMON",
-    badge: "Cá nhân & Tổ chức",
     title: "Tổ chức kiểm tra, Chấm bài & AI",
     items: [
       {
@@ -50,7 +48,6 @@ export const FEATURE_GROUPS = [
   {
     group_id: "ORG_COUNCIL",
     scope: "ORGANIZATION",
-    badge: "Chỉ dành cho Tổ chức",
     title: "Quản trị Trường học & Hội đồng thi",
     items: [
       {
@@ -82,7 +79,6 @@ export const FEATURE_GROUPS = [
   {
     group_id: "ORG_SCALE",
     scope: "ORGANIZATION",
-    badge: "Chỉ dành cho Tổ chức",
     title: "Mở rộng Đa điểm trường",
     items: [
       {
@@ -139,7 +135,8 @@ export const AUDIT_VI = {
   SAAS_TENANT_EXTEND: "Gia hạn thời gian sử dụng",
   SAAS_TENANT_STATUS: "Thay đổi trạng thái khóa/mở đơn vị",
   SAAS_LEAD_REJECT: "Từ chối yêu cầu đăng ký",
-  SAAS_ORDER_REJECT: "Từ chối đơn gia hạn"
+  SAAS_ORDER_REJECT: "Từ chối đơn gia hạn",
+  MIGRATION_FLEXIBLE_PRICING_V1: "Chuyển bảng giá mặc định sang hình thức linh hoạt"
 };
 
 export function translateStatus(code) {
@@ -153,14 +150,14 @@ export function translateAuditAction(action) {
 export function tenantTypeLabel(t) {
   if (t === "INDIVIDUAL") return "Giáo viên cá nhân";
   if (t === "ANY") return "Tổ chức & Cá nhân";
-  return "Tổ chức (Trường/Trung tâm)";
+  return "Tổ chức";
 }
 
 export function formatPlanPriceText(plan) {
   if (!plan) return "Thỏa thuận";
   if (plan.is_trial) return "Miễn phí dùng thử";
   const p = Number(plan.price_monthly_vnd || 0);
-  if (p <= 0) return "Giá linh hoạt / Thỏa thuận";
+  if (p <= 0) return "Giá thỏa thuận";
   return p.toLocaleString("vi-VN") + " đ / tháng";
 }
 
@@ -198,34 +195,31 @@ export function renderFeatureBadgesHtml(keys) {
 export function renderFeatureCheckboxesHtml(prefix, selectedKeys = [], tenantType = "ORGANIZATION") {
   const set = new Set(Array.isArray(selectedKeys) ? selectedKeys : []);
   const groups = getGroupsForTenantType(tenantType);
-  return groups.map(g => {
-    const isOrg = g.scope === "ORGANIZATION";
-    return `
-      <div class="fg-section">
-        <div class="fg-section-hd">
-          <span>${esc(g.title)} <span class="fg-badge ${isOrg ? "org" : "cm"}">${esc(g.badge)}</span></span>
-          <button type="button" class="btn btn-xs btn-ghost" data-toggle-group="${esc(prefix)}:${esc(g.group_id)}">Bật / Tắt nhóm</button>
-        </div>
-        <div class="fg-grid">
-          ${g.items.map(it => {
-            const on = set.has(it.key);
-            return `
-              <label class="sw-card ${on ? "is-on" : ""}">
-                <div class="sw-text">
-                  <b>${esc(it.name)}</b>
-                  <small>${esc(it.desc)}</small>
-                </div>
-                <span class="sw-wrap">
-                  <input type="checkbox" data-fg-prefix="${esc(prefix)}" data-fg-group="${esc(g.group_id)}" value="${esc(it.key)}" ${on ? "checked" : ""} />
-                  <span class="sw-track"></span>
-                </span>
-              </label>
-            `;
-          }).join("")}
-        </div>
+  return groups.map(g => `
+    <div class="fg-section">
+      <div class="fg-section-hd">
+        <span>${esc(g.title)}</span>
+        <button type="button" class="btn btn-xs btn-ghost" data-toggle-group="${esc(prefix)}:${esc(g.group_id)}">Bật / Tắt nhóm</button>
       </div>
-    `;
-  }).join("");
+      <div class="fg-grid">
+        ${g.items.map(it => {
+          const on = set.has(it.key);
+          return `
+            <label class="sw-card ${on ? "is-on" : ""}">
+              <div class="sw-text">
+                <b>${esc(it.name)}</b>
+                <small>${esc(it.desc)}</small>
+              </div>
+              <span class="sw-wrap">
+                <input type="checkbox" data-fg-prefix="${esc(prefix)}" data-fg-group="${esc(g.group_id)}" value="${esc(it.key)}" ${on ? "checked" : ""} />
+                <span class="sw-track"></span>
+              </span>
+            </label>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `).join("");
 }
 
 export function getCheckedFeatureKeys(container, prefix) {
