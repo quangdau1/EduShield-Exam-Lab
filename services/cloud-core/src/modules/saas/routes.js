@@ -12,7 +12,8 @@ function isSuperAdmin(ctx) {
   if (!ctx) return false;
   if (ctx.is_super_admin === true) return true;
   if (ctx.role === "super_admin") return true;
-  if (Array.isArray(ctx.scopes) && ctx.scopes.includes("platform:manage")) return true;
+  if (ctx.roles && ctx.roles.super_admin === true) return true;
+  if (Array.isArray(ctx.scopes) && ctx.scopes.some(s => s === "super_admin" || s === "platform:manage" || (s && (s.type === "super_admin" || s.type === "platform:manage")))) return true;
   return false;
 }
 

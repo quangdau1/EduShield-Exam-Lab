@@ -98,11 +98,12 @@ async function verifyAndLoadAll() {
   try {
     const meOut = await api("GET", "/v1/auth/me");
     const u = meOut.user || meOut.claims || meOut;
-    const isSa = Boolean(u.is_super_admin || u.role === "super_admin" || (Array.isArray(u.scopes) && u.scopes.includes("platform:manage")));
+    const hasSaScope = Array.isArray(u.scopes) && u.scopes.some(s => s === "super_admin" || s === "platform:manage" || (s && (s.type === "super_admin" || s.type === "platform:manage")));
+    const isSa = Boolean(u.is_super_admin === true || u.role === "super_admin" || (u.roles && u.roles.super_admin === true) || hasSaScope);
     if (!isSa) {
       localStorage.removeItem(JWT_KEY);
       state.token = "";
-      showLoggedOut("Tài khoản này không có quyền SuperAdmin hệ thống. Vui lòng đăng nhập bằng tài khoản SuperAdmin.", true);
+      showLoggedOut(`Tài khoản ${u.email || u.uid || ""} chưa có quyền SuperAdmin hệ thống (roles=${JSON.stringify(u.roles || {})}, scopes=${JSON.stringify((u.scopes || []).map(s => typeof s === "string" ? s : s.type))}).`, true);
       return;
     }
     state.me = u;

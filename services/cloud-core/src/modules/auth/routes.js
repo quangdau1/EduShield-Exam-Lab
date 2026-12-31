@@ -117,6 +117,7 @@ export async function handleProtectedAuthRoutes({ req, m, p, ctx, sendJson, auth
           uid: ctx.uid, email: (acc && acc.email) || ctx.email || "",
           display_name: (acc && acc.display_name) || ctx.name || "",
           school_id: sid, campus_id: (acc && acc.campus_id) || ctx.campus_id || "CS1",
+          is_super_admin: Boolean(ctx.is_super_admin === true || (roles && roles.super_admin === true) || (Array.isArray(scopes) && scopes.some(s => s === "super_admin" || s === "platform:manage" || (s && (s.type === "super_admin" || s.type === "platform:manage"))))),
           roles, scopes, must_change_password: Boolean(acc && acc.must_change_password),
           token_version: acc ? acc.token_version : (ctx.tv || 1)
         },

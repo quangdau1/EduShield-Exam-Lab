@@ -320,7 +320,25 @@ export class FirebaseAuthBridge {
     if (profile.disabled === true) {
       throw Object.assign(new Error("ACCOUNT_DISABLED"), { status: 403 });
     }
-    const scopes = mapFirebaseProfileToCloudScopes(profile);
+    let isRtdbSuperAdmin = false;
+    try {
+      if (this.rtdbUrl && idToken && verified && verified.uid) {
+        const saUrl = `${this.rtdbUrl}/super_admins/${encodeURIComponent(verified.uid)}.json?auth=${encodeURIComponent(idToken)}`;
+        const saRes = await fetch(saUrl);
+        if (saRes.ok) {
+          const saVal = await saRes.json();
+          if (saVal === true || (saVal && typeof saVal === "object")) isRtdbSuperAdmin = true;
+        }
+      }
+    } catch {}
+    const envSaEmails = String(process.env.SUPER_ADMIN_EMAILS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+    const normEmail = String((verified && verified.email) || (profile && profile.email) || "").trim().toLowerCase();
+    const effectiveRoles = { ...((profile && profile.roles) || {}) };
+    if (isRtdbSuperAdmin || (normEmail && envSaEmails.includes(normEmail))) {
+      effectiveRoles.super_admin = true;
+    }
+    const effectiveProfile = { ...(profile || {}), roles: effectiveRoles };
+    const scopes = mapFirebaseProfileToCloudScopes(effectiveProfile);
     if (!scopes.length) {
       throw Object.assign(new Error("NO_ACTIVE_ROLES"), { status: 403 });
     }
@@ -333,6 +351,8 @@ export class FirebaseAuthBridge {
       academic_year_id: String(profile.academic_year_id || this.defaultAcademicYear),
       scopes,
       subject_groups: extractSubjectGroups(profile),
+      roles: effectiveRoles,
+      is_super_admin: Boolean(effectiveRoles.super_admin === true || scopes.some(s => s === "super_admin" || (s && s.type === "super_admin"))),
       teaching_scopes: extractTeachingScopes(profile)
     };
   }
