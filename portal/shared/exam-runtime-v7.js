@@ -35,6 +35,65 @@
         securityPolicy: null, hbNonce: "", honeypotSnippet: "", shield: null
       };
 
+      const ES_IDB_NAME = "edushield_v90_drafts";
+      const ES_IDB_STORE = "kv";
+      let _esIdbPromise = null;
+      function openEsIdb() {
+        if (typeof indexedDB === "undefined") return Promise.resolve(null);
+        if (_esIdbPromise) return _esIdbPromise;
+        _esIdbPromise = new Promise((resolve) => {
+          try {
+            const req = indexedDB.open(ES_IDB_NAME, 1);
+            req.onupgradeneeded = () => {
+              const db = req.result;
+              if (!db.objectStoreNames.contains(ES_IDB_STORE)) db.createObjectStore(ES_IDB_STORE);
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => resolve(null);
+          } catch { resolve(null); }
+        });
+        return _esIdbPromise;
+      }
+      function esV90IdbSet(key, val) {
+        return openEsIdb().then(db => {
+          if (!db) return false;
+          return new Promise((resolve) => {
+            try {
+              const tx = db.transaction(ES_IDB_STORE, "readwrite");
+              tx.objectStore(ES_IDB_STORE).put(val, String(key));
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+            } catch { resolve(false); }
+          });
+        }).catch(() => false);
+      }
+      function esV90IdbGet(key) {
+        return openEsIdb().then(db => {
+          if (!db) return null;
+          return new Promise((resolve) => {
+            try {
+              const tx = db.transaction(ES_IDB_STORE, "readonly");
+              const req = tx.objectStore(ES_IDB_STORE).get(String(key));
+              req.onsuccess = () => resolve(req.result ?? null);
+              req.onerror = () => resolve(null);
+            } catch { resolve(null); }
+          });
+        }).catch(() => null);
+      }
+      function esV90IdbDel(key) {
+        return openEsIdb().then(db => {
+          if (!db) return false;
+          return new Promise((resolve) => {
+            try {
+              const tx = db.transaction(ES_IDB_STORE, "readwrite");
+              tx.objectStore(ES_IDB_STORE).delete(String(key));
+              tx.oncomplete = () => resolve(true);
+              tx.onerror = () => resolve(false);
+            } catch { resolve(false); }
+          });
+        }).catch(() => false);
+      }
+
       const ACTIVE_SESSION_KEY = "es_v78_active_session";
       function outboxKey() { return "es_v76_outbox_" + (v7State.sessionId || "draft"); }
       function saveActiveSessionMeta() {
@@ -56,19 +115,26 @@
       function pendingSubmitKey() { return "es_v77_pending_submit_" + (v7State.sessionId || "none"); }
 
       function persistLocalDraft() {
+        const snap = {
+          ts: Date.now(), sessionId: v7State.sessionId, answers: v7State.answers, essayAnswers: v7State.essayAnswers
+        };
+        let savedInLs = false;
         try {
-          localStorage.setItem(outboxKey(), JSON.stringify({
-            ts: Date.now(), sessionId: v7State.sessionId, answers: v7State.answers, essayAnswers: v7State.essayAnswers
-          }));
-          const now = new Date();
-          const tStr = String(now.getHours()).padStart(2,"0") + ":" + String(now.getMinutes()).padStart(2,"0") + ":" + String(now.getSeconds()).padStart(2,"0");
-          const st = $("hudStatus");
-          if (st) st.textContent = (v7State.transport === "relay" ? "📡 Trạm Đệm LAN" : "🔐 Cloud Core v7") + " • ✓ Đã lưu nháp " + tStr;
+          localStorage.setItem(outboxKey(), JSON.stringify(snap));
+          savedInLs = true;
         } catch {}
+        esV90IdbSet(outboxKey(), snap);
+        const now = new Date();
+        const tStr = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ":" + String(now.getSeconds()).padStart(2, "0");
+        const st = $("hudStatus");
+        if (st) {
+          const suffix = savedInLs ? (" • ✓ Đã lưu nháp " + tStr) : (" • 💾 Đã lưu nháp IDB " + tStr);
+          st.textContent = (v7State.transport === "relay" ? "📡 Trạm Đệm LAN" : "🔐 Cloud Core v7") + suffix;
+        }
       }
 
       // Nen anh bang <canvas> chuan JPEG (khong bao gio cat ngang mang byte) & tinh chi so do net Laplacian (AUDIT-2)
-      async function compressAndCheckBlur(file, maxDim = 1600, quality = 0.78) {
+      async function compressAndCheckBlur(file, maxDim = 1280, quality = 0.72) {
         const readAsDataUrl = f => new Promise((res, rej) => {
           const r = new FileReader();
           r.onload = () => res(String(r.result || ""));
@@ -131,7 +197,8 @@
         if (rem <= 300 && rem > 0) el.style.color = "#dc2626";
         if (rem === 0 && v7State.active && !v7State.autoSubmitted) {
           v7State.autoSubmitted = true;
-          const jitterMs = Math.floor(Math.random() * 6000);
+          const maxSubmitJitterMs = Math.min(15000, Math.max(6000, Number((v7State.queuePolicy && v7State.queuePolicy.submit_window_sec) || 12) * 1000));
+          const jitterMs = Math.floor(Math.random() * maxSubmitJitterMs);
           document.querySelectorAll("#examBody button, #examBody input, #examBody textarea").forEach(el => { try { el.disabled = true; } catch {} });
           if ($("btnSubmit")) $("btnSubmit").disabled = true;
           persistLocalDraft();
@@ -190,19 +257,23 @@
 
       function pushV7HeartbeatNow() {
         if (v7State.transport !== "cloud" || !v7State.sessionId || !v7State.active) return Promise.resolve();
+        if (v7State.hbInFlight) return Promise.resolve();
+        v7State.hbInFlight = true;
         return v7Api("POST", `/v1/sessions/${v7State.sessionId}/heartbeat`, buildV7HeartbeatPayload())
           .then(res => {
             if (v7State.shield && res) v7State.shield.ackDelta(res.ev_ack_seq, res.next_hb_nonce);
             setSaveState("☁️ Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
             return res;
           })
-          .catch(() => setSaveState("💾 Đã lưu trên máy"));
+          .catch(() => setSaveState("💾 Đã lưu trên máy"))
+          .finally(() => { v7State.hbInFlight = false; });
       }
 
       function scheduleDebouncedHeartbeat() {
         if (v7State.transport !== "cloud" || !v7State.sessionId || !v7State.active) return;
         if (v7State.hbDebounceTimer) clearTimeout(v7State.hbDebounceTimer);
-        v7State.hbDebounceTimer = setTimeout(() => { pushV7HeartbeatNow(); }, 2500);
+        const jitterDelayMs = 4500 + Math.floor(Math.random() * 3500);
+        v7State.hbDebounceTimer = setTimeout(() => { pushV7HeartbeatNow(); }, jitterDelayMs);
       }
 
       function setSaveState(msg) {
@@ -511,7 +582,7 @@
             const cntEl = card.querySelector(".js-v7-photo-cnt");
             cntEl.textContent = "⏳ Đang nén ảnh JPEG & kiểm tra độ nét...";
             const photoCheck = v7State.shield ? v7State.shield.checkPhotoFreshness(f, idx + 1) : { isStale: false, ageSec: 0 };
-            const imgObj = await compressAndCheckBlur(f, 1600, 0.78);
+            const imgObj = await compressAndCheckBlur(f, 1280, 0.72);
             let sha = "local_" + Date.now();
             try {
               if (v7State.transport === "cloud" && v7State.token && imgObj.data_base64) {
@@ -541,6 +612,7 @@
         if (v7State.shield) { try { v7State.shield.stop(); } catch {} }
         clearActiveSessionMeta();
         try { localStorage.removeItem(outboxKey()); localStorage.removeItem(pendingSubmitKey()); } catch {}
+        esV90IdbDel(outboxKey()); esV90IdbDel(pendingSubmitKey());
         const sObj = sub || {};
         if ($("examPalette")) $("examPalette").style.display = "none";
         if ($("btnSubmit")) $("btnSubmit").style.display = "none";
@@ -586,28 +658,35 @@
           if (v7State.timerHandle) clearInterval(v7State.timerHandle);
           clearActiveSessionMeta();
           try { localStorage.removeItem(outboxKey()); localStorage.removeItem(pendingSubmitKey()); } catch {}
+        esV90IdbDel(outboxKey()); esV90IdbDel(pendingSubmitKey());
           renderSubmitReceipt(res.submission || res);
           return res;
         } catch (err) {
           persistLocalDraft();
           try { localStorage.setItem(pendingSubmitKey(), JSON.stringify({ pathUrl, payload })); } catch {}
+          esV90IdbSet(pendingSubmitKey(), { pathUrl, payload });
           $("examBody").insertAdjacentHTML("afterbegin", `<div class="q-card" style="border:2px solid #d97706;background:#fffbeb"><b>⚠️ Mạng gián đoạn khi nộp bài!</b> Bài làm đã được khóa an toàn trong bộ nhớ máy và sẽ tự gửi lại ngay khi có mạng (${String(err.message).replace(/</g, "&lt;")}).</div>`);
           throw err;
         }
       }
 
       // Tu dong day lai bai nop dang treo ngay khi mang hoi phuc & chuyen thang man hinh Bien lai (CHAOS-3)
-      window.addEventListener("online", () => {
+      window.addEventListener("online", async () => {
         if (!v7State.sessionId) return;
-        const raw = localStorage.getItem(pendingSubmitKey());
-        if (!raw) return;
+        let item = null;
         try {
-          const item = JSON.parse(raw);
+          const raw = localStorage.getItem(pendingSubmitKey());
+          if (raw) item = JSON.parse(raw);
+        } catch {}
+        if (!item) item = await esV90IdbGet(pendingSubmitKey());
+        if (!item || !item.pathUrl) return;
+        const reconnectJitterMs = Math.floor(Math.random() * 3000);
+        setTimeout(() => {
           v7Api("POST", item.pathUrl, item.payload).then(res => {
             renderSubmitReceipt(res && (res.submission || res));
             if ($("hudStatus")) $("hudStatus").textContent = "✅ Đã tự động đồng bộ bài nộp sau khi có mạng!";
           }).catch(() => {});
-        } catch {}
+        }, reconnectJitterMs);
       });
 
       async function startV7Exam() {
@@ -776,10 +855,16 @@
           const res = await v7Api("POST", `/v1/sessions/${encodeURIComponent(saved.sessionId)}/resume`, { lease_id: saved.leaseId });
           if (!res || !res.ok || !Array.isArray(res.questions)) return false;
 
-          let localDraft = { answers: {}, essayAnswers: {} };
+          let localDraft = { ts: 0, answers: {}, essayAnswers: {} };
           try {
             const oRaw = localStorage.getItem("es_v76_outbox_" + saved.sessionId);
             if (oRaw) localDraft = JSON.parse(oRaw) || localDraft;
+          } catch {}
+          try {
+            const idbDraft = await esV90IdbGet("es_v76_outbox_" + saved.sessionId);
+            if (idbDraft && Number(idbDraft.ts || 0) >= Number(localDraft.ts || 0)) {
+              localDraft = idbDraft;
+            }
           } catch {}
 
           v7State.active = true;
