@@ -1,3 +1,4 @@
+function isSafeVietQrUrl(u) { return String(u || "").trim().startsWith("https://img.vietqr.io/"); }
 import * as cloudClient from "./cloud-core-client.js";
 import { DEFAULT_V7_CLOUD_URL } from "./v7-config.js";
 import { renderFeatureBadgesHtml, translateStatus, tenantTypeLabel, formatPlanPriceText, translateError } from "./v90-feature-catalog.js";
@@ -99,7 +100,7 @@ $("btnCreateOrder").addEventListener("click", async () => {
       <div style="padding:12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc">
         <div>Mã đơn: <b>${esc(o.order_code)}</b> • Số tiền: <b style="color:#16a34a">${Number(o.amount_vnd) > 0 ? Number(o.amount_vnd).toLocaleString("vi-VN") + " đ" : "Nhập số tiền thỏa thuận khi quét"}</b></div>
         <div>Nội dung chuyển khoản: <code>${esc(o.transfer_memo)}</code></div>
-        ${o.vietqr_url ? `<img src="${esc(o.vietqr_url)}" alt="Mã VietQR" style="max-width:230px;margin-top:8px;border-radius:8px;border:1px solid #e2e8f0" />` : "<p>Ban Quản trị chưa cấu hình số tài khoản ngân hàng.</p>"}
+        ${isSafeVietQrUrl(o.vietqr_url) ? `<img src="${esc(o.vietqr_url)}" alt="Mã VietQR" style="max-width:230px;margin-top:8px;border-radius:8px;border:1px solid #e2e8f0" />` : "<p>Ban Quản trị chưa cấu hình số tài khoản ngân hàng.</p>"}
       </div>
     `;
     await loadBilling();

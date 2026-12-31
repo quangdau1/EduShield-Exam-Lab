@@ -46,12 +46,13 @@ async function loadInfo() {
   try {
     const res = await fetch(getBase() + "/v1/public/platform-info", { cache: "no-store" });
     const d = await res.json();
-    const zaloHref = d.zalo_contact ? (d.zalo_contact.startsWith("http") ? d.zalo_contact : "https://zalo.me/" + d.zalo_contact.replace(/[^0-9]/g, "")) : "";
+    const rawZalo = String(d.zalo_contact || "").trim();
+    const zaloHref = rawZalo ? (/^https?:\/\//i.test(rawZalo) ? rawZalo : (rawZalo.replace(/[^0-9]/g, "") ? "https://zalo.me/" + rawZalo.replace(/[^0-9]/g, "") : "")) : "";
     $("contactBody").innerHTML = `
       <div><b>${esc(d.provider_name || "EduShield")}</b></div>
       <div>Phụ trách: ${esc(d.contact_person || "-")}</div>
       <div>Đường dây nóng: ${d.hotline ? `<a href="tel:${esc(d.hotline)}"><b>${esc(d.hotline)}</b></a>` : "Chưa cập nhật"}</div>
-      <div>Zalo: ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank"><b>${esc(d.zalo_contact)}</b></a>` : "Chưa cập nhật"}</div>
+      <div>Zalo: ${zaloHref ? `<a href="${esc(zaloHref)}" target="_blank" rel="noopener noreferrer"><b>${esc(d.zalo_contact)}</b></a>` : "Chưa cập nhật"}</div>
       <div>Email: ${d.support_email ? `<a href="mailto:${esc(d.support_email)}">${esc(d.support_email)}</a>` : "Chưa cập nhật"}</div>
       <div>Giờ hỗ trợ: ${esc(d.support_hours || "-")}</div>
       ${d.bank_account_no ? `<hr style="border:0;border-top:1px solid #e2e8f0;margin:10px 0"/><div><b>Thanh toán:</b> ${esc(d.bank_name)}<br/>Số TK: <b>${esc(d.bank_account_no)}</b><br/>Chủ TK: ${esc(d.bank_account_name)}</div>` : ""}

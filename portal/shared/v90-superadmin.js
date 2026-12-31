@@ -25,7 +25,8 @@ const FIREBASE_CONFIG = {
         appId: "1:835780357575:web:6eb9a2941939de8b94fde2"
     };
 const FIREBASE_SDK_VER = "10.7.1";
-const JWT_KEY = "edushield_v90_jwt";
+const SA_JWT_KEY = "edushield_sa_jwt";
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const $ = (id) => document.getElementById(id);
 
 const SECTION_META = {
@@ -152,13 +153,14 @@ async function verifyAndLoadAll(silent = false) {
     const hasSaScope = Array.isArray(u.scopes) && u.scopes.some(s => s === "super_admin" || s === "platform:manage" || (s && (s.type === "super_admin" || s.type === "platform:manage")));
     const isSa = Boolean(u.is_super_admin === true || u.role === "super_admin" || (u.roles && u.roles.super_admin === true) || hasSaScope);
     if (!isSa) {
-      localStorage.removeItem(JWT_KEY);
+      sessionStorage.removeItem(SA_JWT_KEY);
       state.token = "";
       showLoggedOut(`Tài khoản ${u.email || u.uid || ""} chưa được cấp quyền Quản trị Hệ thống.`, true);
       return;
     }
     state.me = u;
     showLoggedIn();
+    resetIdleTimer();
 
     const [ov, tn, ld, od, pl, st] = await Promise.all([
       api("GET", "/v1/platform/saas/overview"),
@@ -187,7 +189,7 @@ async function verifyAndLoadAll(silent = false) {
   } catch (err) {
     const msg = translateError(err.message);
     if (/401|403|UNAUTHORIZED|SUPER_ADMIN/i.test(err.message)) {
-      localStorage.removeItem(JWT_KEY);
+      sessionStorage.removeItem(SA_JWT_KEY);
       state.token = "";
       showLoggedOut(msg, true);
     } else {
@@ -581,7 +583,7 @@ function renderSettings() {
 
 function renderAccountQrCheck() {
   const { bin, name } = getCurrentBankPair();
-  const acc = $("stBankAcc").value.trim();
+  const acc = $("stBankAcc").value.trim().replace(/[^A-Za-z0-9]/g, "");
   const owner = $("stBankOwner").value.trim();
   if (!bin || !acc) {
     $("qrPreviewBox").innerHTML = "<div class='alert err'>Vui lòng chọn Ngân hàng và nhập Số tài khoản trước khi kiểm tra ảnh QR.</div>";
@@ -621,6 +623,34 @@ function syncCreateModalDefaults() {
   $("ntMaxStu").value = p.max_students;
 }
 
+const CORE_TO_SAAS_FEATURE = {
+  QBANK_3TIER: "QUESTION_BANK_3TIER",
+  MATRIX_BUILDER: "MATRIX_SPEC_BUILDER",
+  EXAM_ONLINE_CLIENT: "FAST_TEST_MODE",
+  ESSAY_PAPER_QR: "A4_QR_ESSAY_GRADING",
+  AI_ESSAY_GRADING: "AI_GRADING_ASSIST",
+  INTER_LEVEL_SCHOOL: "STUDENT_BANK_ROLLOVER",
+  EXAM_FORMAL_COUNCIL: "ADAPTIVE_DUTY_GUARD",
+  STRICT_BLIND_VAULT: "BLIND_EXAM_VAULT",
+  INTEROP_REGRADE: "REGRADE_WORKFLOW",
+  MULTI_CAMPUS: "MULTI_CAMPUS_INTERLEVEL"
+};
+
+function extractEnabledSaasKeys(effOut) {
+  if (!effOut || typeof effOut !== "object") return [];
+  const raw = [];
+  if (Array.isArray(effOut.effective_features)) {
+    for (const k of effOut.effective_features) raw.push(String(k));
+  } else if (Array.isArray(effOut.features)) {
+    for (const it of effOut.features) { if (it && it.enabled) raw.push(String(it.key || it.feature_key)); }
+  } else if (effOut.features && typeof effOut.features === "object") {
+    for (const [k, v] of Object.entries(effOut.features)) {
+      if (v === true || (v && v.enabled === true)) raw.push(k);
+    }
+  }
+  return [...new Set(raw.map(k => CORE_TO_SAAS_FEATURE[k] || k))];
+}
+
 async function openTenantConfigModal(schoolId) {
   const t = state.tenants.find(x => x.school_id === schoolId);
   if (!t) return;
@@ -633,7 +663,7 @@ async function openTenantConfigModal(schoolId) {
   openModal("mdTenantConfig");
   try {
     const out = await api("GET", "/v1/platform/features/effective?school_id=" + encodeURIComponent(t.school_id));
-    grid.innerHTML = renderFeatureCheckboxesHtml("tc", out.effective_features || [], t.tenant_type || "ORGANIZATION");
+    grid.innerHTML = renderFeatureCheckboxesHtml("tc", extractEnabledSaasKeys(out), t.tenant_type || "ORGANIZATION");
     bindGroupToggleButtons(grid);
   } catch {
     const p = state.plans.find(x => x.plan_code === t.plan_code);
@@ -658,7 +688,7 @@ async function loginWithFirebase(useGoogle) {
   state.cloudUrl = readCloudUrl();
   const ex = await api("POST", "/v1/auth/exchange-firebase", { firebase_id_token: idToken }, false);
   state.token = ex.access_token;
-  localStorage.setItem(JWT_KEY, state.token);
+  sessionStorage.setItem(SA_JWT_KEY, state.token);
   await verifyAndLoadAll();
 }
 
@@ -841,17 +871,17 @@ function initEvents() {
       setLoginStatus("Đang đăng nhập...");
       const out = await api("POST", "/v1/auth/login", { identifier: $("saLoginId").value.trim(), password: $("saLoginPw").value }, false);
       state.token = out.access_token;
-      localStorage.setItem(JWT_KEY, state.token);
+      sessionStorage.setItem(SA_JWT_KEY, state.token);
       await verifyAndLoadAll();
     } catch (err) { setLoginStatus(translateError(err.message), "err"); }
   });
   $("btnUseJwt").addEventListener("click", () => {
     state.token = $("saManualJwt").value.trim();
-    localStorage.setItem(JWT_KEY, state.token);
+    sessionStorage.setItem(SA_JWT_KEY, state.token);
     verifyAndLoadAll();
   });
   $("btnSaLogout").addEventListener("click", () => {
-    localStorage.removeItem(JWT_KEY);
+    sessionStorage.removeItem(SA_JWT_KEY);
     sessionStorage.removeItem("es_cloud_jwt");
     state.token = "";
     showLoggedOut("Bạn đã đăng xuất.");
@@ -920,7 +950,7 @@ function initEvents() {
           scope_id: t.school_id,
           school_id: t.school_id,
           feature_key: f.key,
-          enabled: allowed.has(f.key) && checked.has(f.key)
+          rule_state: (allowed.has(f.key) && checked.has(f.key)) ? "ALLOW" : "DENY"
         });
       }
       closeModal("mdTenantConfig");
@@ -1060,10 +1090,24 @@ function initEvents() {
   });
 }
 
+let idleTimer = null;
+function resetIdleTimer() {
+  clearTimeout(idleTimer);
+  if (!state.token) return;
+  idleTimer = setTimeout(() => {
+    sessionStorage.removeItem(SA_JWT_KEY);
+    sessionStorage.removeItem("es_cloud_jwt");
+    state.token = "";
+    showLoggedOut("Phiên quản trị đã tự động đăng xuất sau 30 phút không thao tác để đảm bảo an toàn.");
+  }, IDLE_TIMEOUT_MS);
+}
+["click", "keydown", "mousemove", "scroll"].forEach(ev => window.addEventListener(ev, resetIdleTimer, { passive: true }));
+
 function boot() {
   $("saCloudUrl").value = readCloudUrl();
   state.cloudUrl = readCloudUrl();
-  state.token = localStorage.getItem(JWT_KEY) || sessionStorage.getItem("es_cloud_jwt") || "";
+  localStorage.removeItem("edushield_v90_jwt");
+  state.token = sessionStorage.getItem(SA_JWT_KEY) || "";
   initEvents();
   if (state.token) verifyAndLoadAll(false);
   else showLoggedOut("");

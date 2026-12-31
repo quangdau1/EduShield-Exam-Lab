@@ -20,6 +20,24 @@ export const FEATURE_KEYS = new Set(FEATURE_CATALOG.map(f => f.key));
 export const VALID_SCOPE_LEVELS = Object.freeze(["PROVINCE", "WARD", "SCHOOL", "USER"]);
 export const VALID_RULE_STATES = Object.freeze(["ALLOW", "DENY", "INHERIT", "ALLOW_PILOT"]);
 
+// Anh xa 1-1 giua ma chuc nang Goi dich vu SaaS va ma chuc nang loi 4 tang
+export const SAAS_FEATURE_ALIAS_MAP = Object.freeze({
+  QUESTION_BANK_3TIER:     "QBANK_3TIER",
+  MATRIX_SPEC_BUILDER:     "MATRIX_BUILDER",
+  FAST_TEST_MODE:          "EXAM_ONLINE_CLIENT",
+  A4_QR_ESSAY_GRADING:     "ESSAY_PAPER_QR",
+  AI_GRADING_ASSIST:       "AI_ESSAY_GRADING",
+  STUDENT_BANK_ROLLOVER:   "INTER_LEVEL_SCHOOL",
+  ADAPTIVE_DUTY_GUARD:     "EXAM_FORMAL_COUNCIL",
+  BLIND_EXAM_VAULT:        "STRICT_BLIND_VAULT",
+  REGRADE_WORKFLOW:        "INTEROP_REGRADE",
+  MULTI_CAMPUS_INTERLEVEL: "MULTI_CAMPUS"
+});
+export function normalizeFeatureKey(rawKey) {
+  const k = String(rawKey || "").trim().toUpperCase();
+  return SAAS_FEATURE_ALIAS_MAP[k] || k;
+}
+
 export function resolveFeatureState(featureDef, context, ruleIndex) {
   const ctx = context || {};
   const key = featureDef.key;

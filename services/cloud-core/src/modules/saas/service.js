@@ -166,14 +166,49 @@ function computeEffectiveStatus(sub) {
 }
 
 function buildVietQrUrl(settings, amountVnd, memo) {
-  const bin = String(settings.bank_bin || "").trim();
-  const acc = String(settings.bank_account_no || "").trim();
+  const bin = String(settings.bank_bin || "").trim().replace(/[^A-Za-z0-9]/g, "");
+  const acc = String(settings.bank_account_no || "").trim().replace(/[^A-Za-z0-9]/g, "");
   if (!bin || !acc) return "";
   const qs = new URLSearchParams();
   if (Number(amountVnd) > 0) qs.set("amount", String(Math.round(Number(amountVnd))));
   if (memo) qs.set("addInfo", memo);
   if (settings.bank_account_name) qs.set("accountName", settings.bank_account_name);
   return `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acc)}-compact2.png?${qs.toString()}`;
+}
+
+function validateBillingInput(sub, plan, input) {
+  if (!plan) throw new Error("PLAN_NOT_FOUND");
+  if (plan.is_trial === true) throw new Error("CANNOT_ORDER_TRIAL_PLAN");
+  const subType = sub.tenant_type === "INDIVIDUAL" ? "INDIVIDUAL" : "ORGANIZATION";
+  if (plan.tenant_type && plan.tenant_type !== "ANY" && plan.tenant_type !== subType) {
+    throw new Error("PLAN_TENANT_TYPE_MISMATCH");
+  }
+  const months = Number(input.months ?? 1);
+  if (!Number.isInteger(months) || months < 1 || months > 36) {
+    throw new Error("INVALID_MONTHS");
+  }
+  // Tuyet doi KHONG tin input.add_days tu client — chi tinh theo months phia may chu
+  const addDays = months === 12 ? 365 : (months === 24 ? 730 : (months === 36 ? 1095 : months * 30));
+  const unitPrice = Number(plan.price_monthly_vnd || 0);
+  let amountVnd;
+  if (unitPrice > 0) {
+    amountVnd = unitPrice * months;
+  } else {
+    const customAmt = input.amount_vnd !== undefined ? Number(input.amount_vnd) : 0;
+    if (!Number.isFinite(customAmt) || customAmt < 0 || customAmt > 10000000000) {
+      throw new Error("INVALID_AMOUNT");
+    }
+    amountVnd = Math.round(customAmt);
+  }
+  return { months, addDays, amountVnd };
+}
+
+function validateAddDays(rawDays) {
+  const n = Number(rawDays);
+  if (!Number.isInteger(n) || n === 0 || n < -365 || n > 1825) {
+    throw new Error("INVALID_ADD_DAYS");
+  }
+  return n;
 }
 
 function makeOrderCode() {
@@ -233,7 +268,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
           scope_id: schoolId,
           school_id: schoolId,
           feature_key: String(fk),
-          enabled: true,
+          rule_state: "ALLOW",
           note: "Applied by SaaS plan"
         });
       } catch {}
@@ -554,6 +589,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
         const curExp = new Date(cur.expires_at).getTime();
         const baseTime = curExp > now ? curExp : now;
         let nextExp;
+        if (!input.expires_at) validateAddDays(input.add_days ?? 30);
         if (input.expires_at) {
           nextExp = new Date(input.expires_at).toISOString();
         } else {
@@ -737,10 +773,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
         const sub = await svc.getTenantSubscription(schoolId);
         const planCode = String(input.plan_code || sub.plan_code || "SCHOOL_STD").toUpperCase();
         const plan = plans.get(planCode);
-        if (!plan) throw new Error("PLAN_NOT_FOUND");
-        const months = Math.max(1, Number(input.months || 1));
-        const addDays = Number(input.add_days || (months === 12 ? 365 : months * 30));
-        const amountVnd = Number(input.amount_vnd !== undefined ? input.amount_vnd : plan.price_monthly_vnd * months);
+        const { months, addDays, amountVnd } = validateBillingInput(sub, plan, input);
         const orderCode = makeOrderCode();
         const memo = String(settings.transfer_memo_template || "ES {SCHOOL_CODE} {ORDER_CODE}")
           .replace(/\{SCHOOL_CODE\}/g, sub.school_code || "SCHOOL")
@@ -780,6 +813,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
         const order = orders.get(orderId);
         if (!order) throw new Error("ORDER_NOT_FOUND");
         if (order.status === "PAID") throw new Error("ORDER_ALREADY_PAID");
+        if (order.status !== "PENDING_PAYMENT") throw new Error("ORDER_NOT_PENDING");
         order.status = "PAID";
         order.bank_tx_ref = String(bank_tx_ref || "").trim();
         order.confirmed_by = actorUid;
@@ -797,6 +831,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
       async rejectOrder(actorUid, orderId, reason) {
         const order = orders.get(orderId);
         if (!order) throw new Error("ORDER_NOT_FOUND");
+        if (order.status === "PAID") throw new Error("ORDER_ALREADY_PAID");
         order.status = "REJECTED";
         order.confirmed_by = actorUid;
         order.note = String(reason || "Không khớp giao dịch");
@@ -1262,10 +1297,7 @@ export function createSaasService({ pgPool = null, platformService = null, authS
         const planCode = String(input.plan_code || sub.plan_code || "SCHOOL_STD").toUpperCase();
         const pr = await c.query("SELECT * FROM saas_subscription_plans WHERE plan_code = $1", [planCode]);
         const plan = pr.rows[0];
-        if (!plan) throw new Error("PLAN_NOT_FOUND");
-        const months = Math.max(1, Number(input.months || 1));
-        const addDays = Number(input.add_days || (months === 12 ? 365 : months * 30));
-        const amountVnd = Number(input.amount_vnd !== undefined ? input.amount_vnd : plan.price_monthly_vnd * months);
+        const { months, addDays, amountVnd } = validateBillingInput(sub, plan, input);
         const orderCode = makeOrderCode();
         const memo = String(s.transfer_memo_template || "ES {SCHOOL_CODE} {ORDER_CODE}")
           .replace(/\{SCHOOL_CODE\}/g, sub.school_code || "SCHOOL")

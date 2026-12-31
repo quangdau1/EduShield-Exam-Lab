@@ -1,5 +1,5 @@
 // EduShield v9.0 — Platform Module Validator (Multi-School, Inter-Level, Campus, Feature Flags)
-import { FEATURE_KEYS, VALID_SCOPE_LEVELS, VALID_RULE_STATES } from "../../middleware/feature-gate.js";
+import { FEATURE_KEYS, VALID_SCOPE_LEVELS, VALID_RULE_STATES, normalizeFeatureKey } from "../../middleware/feature-gate.js";
 
 export const CANONICAL_LEVELS = Object.freeze(["PRIMARY", "LOWER_SECONDARY", "UPPER_SECONDARY"]);
 const LEVEL_ORDER = new Map(CANONICAL_LEVELS.map((lv, idx) => [lv, idx]));
@@ -98,8 +98,9 @@ export function validateFeatureFlagRuleInput(body) {
   const b = body && typeof body === "object" ? body : {};
   const scope_level = String(b.scope_level || "").trim().toUpperCase();
   const scope_id = String(b.scope_id || "").trim();
-  const feature_key = String(b.feature_key || "").trim().toUpperCase();
-  const rule_state = String(b.rule_state || "").trim().toUpperCase();
+  const feature_key = normalizeFeatureKey(b.feature_key);
+  const rawState = String(b.rule_state || "").trim().toUpperCase();
+  const rule_state = rawState || (typeof b.enabled === "boolean" ? (b.enabled ? "ALLOW" : "DENY") : "");
   if (!VALID_SCOPE_LEVELS.includes(scope_level)) throw new Error("INVALID_SCOPE_LEVEL");
   if (!scope_id) throw new Error("INVALID_SCOPE_ID");
   if (!FEATURE_KEYS.has(feature_key)) throw new Error("INVALID_FEATURE_KEY");

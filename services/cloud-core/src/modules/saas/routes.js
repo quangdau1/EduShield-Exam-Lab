@@ -1,11 +1,57 @@
-// EduShield v9.0 — SaaS Public & SuperAdmin / Tenant Billing Routes
+// EduShield v9.0 — SaaS Public & SuperAdmin / Tenant Billing Routes (Hardened: 64KB limit + Rate Limiter)
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+function createWindowLimiter({ max, windowMs }) {
+  const buckets = new Map();
+  return function checkLimit(key) {
+    const now = Date.now();
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets.entries()) {
+        if (now - v.start >= windowMs) buckets.delete(k);
+      }
+    }
+    const cur = buckets.get(key);
+    if (!cur || now - cur.start >= windowMs) {
+      buckets.set(key, { count: 1, start: now });
+      return { ok: true, retryAfterSec: 0 };
+    }
+    if (cur.count >= max) {
+      return { ok: false, retryAfterSec: Math.max(1, Math.ceil((windowMs - (now - cur.start)) / 1000)) };
+    }
+    cur.count += 1;
+    return { ok: true, retryAfterSec: 0 };
+  };
+}
+
+const publicRegisterLimiter = createWindowLimiter({ max: 6, windowMs: 15 * 60 * 1000 });
+const publicInfoLimiter = createWindowLimiter({ max: 60, windowMs: 60 * 1000 });
+const billingOrderLimiter = createWindowLimiter({ max: 12, windowMs: 60 * 60 * 1000 });
+
+function getClientIp(req) {
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return xff || String(req.socket?.remoteAddress || "unknown");
+}
 
 async function readBody(req) {
   const chunks = [];
-  for await (const ch of req) chunks.push(ch);
+  let total = 0;
+  for await (const ch of req) {
+    total += ch.length;
+    if (total > MAX_BODY_BYTES) {
+      const err = new Error("PAYLOAD_TOO_LARGE");
+      err.status = 413;
+      throw err;
+    }
+    chunks.push(ch);
+  }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {};
-  try { return JSON.parse(raw); } catch { throw new Error("INVALID_JSON"); }
+  try { return JSON.parse(raw); } catch {
+    const err = new Error("INVALID_JSON");
+    err.status = 400;
+    throw err;
+  }
 }
 
 function isSuperAdmin(ctx) {
@@ -19,18 +65,23 @@ function isSuperAdmin(ctx) {
 
 export async function handlePublicSaasRoutes({ req, m, p, sendJson, saasService }) {
   if (!saasService) return false;
+  const ip = getClientIp(req);
   if (m === "GET" && p === "/v1/public/platform-info") {
+    const lim = publicInfoLimiter(ip);
+    if (!lim.ok) { sendJson(429, { ok: false, error: "RATE_LIMITED", retry_after_sec: lim.retryAfterSec }); return true; }
     const info = await saasService.getPublicPlatformInfo();
     sendJson(200, { ok: true, ...info });
     return true;
   }
   if (m === "POST" && p === "/v1/public/register") {
+    const lim = publicRegisterLimiter(ip);
+    if (!lim.ok) { sendJson(429, { ok: false, error: "RATE_LIMITED", retry_after_sec: lim.retryAfterSec }); return true; }
     try {
       const body = await readBody(req);
       const out = await saasService.submitPublicRegistration(body);
       sendJson(201, { ok: true, ...out });
     } catch (err) {
-      sendJson(400, { ok: false, error: err.message });
+      sendJson(err.status || 400, { ok: false, error: err.message });
     }
     return true;
   }
@@ -48,12 +99,14 @@ export async function handleSaasRoutes({ req, m, p, ctx, sendJson, saasService }
     return true;
   }
   if (m === "POST" && p === "/v1/billing/orders") {
+    const lim = billingOrderLimiter(String(ctx.school_id || ctx.uid || "tenant"));
+    if (!lim.ok) { sendJson(429, { ok: false, error: "RATE_LIMITED", retry_after_sec: lim.retryAfterSec }); return true; }
     try {
       const body = await readBody(req);
       const order = await saasService.createBillingOrder(ctx.uid, ctx.school_id, body);
       sendJson(201, { ok: true, order });
     } catch (err) {
-      sendJson(400, { ok: false, error: err.message });
+      sendJson(err.status || 400, { ok: false, error: err.message });
     }
     return true;
   }
@@ -150,7 +203,7 @@ export async function handleSaasRoutes({ req, m, p, ctx, sendJson, saasService }
     sendJson(404, { ok: false, error: "SAAS_ROUTE_NOT_FOUND" });
     return true;
   } catch (err) {
-    sendJson(400, { ok: false, error: err.message });
+    sendJson(err.status || 400, { ok: false, error: err.message });
     return true;
   }
 }

@@ -11,7 +11,13 @@
         ".write": "auth != null && ((root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true) || (!root.child('mobile_users').exists() && auth.uid === $uid))",
         "bank_perms": {
           ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && (root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true)"
-        }
+        },
+        "roles": {
+          "super_admin": {
+            ".validate": "root.child('super_admins').child(auth.uid).val() === true || newData.val() === data.val()"
+          }
+        },
+        ".validate": "!newData.child('roles').child('super_admin').exists() || root.child('super_admins').child(auth.uid).val() === true || newData.child('roles').child('super_admin').val() === data.child('roles').child('super_admin').val()"
       }
     },
     "mobile_qbank": {
@@ -147,6 +153,12 @@
         "$subject": {
           ".write": "auth != null && root.child('mobile_users').child(auth.uid).child('disabled').val() !== true && ((root.child('mobile_users').child(auth.uid).child('roles').child('sys_admin').val() === true || root.child('mobile_users').child(auth.uid).child('roles').child('exam_board').val() === true) || (root.child('mobile_users').child(auth.uid).child('bank_perms').child('manage_tree').child('ALL').val() >= now || root.child('mobile_users').child(auth.uid).child('bank_perms').child('manage_tree').child($subject).val() >= now || root.child('mobile_users').child(auth.uid).child('bank_perms').child('manage_tree').child($subject + '_' + $grade).val() >= now))"
         }
+      }
+    },
+    "super_admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
       }
     }
   }

@@ -137,6 +137,14 @@ export function createCloudCoreServer({
   readinessCheck = async () => ({ ready: true }),
   onDeliverOtp = null
 } = {}) {
+  if (process.env.NODE_ENV === "production") {
+    if (!jwtSecret || jwtSecret === "dev-edushield-v7-jwt-secret" || String(jwtSecret).length < 16) {
+      throw new Error("INSECURE_PRODUCTION_SECRET: JWT_SECRET must be set to a strong secret in production");
+    }
+    if (!masterKey || masterKey === "dev-edushield-v7-master-kms-key-32b" || String(masterKey).length < 16) {
+      throw new Error("INSECURE_PRODUCTION_SECRET: KMS_MASTER_KEY must be set to a strong secret in production");
+    }
+  }
   const objStorage = storage || createConfiguredStorage();
   const gradingPool = createAsyncGradingPool(4, { maxRetries: 3, baseBackoffMs: 40 });
   const failLimiter = createSlidingRateLimiter({ windowMs: 60000, maxFailures: 12 });
@@ -259,7 +267,14 @@ export function createCloudCoreServer({
 
   const server = http.createServer(async (req, res) => {
     const corsH = buildCorsHeaders(req, allowedOrigins);
-    const sendJson = (st, d) => jsonRes(res, st, d, corsH);
+    const apiSecH = {
+      ...corsH,
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Cache-Control": "no-store"
+    };
+    const sendJson = (st, d) => jsonRes(res, st, d, apiSecH);
     try {
       const url = new URL(req.url || "/", "http://127.0.0.1");
       const p = url.pathname;
