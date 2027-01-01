@@ -345,6 +345,10 @@
             <div id="vBankPoolBadge" style="font-size:12px;color:#0369a1;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:7px 10px;flex:1">
               Thi chung toàn trường: <b>cấm tuyệt đối</b> rút từ Kho Cá nhân.
             </div>
+            <label id="vExcludeClassUsedWrap" style="margin:0;font-size:12px;font-weight:700;color:#065f46;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:7px 10px;display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <input id="vExcludeClassUsed" type="checkbox" checked style="width:auto;margin:0" />
+              <span>🛡️ Không bốc trùng câu GV đã dùng ở Kiểm tra lớp</span>
+            </label>
           </div>
 
           <div id="vSpecialSubNotice" style="display:none;background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#92400e;margin-bottom:8px">
@@ -392,9 +396,12 @@
                 <option value="multi_shifts">📚 Nhiều đề gốc → Mỗi file là 1 Ca thi / Đề Dự phòng độc lập</option>
               </select>
             </div>
-            <div class="v90-field" style="flex:1;min-width:220px">
-              <label for="vWordFiles">Chọn 1 hoặc nhiều file Word (.docx)</label>
-              <input id="vWordFiles" type="file" accept=".docx" multiple />
+            <div class="v90-field" style="flex:1.2;min-width:240px">
+              <label for="vWordFiles">Chọn 1 hoặc nhiều file Word (chọn thêm sẽ tự cộng dồn)</label>
+              <div style="display:flex;gap:6px;align-items:center">
+                <input id="vWordFiles" type="file" accept=".docx,.txt,.md" multiple style="flex:1" />
+                <button type="button" id="btnClearWordFiles" class="btn btn-outline btn-sm" style="padding:5px 8px;font-size:11.5px;white-space:nowrap">✕ Xóa hết</button>
+              </div>
             </div>
             <div style="display:flex;gap:12px;padding-bottom:6px;flex-wrap:wrap">
               <label style="margin:0;font-size:12px"><input id="vWordShuffleQ" type="checkbox" checked style="width:auto" /> Trộn thứ tự câu</label>
@@ -993,6 +1000,7 @@
         }
       });
       if (isSchool && (sel.value === "PERSONAL" || sel.value === "MIXED_TEACHER")) sel.value = "SCHOOL";
+      if ($("vExcludeClassUsedWrap")) $("vExcludeClassUsedWrap").style.display = isSchool ? "inline-flex" : "none";
       if (badge) {
         badge.innerHTML = isSchool
           ? 'Thi chung toàn trường: đồng bộ từ <b>Kho Toàn trường / Tổ chuyên môn</b> (cấm Kho Cá nhân).'
@@ -1526,30 +1534,85 @@
       if ($(id)) $(id).addEventListener("change", () => { checkTitleSubjectGradeMismatch(); updatePreSealSummary(); });
     });
 
-    if ($("vWordFiles")) $("vWordFiles").onchange = async (ev) => {
-      const files = Array.from(ev.target.files || []);
-      v90ParsedWordFiles = [];
-      v90WordMatrixCounts = {};
+    let v90FullDocxModule = null;
+    async function parseOneWordFileRich(file) {
+      try {
+        if (!v90FullDocxModule) v90FullDocxModule = await import("./shared/docx-parser.js");
+        if (v90FullDocxModule && typeof v90FullDocxModule.parseAnyQuestionFile === "function") {
+          const res = await v90FullDocxModule.parseAnyQuestionFile(file, "auto");
+          const qs = Array.isArray(res) ? res : (res && Array.isArray(res.questions) ? res.questions : []);
+          const items = qs.filter(q => !(q.errors && q.errors.length)).map((q, idx) => ({
+            type: String(q.type || q.q_type || "mc").toLowerCase(),
+            level: String(q.level || "NB").toUpperCase(),
+            orig_q_no: Number(q.orig_q_no || q.order || (idx + 1)),
+            stem_html: q.stem_html || q.stem || "",
+            options: Array.isArray(q.options) ? q.options : [],
+            correct_index: q.correct_index,
+            tf_statements: Array.isArray(q.tf_statements) ? q.tf_statements : [],
+            short_answer: q.short_answer,
+            hdg_html: q.hdg_html || q.hdg || "",
+            stimulus_id: q.stimulus_id || null,
+            stimulus_order: Number(q.stimulus_order || 0)
+          }));
+          const warnings = qs.filter(q => q.errors && q.errors.length).map((q, idx) => "Câu " + (idx + 1) + ": " + q.errors.join("; "));
+          return { fileName: file.name, items, warnings, enabled: true };
+        }
+      } catch (_) {}
+      const parsed = await window.EduShieldDocxVaultParser.parseDocxFileForVault(file);
+      return { ...parsed, enabled: true };
+    }
+
+    function renderWordFileListPreview() {
       const box = $("vWordPreviewBox");
-      if (!files.length) {
-        if (box) box.textContent = "Chưa chọn file Word nào.";
-        updateWordModeUi();
+      if (!box) return;
+      if (!v90ParsedWordFiles.length) {
+        box.textContent = "Chưa chọn file Word nào. Chọn cùng lúc nhiều file hoặc chọn từng file liên tiếp — hệ thống sẽ tự cộng dồn danh sách.";
         return;
       }
-      if (box) box.textContent = "⏳ Đang phân tích " + files.length + " file Word (.docx)...";
+      const rows = v90ParsedWordFiles.map((pf, idx) => {
+        const warnTxt = pf.warnings.length ? ` • <span style="color:#b45309">⚠️ ${pf.warnings.length} lưu ý</span>` : ` • <span style="color:#15803d">✓ Hợp lệ</span>`;
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px dashed #e2e8f0">
+          <span><b>${idx + 1}. ${escHtml(pf.fileName)}</b>: ${pf.items.length} câu${warnTxt}</span>
+          <button type="button" class="btn btn-outline btn-sm v90-rm-wfile" data-widx="${idx}" style="padding:1px 7px;font-size:11px;color:#b91c1c;border-color:#fca5a5">✕ Gỡ</button>
+        </div>`;
+      }).join("");
+      box.innerHTML = rows + `<div style="margin-top:5px;font-size:11.5px;color:#1e40af">🔒 Đã nạp <b>${v90ParsedWordFiles.length} file</b> (chỉ mã hóa vào Két sắt kỳ thi này, 0 câu ghi vào Ngân hàng). Bạn có thể bấm nút Chọn tệp lần nữa để <b>cộng dồn thêm file</b>.</div>`;
+      box.querySelectorAll(".v90-rm-wfile").forEach(btn => {
+        btn.onclick = () => {
+          const i = Number(btn.dataset.widx);
+          v90ParsedWordFiles.splice(i, 1);
+          v90WordMatrixCounts = {};
+          renderWordFileListPreview();
+          updateWordModeUi();
+        };
+      });
+    }
+
+    if ($("btnClearWordFiles")) $("btnClearWordFiles").onclick = () => {
+      v90ParsedWordFiles = [];
+      v90WordMatrixCounts = {};
+      if ($("vWordFiles")) $("vWordFiles").value = "";
+      renderWordFileListPreview();
+      updateWordModeUi();
+    };
+
+    if ($("vWordFiles")) $("vWordFiles").onchange = async (ev) => {
+      const files = Array.from(ev.target.files || []);
+      if (!files.length) return;
+      const box = $("vWordPreviewBox");
+      if (box) box.textContent = "⏳ Đang phân tích " + files.length + " file Word (.docx) (hỗ trợ hình ảnh & công thức Toán)...";
       try {
         for (const f of files) {
-          const parsed = await window.EduShieldDocxVaultParser.parseDocxFileForVault(f);
-          v90ParsedWordFiles.push({ ...parsed, enabled: true });
+          const parsed = await parseOneWordFileRich(f);
+          const dupIdx = v90ParsedWordFiles.findIndex(x => x.fileName === parsed.fileName);
+          if (dupIdx >= 0) v90ParsedWordFiles[dupIdx] = parsed;
+          else v90ParsedWordFiles.push(parsed);
         }
         if (v90ParsedWordFiles.length >= 2 && $("vWordMode") && $("vWordMode").value === "single_shuffle") {
           $("vWordMode").value = "multi_matrix_mix";
         }
-        const rows = v90ParsedWordFiles.map((pf, idx) => {
-          const warnTxt = pf.warnings.length ? ` • <span style="color:#b45309">⚠️ ${pf.warnings.length} lưu ý</span>` : ` • <span style="color:#15803d">✓ Hợp lệ</span>`;
-          return `<div><b>${idx + 1}. ${escHtml(pf.fileName)}</b>: ${pf.items.length} câu${warnTxt}</div>`;
-        }).join("");
-        if (box) box.innerHTML = rows + `<div style="margin-top:4px;font-size:11px;color:#1e40af">🔒 Toàn bộ câu hỏi trên chỉ mã hóa vào Két sắt kỳ thi này (0 câu ghi vào Ngân hàng).</div>`;
+        ev.target.value = ""; // Reset input de co the chon them file tu thu muc khac
+        renderWordFileListPreview();
       } catch (e) {
         if (box) box.innerHTML = `<span style="color:#b91c1c">Lỗi đọc file Word: ${escHtml(e.message)}</span>`;
       }
@@ -1662,6 +1725,7 @@
             grade: gr,
             exam_kind: examKind,
             source_tier: sourceTier,
+            exclude_used_in_class_exams: examKind === "SCHOOL_COMMON_EXAM" && Boolean($("vExcludeClassUsed") && $("vExcludeClassUsed").checked),
             exam_campaign: examCampaign,
             scheduled_at: scheduledAt,
             visibility_mode: $("vVisMode").value,

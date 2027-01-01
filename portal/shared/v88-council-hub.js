@@ -64,131 +64,19 @@ function mountCouncilHub() {
   // -----------------------------------------------------------------------
   // A. Bo sung co chong boc trung 2 chieu + Nguon 2 (1 tep Word) ngay trong Tab 1 (paneVault)
   // -----------------------------------------------------------------------
-  const btnAsm = $("btnAssembleVault");
-  if (btnAsm && !$("v88CommonExamDedupWrap")) {
-    const dedupRow = document.createElement("div");
-    dedupRow.id = "v88CommonExamDedupWrap";
-    dedupRow.className = "v7-row";
-    dedupRow.style.cssText = "background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:8px 10px;margin-bottom:8px";
-    dedupRow.innerHTML = `
-      <label style="margin:0;font-size:12.5px;font-weight:700;color:#065f46;display:flex;align-items:center;gap:6px;cursor:pointer">
-        <input id="vExcludeClassUsed" type="checkbox" checked style="width:auto" />
-        <span>🛡️ Nguồn 1 (Kho Tầng 3 mù): Không bốc trùng câu GV đã dùng trong Kiểm tra riêng lớp</span>
-      </label>
-    `;
-    btnAsm.parentElement.insertAdjacentElement("beforebegin", dedupRow);
-
-    // Boc sach client.assembleVault de tu dong dinh kem exclude_used_in_class_exams khi hop kiem dang tich
+  // v9.0: Khong chen trung giao dien cu vao #paneVault (da tich hop gon trong trungtam-v7.html).
+  // Giu nguyen bo boc an toan tu dong dinh kem exclude_used_in_class_exams neu o tich #vExcludeClassUsed dang bat.
+  if (!client.__v90DedupWrapped) {
+    client.__v90DedupWrapped = true;
     const origAssemble = client.assembleVault.bind(client);
     client.assembleVault = (payload = {}) => {
       const enriched = { ...payload };
-      if ($("vExcludeClassUsed") && $("vExcludeClassUsed").checked && !enriched.is_drill) {
+      if ($("vExcludeClassUsed") && $("vExcludeClassUsed").checked && !enriched.is_drill && enriched.exam_kind !== "CLASS_EXAM") {
         enriched.exam_kind = enriched.exam_kind || "SCHOOL_COMMON_EXAM";
         enriched.exclude_used_in_class_exams = true;
       }
       return origAssemble(enriched);
     };
-
-    // Khung Nguon 2: Lap Ket sat truc tiep tu 1 tep de Word da chuan hoa (khong tron vao Ngan hang 3 Tang)
-    const wordBox = document.createElement("details");
-    wordBox.id = "v88DirectWordBox";
-    wordBox.style.cssText = "margin-top:10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:10px;padding:10px 12px";
-    wordBox.innerHTML = `
-      <summary style="cursor:pointer;font-size:13px;font-weight:800;color:#1d4ed8">📄 Nguồn 2: Lập Két sắt Thi chung từ 1 tệp Đề Word đã chuẩn hóa (Không trộn vào Ngân hàng)</summary>
-      <div style="margin-top:8px;font-size:12.5px;color:#334155">
-        Hội đồng nạp trực tiếp 1 tệp đề gốc (.docx, .txt, .md) đã chuẩn hóa → hệ thống tách đáp án Zero-Answer-Leak, xáo trộn thành nhiều mã đề và niêm phong Két sắt <b>Mù tuyệt đối</b>.
-      </div>
-      <div class="v7-row" style="margin-top:8px">
-        <input id="dwWordFile" type="file" accept=".docx,.txt,.md" style="flex:1;min-width:210px;background:#fff" />
-        <button id="btnDwParse" type="button" class="btn btn-outline btn-sm">🔍 Đọc & Kiểm tra đề Word</button>
-      </div>
-      <div class="v7-row">
-        <label style="margin:0;font-size:12.5px"><input id="dwShuffleQ" type="checkbox" checked style="width:auto" /> Trộn thứ tự câu</label>
-        <label style="margin:0;font-size:12.5px"><input id="dwShuffleOpt" type="checkbox" checked style="width:auto" /> Trộn phương án A/B/C/D</label>
-        <button id="btnDwSeal" type="button" class="btn btn-ok btn-sm" disabled>🔐 Niêm phong Két sắt từ đề Word này</button>
-      </div>
-      <div id="dwStatus" style="font-size:12.5px;font-weight:600;color:#475569;margin-top:4px">Chưa nạp tệp đề Word nào.</div>
-    `;
-    $("vaultReceiptBox").closest("details").insertAdjacentElement("beforebegin", wordBox);
-
-    let parsedWordItems = [];
-    $("btnDwParse").addEventListener("click", async () => {
-      const f = $("dwWordFile").files && $("dwWordFile").files[0];
-      if (!f) { $("dwStatus").innerHTML = '<span style="color:#b45309">Hãy chọn tệp Word (.docx) hoặc .txt/.md trước.</span>'; return; }
-      $("dwStatus").textContent = "Đang đọc & kiểm định cấu trúc đề Word...";
-      try {
-        const res = await parseAnyQuestionFile(f, "auto");
-        const qs = Array.isArray(res) ? res : (res.questions || []);
-        const valid = qs.filter(q => !(q.errors && q.errors.length));
-        const errCnt = qs.length - valid.length;
-        parsedWordItems = valid;
-        $("btnDwSeal").disabled = valid.length === 0;
-        const mc = valid.filter(q => q.type === "mc").length;
-        const tf = valid.filter(q => q.type === "tf").length;
-        const sh = valid.filter(q => q.type === "short").length;
-        const es = valid.filter(q => q.type === "essay").length;
-        $("dwStatus").innerHTML = valid.length
-          ? `<span style="color:#15803d">✅ Sẵn sàng niêm phong: <b>${valid.length} câu hợp lệ</b> (${mc} MC • ${tf} Đ/S • ${sh} Điền ngắn • ${es} Tự luận)${errCnt ? ` • <span style="color:#b91c1c">Bỏ qua ${errCnt} câu lỗi</span>` : " • 0 lỗi cấu trúc"}.</span>`
-          : '<span style="color:#b91c1c">❌ Không có câu hỏi hợp lệ nào trong tệp. Hãy chuẩn hóa đề ở Ngân hàng trước.</span>';
-      } catch (e) {
-        $("dwStatus").innerHTML = `<span style="color:#b91c1c">❌ Lỗi đọc tệp Word: ${escHtml(e?.message || e)}</span>`;
-      }
-    });
-
-    $("btnDwSeal").addEventListener("click", async () => {
-      if (!parsedWordItems.length) return;
-      $("btnDwSeal").disabled = true;
-      $("dwStatus").textContent = "Đang mã hóa phong bì & niêm phong Két sắt từ đề Word...";
-      try {
-        const payload = {
-          title: ($("vTitle")?.value?.trim()) || "Thi chung (Đề Word)",
-          subject_code: ($("vSubject")?.value?.trim() || "TOAN").toUpperCase(),
-          grade: Number($("vGrade")?.value || 8),
-          codes_per_shift: Number($("vCodes")?.value || 2),
-          duration_min: Number($("vDur")?.value || 45),
-          visibility_mode: $("vVisMode")?.value || "STRICT_BLIND",
-          auto_stream_grading: Boolean($("vAutoStream")?.checked),
-          shuffle_questions: Boolean($("dwShuffleQ")?.checked),
-          shuffle_options: Boolean($("dwShuffleOpt")?.checked),
-          queue_preset: $("vQueuePreset")?.value || "instant",
-          join_window_sec: Number($("vJoinWinSec")?.value || 0),
-          submit_window_sec: Number($("vSubmitWinSec")?.value || 0),
-          rolling_beacon_enabled: Boolean($("vRollingBeacon")?.checked),
-          ai_honeypot_enabled: Boolean($("vAiHoneypot")?.checked),
-          seb_config_key_hash: $("vSebHash")?.value?.trim() || "",
-          allowed_subnets: ($("vSubnetList")?.value || "").split(",").map(s => s.trim()).filter(Boolean),
-          items: parsedWordItems.map(q => ({
-            type: q.type || "mc",
-            level: q.level || "NB",
-            stem_html: q.stem_html || q.stem || "",
-            options: q.options || [],
-            tf_statements: q.tf_statements || [],
-            correct_index: q.correct_index,
-            tf_answers: q.tf_answers,
-            short_answer: q.short_answer,
-            hdg_html: q.hdg || "",
-            estimated_sec: Number(q.estimated_sec || 90)
-          }))
-        };
-        const r = await client.assembleDirectWordVault(payload);
-        $("dwStatus").innerHTML = `<span style="color:#15803d">🎉 Đã niêm phong thành công Két sắt từ 1 tệp Word! Mã phòng: <b>${escHtml(r.room_code)}</b> • Mã đề: <b>${escHtml((r.shifts?.[0]?.exam_codes || []).join(", "))}</b></span>`;
-        $("vaultFriendlySummary").innerHTML = `✅ <b>ĐÃ NIÊM PHONG KÉT SẮT (NGUỒN ĐỀ WORD):</b> ${escHtml(r.title)} • Mã phòng: <b>${escHtml(r.room_code)}</b> • Dấu niêm phong: <b>${escHtml(r.visual_seal || "")}</b>`;
-        if ($("roomQrWrap")) {
-          const examUrl = `${location.origin}/exam-v7.html?room=${encodeURIComponent(r.room_code)}`;
-          $("roomQrWrap").style.display = "flex";
-          $("roomQrSvg").innerHTML = renderQrSvg(examUrl, 132);
-          $("roomCodeBig").textContent = r.room_code;
-          $("roomSealSub").textContent = `🛡️ Dấu niêm phong: ${r.visual_seal || "--"}`;
-        }
-        $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
-        admin.syncVaultIdInputs(r.vault_id);
-        await admin.refreshVaultDropdown();
-      } catch (e) {
-        $("dwStatus").innerHTML = `<span style="color:#b91c1c">❌ Lỗi niêm phong đề Word: ${escHtml(e?.message || e)}</span>`;
-      } finally {
-        $("btnDwSeal").disabled = parsedWordItems.length === 0;
-      }
-    });
   }
 
   // -----------------------------------------------------------------------
