@@ -60,6 +60,12 @@
     .v90-dg-pill.ok { background:#dcfce7; color:#166534; }
     .v90-dg-pill.wait { background:#fef3c7; color:#92400e; }
   
+  
+    .v90-time-tabs { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+    .v90-time-pill { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:999px; padding:4px 11px; font-size:12px; font-weight:700; cursor:pointer; transition:all .15s; }
+    .v90-time-pill:hover { border-color:#3b82f6; color:#1d4ed8; }
+    .v90-time-pill.active { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+  
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -242,6 +248,10 @@
                 <option value="8" selected>Khối 8</option>
                 <option value="9">Khối 9</option>
               </select>
+          <span id="vSchoolLevelBadge" style="font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px solid #99f6e4;border-radius:999px;padding:2px 8px;white-space:nowrap">🏫 Đồng bộ cấp học...</span>
+          <select id="vCampusScope" title="Phạm vi điểm trường áp dụng cho Két sắt này" style="width:auto;min-width:170px">
+            <option value="ALL">🏫 Tất cả điểm trường (thi chung)</option>
+          </select>
             </div>
             <div class="v90-field" style="min-width:160px">
               <label for="vScheduledAt">Ngày & Khung giờ thi dự kiến</label>
@@ -522,22 +532,35 @@
         <h3 style="margin-top:0">2. Điều hành Phát đề & Dòng thời gian Minh bạch</h3>
         <div id="v90DispatchGridWrap" style="margin-bottom:12px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-            <div style="font-weight:800;font-size:13px;color:#0f172a">🗺️ Bảng Lưới Điều hành Phát đề Đa Khối × Đa Môn</div>
-            <div id="v90GridStats" style="font-size:12px;color:#475569;font-weight:700">Đang tải danh sách Két sắt...</div>
+            <div style="font-weight:800;font-size:13.5px;color:#0f172a">🗺️ Lưới Điều hành Phát đề Toàn trường (Đa Khối × Đa Môn × Điểm trường)</div>
+            <div id="v90GridStats" style="font-size:12px;color:#475569;font-weight:700">Đang tải...</div>
           </div>
+
+          <div class="v90-time-tabs" id="v90GridTimeTabs">
+            <button type="button" class="v90-time-pill active" data-tscope="TODAY_UPCOMING">📅 Hôm nay &amp; Sắp tới</button>
+            <button type="button" class="v90-time-pill" data-tscope="NEXT_7_DAYS">📆 7 ngày tới</button>
+            <button type="button" class="v90-time-pill" data-tscope="BY_DATE">🗓️ Theo ngày chọn</button>
+            <button type="button" class="v90-time-pill" data-tscope="HISTORY">📦 Lịch sử / Đã thi</button>
+            <input id="v90GridFilterDate" type="date" style="display:none;width:auto;padding:4px 8px;font-size:12px;border-radius:8px" title="Chọn ngày thi cụ thể" />
+            <span id="v90HistoryHiddenHint" style="font-size:11.5px;color:#64748b;margin-left:auto"></span>
+          </div>
+
           <div class="v90-dg-bar">
-            <input id="v90GridFilterQuery" placeholder="🔎 Lọc tên đợt thi / môn / mã phòng..." style="flex:1;min-width:170px;padding:6px 9px;font-size:12px" />
-            <select id="v90GridFilterGrade" style="width:auto;min-width:105px;padding:6px 8px;font-size:12px">
+            <select id="v90GridFilterCampus" style="width:auto;min-width:140px;padding:6px 8px;font-size:12px">
+              <option value="__ALL__">🏫 Mọi điểm trường</option>
+            </select>
+            <select id="v90GridFilterGrade" style="width:auto;min-width:100px;padding:6px 8px;font-size:12px">
               <option value="__ALL__">🎓 Mọi khối</option>
             </select>
-            <select id="v90GridFilterSlot" style="width:auto;min-width:150px;padding:6px 8px;font-size:12px">
-              <option value="__ALL__">🕒 Tất cả khung giờ</option>
+            <select id="v90GridFilterSlot" style="width:auto;min-width:145px;padding:6px 8px;font-size:12px">
+              <option value="__ALL__">🕒 Mọi khung giờ</option>
             </select>
-            <select id="v90GridFilterState" style="width:auto;min-width:130px;padding:6px 8px;font-size:12px">
+            <select id="v90GridFilterState" style="width:auto;min-width:125px;padding:6px 8px;font-size:12px">
               <option value="__ALL__">📋 Mọi trạng thái</option>
               <option value="PENDING">⏳ Chờ phát đề</option>
               <option value="RELEASED">✅ Đã phát đề</option>
             </select>
+            <input id="v90GridFilterQuery" placeholder="🔎 Tên đợt / mã phòng..." style="flex:1;min-width:140px;padding:6px 9px;font-size:12px" />
             <button id="btnResetGridFilters" type="button" class="btn btn-outline btn-sm" style="padding:5px 9px;font-size:11.5px">🔄 Đặt lại</button>
             <div style="display:flex;align-items:center;gap:4px;margin-left:auto">
               <select id="v90BatchShiftNo" style="width:auto;padding:5px 7px;font-size:12px">
@@ -545,19 +568,21 @@
                 <option value="2">Ca 2</option>
                 <option value="3">Ca 3</option>
               </select>
-              <button id="btnBatchReleaseGrid" type="button" class="btn btn-ok btn-sm" style="white-space:nowrap">🚀 Phát đồng loạt theo bộ lọc</button>
+              <button id="btnBatchReleaseGrid" type="button" class="btn btn-ok btn-sm" style="white-space:nowrap">🚀 Phát đồng loạt</button>
             </div>
           </div>
+
           <div class="v90-dg-wrap">
             <table class="v90-dg-tbl">
               <thead id="v90DispatchGridHead"></thead>
               <tbody id="v90DispatchGridBody">
-                <tr><td style="text-align:center;color:#64748b;padding:16px">Chưa có Két sắt nào. Hãy lập Két sắt ở mục 1 bên trên.</td></tr>
+                <tr><td style="text-align:center;color:#64748b;padding:16px">Chưa có Két sắt nào trong khung thời gian này.</td></tr>
               </tbody>
             </table>
           </div>
+
           <div id="v90SelectedVaultBanner" style="display:none;background:#eff6ff;border:1px solid #93c5fd;border-radius:10px;padding:10px 12px;gap:12px;align-items:center;flex-wrap:wrap">
-            <div id="v90GridMiniQr" style="width:86px;height:86px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0"></div>
+            <div id="v90GridMiniQr" style="width:82px;height:82px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0"></div>
             <div style="flex:1;min-width:200px">
               <div style="font-size:11px;font-weight:800;color:#1d4ed8;text-transform:uppercase">🎯 Két sắt đang chọn để điều hành</div>
               <div id="v90SelBannerTitle" style="font-size:14px;font-weight:800;color:#0f172a;margin:2px 0">--</div>
@@ -569,7 +594,7 @@
             </div>
           </div>
         </div>
-        <div style="font-weight:700;font-size:12.5px;color:#334155;margin-bottom:6px">🎛️ Điều hành chi tiết Két sắt đang chọn:</div>
+        <div style="font-weight:700;font-size:12.5px;color:#334155;margin-bottom:6px">🎛️ Thao tác nhanh Két sắt đang chọn:</div>
         <div class="v7-row">
           <label style="margin:0;font-size:12.5px;font-weight:700">Ca thi:</label>
           <input id="actShiftNo" type="number" value="1" min="0" style="width:65px" />
@@ -579,11 +604,10 @@
         </div>
         <input id="actVaultId" type="hidden" />
         <div id="vaultActionFriendly" class="v7-glass-card">Trạng thái phát đề sẽ hiện trực quan tại đây.</div>
-        <div style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:8px">
-          <div style="font-weight:700;font-size:13px;margin-bottom:4px">📜 Dòng thời gian Minh bạch (Kính trong suốt)</div>
-          <div id="integrityStrip" style="font-size:12px;color:#166534;font-weight:700;margin-bottom:6px">0 lượt xem trước • 0 lượt Đập kính</div>
-          <div id="glassTimelineBox" style="max-height:220px;overflow:auto;font-size:12.5px;color:#334155">Chưa có sự kiện nào.</div>
-        </div>
+        <details style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:8px">
+          <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#0f172a">📜 Dòng thời gian Minh bạch (Kính trong suốt) — <span id="integrityStrip" style="color:#166534">0 lượt xem trước • 0 lượt Đập kính</span></summary>
+          <div id="glassTimelineBox" style="max-height:200px;overflow:auto;font-size:12px;color:#334155;margin-top:6px">Chưa có sự kiện nào.</div>
+        </details>
         <details class="v90-danger-details">
           <summary>🚨 Đập kính 2 chìa khẩn cấp (chỉ dùng khi có sự cố đề sau khi đã phát)</summary>
           <div style="font-size:11.5px;color:#7f1d1d;margin:6px 0">Thao tác này ghi dấu đỏ vĩnh viễn vào nhật ký kiểm toán Hội đồng thi.</div>
@@ -879,13 +903,40 @@
     }
 
     let v90AllVaultsCache = [];
+    let v90GridTimeScope = "TODAY_UPCOMING";
+    let v90SchoolProfileCache = { school_levels: ["LOWER_SECONDARY"], grades: [6, 7, 8, 9], campuses: [] };
+
     const V90_DG_SUB_LABELS = {
-      TOAN: "Toán học", NVAN: "Ngữ văn", ANH: "Tiếng Anh", KHTN: "KHTN",
-      LSDL: "Lịch sử & Địa lí", TIN: "Tin học", GDCD: "GDCD", CN: "Công nghệ",
-      GDTC: "GDTC", NGHE_THUAT: "Nghệ thuật", HDTN: "HĐTN-HN", GD_DIA_PHUONG: "GD Địa phương",
-      VAT_LI: "Vật lí", HOA_HOC: "Hóa học", SINH_HOC: "Sinh học", LICH_SU: "Lịch sử", DIA_LI: "Địa lí",
+      TOAN: "Toán học", TVIET: "Tiếng Việt", NVAN: "Ngữ văn", ANH: "Tiếng Anh",
+      KHOA_HOC: "Khoa học", TNXH: "Tự nhiên & Xã hội", DAO_DUC: "Đạo đức", TIN_CN: "Tin học & Công nghệ",
+      KHTN: "KHTN", LS_DL: "Lịch sử & Địa lí", LSDL: "Lịch sử & Địa lí", TIN: "Tin học",
+      GDCD: "GDCD", CN: "Công nghệ", GDTC: "GDTC", NGHE_THUAT: "Nghệ thuật", HDTN: "HĐTN-HN",
+      GD_DIA_PHUONG: "GD Địa phương", VAT_LI: "Vật lí", HOA_HOC: "Hóa học", SINH_HOC: "Sinh học",
+      LICH_SU: "Lịch sử", DIA_LI: "Địa lí", GDKTPL: "GD KT & Pháp luật", GDQP: "GDQP-AN",
       KHAC: "Môn khác"
     };
+    const V90_SUBJECTS_BY_LEVEL = {
+      PRIMARY: [
+        ["TOAN", "Toán"], ["TVIET", "Tiếng Việt"], ["ANH", "Tiếng Anh"],
+        ["KHOA_HOC", "Khoa học"], ["LS_DL", "Lịch sử & Địa lí"], ["TIN_CN", "Tin học & Công nghệ"],
+        ["DAO_DUC", "Đạo đức"], ["TNXH", "Tự nhiên & Xã hội"], ["GDTC", "Giáo dục thể chất"],
+        ["NGHE_THUAT", "Nghệ thuật"], ["HDTN", "Hoạt động trải nghiệm"]
+      ],
+      LOWER_SECONDARY: [
+        ["TOAN", "Toán học"], ["NVAN", "Ngữ văn"], ["ANH", "Tiếng Anh"],
+        ["KHTN", "Khoa học Tự nhiên"], ["LS_DL", "Lịch sử & Địa lí"], ["TIN", "Tin học"],
+        ["GDCD", "Giáo dục công dân"], ["CN", "Công nghệ"], ["GDTC", "Giáo dục thể chất"],
+        ["NGHE_THUAT", "Nghệ thuật"], ["HDTN", "HĐTN-HN"], ["GD_DIA_PHUONG", "GD Địa phương"]
+      ],
+      UPPER_SECONDARY: [
+        ["TOAN", "Toán học"], ["NVAN", "Ngữ văn"], ["ANH", "Tiếng Anh"],
+        ["VAT_LI", "Vật lí"], ["HOA_HOC", "Hóa học"], ["SINH_HOC", "Sinh học"],
+        ["LICH_SU", "Lịch sử"], ["DIA_LI", "Địa lí"], ["TIN", "Tin học"],
+        ["GDKTPL", "GD Kinh tế & Pháp luật"], ["CN", "Công nghệ"], ["GDQP", "GDQP-AN"],
+        ["GDTC", "Giáo dục thể chất"], ["HDTN", "HĐTN-HN"]
+      ]
+    };
+
     function v90DgEsc(s) {
       return String(s == null ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -895,28 +946,121 @@
       const k = String(code || "").toUpperCase();
       return V90_DG_SUB_LABELS[k] || k || "Môn khác";
     }
+    function v90LevelForGrade(g) {
+      const n = Number(g || 8);
+      if (n >= 1 && n <= 5) return "PRIMARY";
+      if (n >= 10 && n <= 12) return "UPPER_SECONDARY";
+      return "LOWER_SECONDARY";
+    }
+
+    function syncSubjectOptionsForGrade(gradeNum) {
+      const selSub = $("vSubject");
+      if (!selSub) return;
+      const lvl = v90LevelForGrade(gradeNum);
+      const list = V90_SUBJECTS_BY_LEVEL[lvl] || V90_SUBJECTS_BY_LEVEL.LOWER_SECONDARY;
+      const prev = selSub.value || "TOAN";
+      selSub.innerHTML = list.map(([code, label]) => `<option value="${code}">${v90DgEsc(label)}</option>`).join("");
+      if (list.some(([c]) => c === prev)) selSub.value = prev;
+      else selSub.value = list[0][0];
+    }
+
+    function applySchoolProfileToUi(profile) {
+      const p = profile || {};
+      const grades = Array.isArray(p.grades) && p.grades.length ? p.grades.map(Number).filter(n => n >= 1 && n <= 12).sort((a, b) => a - b) : [6, 7, 8, 9];
+      const levels = Array.isArray(p.school_levels) && p.school_levels.length ? p.school_levels : ["LOWER_SECONDARY"];
+      const campuses = Array.isArray(p.campuses) ? p.campuses : [];
+      v90SchoolProfileCache = { school_levels: levels, grades, campuses };
+
+      // 1) Cap nhat #vGrade theo dung cau hinh Don cap / Lien cap cua truong
+      const selGrade = $("vGrade");
+      if (selGrade) {
+        const prevG = Number(selGrade.value || 8);
+        selGrade.innerHTML = grades.map(g => `<option value="${g}">Khối ${g}</option>`).join("");
+        selGrade.value = grades.includes(prevG) ? String(prevG) : String(grades[0]);
+        syncSubjectOptionsForGrade(Number(selGrade.value));
+      }
+
+      // 2) Hien thi nhan cap hoc
+      const badge = $("vSchoolLevelBadge");
+      if (badge) {
+        const lvlMap = { PRIMARY: "Tiểu học", LOWER_SECONDARY: "THCS", UPPER_SECONDARY: "THPT" };
+        const txt = levels.length > 1
+          ? `🏫 Liên cấp: ${levels.map(l => lvlMap[l] || l).join(" + ")} (Khối ${grades[0]}–${grades[grades.length - 1]})`
+          : `🏫 ${lvlMap[levels[0]] || levels[0]} (Khối ${grades[0]}–${grades[grades.length - 1]})`;
+        badge.textContent = txt;
+      }
+
+      // 3) Cap nhat danh sach Diem truong cho ca luc Lap Ket sat (#vCampusScope) & Bo loc Luoi (#v90GridFilterCampus)
+      const selCamp = $("vCampusScope");
+      if (selCamp) {
+        const prevC = selCamp.value || "ALL";
+        const opts = ['<option value="ALL">🏫 Tất cả điểm trường (thi chung cùng giờ)</option>'];
+        campuses.forEach(c => {
+          const cid = String(c.campus_id || c.id || "").trim();
+          const cname = String(c.name || c.campus_name || cid).trim();
+          if (cid) opts.push(`<option value="${v90DgEsc(cid)}">📍 Điểm trường: ${v90DgEsc(cname)}</option>`);
+        });
+        selCamp.innerHTML = opts.join("");
+        if (Array.from(selCamp.options).some(o => o.value === prevC)) selCamp.value = prevC;
+        selCamp.style.display = campuses.length > 0 ? "" : "none";
+      }
+      populateGridSlotFilter();
+    }
+
+    async function loadSchoolProfileAndCampuses() {
+      if (!client || !client.jwt) return;
+      try {
+        const prof = await client.getMySchoolProfile();
+        if (prof && prof.ok) {
+          applySchoolProfileToUi(prof);
+          if (typeof loadBankUnitsAndMeta === "function") loadBankUnitsAndMeta();
+          if (typeof updatePreSealSummary === "function") updatePreSealSummary();
+        }
+      } catch (_) {}
+    }
 
     function inferVaultGradeSubject(v) {
       const title = String((v && v.title) || "");
       let grade = Number((v && v.grade) || 0);
       if (!grade) {
-        const mg = title.match(/(?:Khối|Lớp|K)\s*(1[0-2]|[1-9])\b/i) || title.match(/\b(1[0-2]|[6-9])\b/);
+        const mg = title.match(/(?:Khối|Lớp|K)\s*(1[0-2]|[1-9])\b/i) || title.match(/\b(1[0-2]|[1-9])\b/);
         if (mg) grade = Number(mg[1]);
       }
       let sub = String((v && v.subject_code) || "").toUpperCase();
       if (!sub) {
         const tLow = title.toLowerCase();
-        if (/toán|toan/.test(tLow)) sub = "TOAN";
+        if (/tiếng việt|tieng viet/.test(tLow)) sub = "TVIET";
+        else if (/toán|toan/.test(tLow)) sub = "TOAN";
         else if (/ngữ văn|ngu van|\bvăn\b/.test(tLow)) sub = "NVAN";
         else if (/tiếng anh|tieng anh|\banh\b/.test(tLow)) sub = "ANH";
-        else if (/khtn|khoa học tự nhiên|vật lí|hóa học|sinh học/.test(tLow)) sub = "KHTN";
-        else if (/lsdl|lịch sử|địa lí/.test(tLow)) sub = "LSDL";
+        else if (/khoa học tự nhiên|khtn/.test(tLow)) sub = "KHTN";
+        else if (/khoa học/.test(tLow)) sub = "KHOA_HOC";
+        else if (/lịch sử|địa lí|lsdl|ls_dl/.test(tLow)) sub = "LS_DL";
         else if (/tin học|tin hoc/.test(tLow)) sub = "TIN";
         else if (/gdcd|công dân/.test(tLow)) sub = "GDCD";
         else if (/công nghệ|cong nghe/.test(tLow)) sub = "CN";
         else sub = "KHAC";
       }
       return { grade: grade || 0, sub };
+    }
+
+    function getVaultRefDate(v) {
+      const raw = (v && (v.scheduled_start_at || v.created_at)) || null;
+      if (!raw) return null;
+      const d = new Date(raw);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function toYmdLocal(d) {
+      if (!d) return "";
+      const pad = n => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function isVaultHistorical(v, todayStartMs) {
+      const d = getVaultRefDate(v);
+      if (!d) return false;
+      return d.getTime() < todayStartMs;
     }
 
     function fmtVaultSlotKey(iso) {
@@ -931,15 +1075,40 @@
 
     function getFilteredGridVaults() {
       const q = String(($("v90GridFilterQuery") && $("v90GridFilterQuery").value) || "").trim().toLowerCase();
+      const campF = String(($("v90GridFilterCampus") && $("v90GridFilterCampus").value) || "__ALL__");
       const grF = String(($("v90GridFilterGrade") && $("v90GridFilterGrade").value) || "__ALL__");
       const slot = String(($("v90GridFilterSlot") && $("v90GridFilterSlot").value) || "__ALL__");
       const st = String(($("v90GridFilterState") && $("v90GridFilterState").value) || "__ALL__");
+      const pickDate = String(($("v90GridFilterDate") && $("v90GridFilterDate").value) || "").trim();
+
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const next7End = todayStart + 8 * 86400000;
+
       return v90AllVaultsCache.filter(v => {
+        // 1) Loc theo moc thoi gian (mac dinh an de da thi o ngay truoc)
+        const refD = getVaultRefDate(v);
+        const isPast = isVaultHistorical(v, todayStart);
+        if (v90GridTimeScope === "TODAY_UPCOMING" && isPast) return false;
+        if (v90GridTimeScope === "HISTORY" && !isPast) return false;
+        if (v90GridTimeScope === "NEXT_7_DAYS") {
+          if (isPast) return false;
+          if (refD && refD.getTime() > next7End) return false;
+        }
+        if (v90GridTimeScope === "BY_DATE" && pickDate) {
+          if (!refD || toYmdLocal(refD) !== pickDate) return false;
+        }
+
+        // 2) Loc theo Diem truong
+        const vCamp = String((v && v.campus_id) || "ALL");
+        if (campF !== "__ALL__" && vCamp !== campF) return false;
+
+        // 3) Loc theo Khoi, Tu khoa, Khung gio, Trang thai
         const { grade, sub } = inferVaultGradeSubject(v);
         const subLbl = v90DgSubName(sub).toLowerCase();
         if (grF !== "__ALL__" && String(grade) !== grF) return false;
         if (q) {
-          const hay = `${v.title || ""} ${v.room_code || ""} ${subLbl} ${sub} khối ${grade}`.toLowerCase();
+          const hay = `${v.title || ""} ${v.room_code || ""} ${v.campus_name || ""} ${subLbl} ${sub} khối ${grade}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         const vSlot = fmtVaultSlotKey(v.scheduled_start_at);
@@ -956,6 +1125,27 @@
     function populateGridSlotFilter() {
       const selSlot = $("v90GridFilterSlot");
       const selGrade = $("v90GridFilterGrade");
+      const selCamp = $("v90GridFilterCampus");
+
+      if (selCamp) {
+        const prevC = selCamp.value || "__ALL__";
+        const cMap = new Map();
+        (v90SchoolProfileCache.campuses || []).forEach(c => {
+          const cid = String(c.campus_id || c.id || "").trim();
+          if (cid) cMap.set(cid, String(c.name || c.campus_name || cid));
+        });
+        for (const v of v90AllVaultsCache) {
+          const cid = String((v && v.campus_id) || "ALL");
+          if (cid && cid !== "ALL" && !cMap.has(cid)) cMap.set(cid, v.campus_name || cid);
+        }
+        const cOpts = ['<option value="__ALL__">🏫 Mọi điểm trường</option>', '<option value="ALL">🏫 Thi chung toàn trường</option>'];
+        for (const [cid, cname] of cMap.entries()) {
+          cOpts.push(`<option value="${v90DgEsc(cid)}">📍 ${v90DgEsc(cname)}</option>`);
+        }
+        selCamp.innerHTML = cOpts.join("");
+        if (Array.from(selCamp.options).some(o => o.value === prevC)) selCamp.value = prevC;
+      }
+
       if (selSlot) {
         const prev = selSlot.value || "__ALL__";
         const slots = new Set();
@@ -965,15 +1155,19 @@
           if (k === "__UNSCHEDULED__") hasUnsched = true;
           else slots.add(k);
         }
-        const opts = ['<option value="__ALL__">🕒 Tất cả khung giờ</option>'];
+        const opts = ['<option value="__ALL__">🕒 Mọi khung giờ</option>'];
         Array.from(slots).sort().forEach(s => opts.push(`<option value="${v90DgEsc(s)}">🕒 ${v90DgEsc(s)}</option>`));
-        if (hasUnsched) opts.push('<option value="__UNSCHEDULED__">🕒 Chưa đặt giờ dự kiến</option>');
+        if (hasUnsched) opts.push('<option value="__UNSCHEDULED__">🕒 Chưa đặt giờ</option>');
         selSlot.innerHTML = opts.join("");
         if (Array.from(selSlot.options).some(o => o.value === prev)) selSlot.value = prev;
       }
+
       if (selGrade) {
         const prevG = selGrade.value || "__ALL__";
-        const gs = Array.from(new Set(v90AllVaultsCache.map(v => inferVaultGradeSubject(v).grade))).sort((a, b) => (a || 99) - (b || 99));
+        const gs = Array.from(new Set([
+          ...(v90SchoolProfileCache.grades || []),
+          ...v90AllVaultsCache.map(v => inferVaultGradeSubject(v).grade)
+        ])).sort((a, b) => (a || 99) - (b || 99));
         const gOpts = ['<option value="__ALL__">🎓 Mọi khối</option>'];
         gs.forEach(g => gOpts.push(`<option value="${g}">${g ? ("Khối " + g) : "Khác"}</option>`));
         selGrade.innerHTML = gOpts.join("");
@@ -988,16 +1182,17 @@
       if (!v) { box.style.display = "none"; return; }
       box.style.display = "flex";
       const { grade, sub } = inferVaultGradeSubject(v);
-      const slotTxt = v.scheduled_start_at ? fmtVaultSlotKey(v.scheduled_start_at) : "Chưa đặt giờ dự kiến";
+      const slotTxt = v.scheduled_start_at ? fmtVaultSlotKey(v.scheduled_start_at) : "Chưa đặt giờ";
+      const campTxt = (v.campus_id && v.campus_id !== "ALL") ? `📍 ${v.campus_name || v.campus_id}` : "🏫 Toàn trường";
       if ($("v90SelBannerTitle")) $("v90SelBannerTitle").textContent = v.title || v.vault_id;
       if ($("v90SelBannerMeta")) {
-        $("v90SelBannerMeta").innerHTML = `Mã phòng: <b style="color:#1e40af;font-size:13.5px">${v90DgEsc(v.room_code || "--")}</b> • ${grade ? ("Khối " + grade + " • ") : ""}${v90DgEsc(v90DgSubName(sub))} • 🕒 ${v90DgEsc(slotTxt)} • 🛡️ ${v90DgEsc(v.visual_seal || "--")}`;
+        $("v90SelBannerMeta").innerHTML = `Mã phòng: <b style="color:#1e40af;font-size:13.5px">${v90DgEsc(v.room_code || "--")}</b> • ${grade ? ("Khối " + grade + " • ") : ""}${v90DgEsc(v90DgSubName(sub))} • ${v90DgEsc(campTxt)} • 🕒 ${v90DgEsc(slotTxt)}`;
       }
       const shifts = Array.isArray(v.shifts) && v.shifts.length ? v.shifts : [{ shift_no: 1, state: "SEALED" }];
       if ($("v90SelBannerShifts")) {
         $("v90SelBannerShifts").innerHTML = shifts.map(sp => {
           const isRel = String(sp.state || "").toUpperCase() === "RELEASED";
-          return `<span class="v90-dg-pill ${isRel ? "ok" : "wait"}">Ca ${sp.shift_no}: ${isRel ? "Đã phát" : "Chờ phát"}</span>`;
+          return `<span class="v90-dg-pill ${isRel ? "ok" : "wait"}">Ca ${sp.shift_no}: ${isRel ? "Đã phát" : "Chờ"}</span>`;
         }).join("");
       }
       const miniQr = $("v90GridMiniQr");
@@ -1005,7 +1200,7 @@
       if (miniQr && srcQr && srcQr.innerHTML) {
         miniQr.innerHTML = srcQr.innerHTML;
         const svg = miniQr.querySelector("svg");
-        if (svg) { svg.style.width = "76px"; svg.style.height = "76px"; }
+        if (svg) { svg.style.width = "74px"; svg.style.height = "74px"; }
       }
       const nextP = shifts.find(sp => String(sp.state || "").toUpperCase() !== "RELEASED");
       if (nextP && $("actShiftNo")) $("actShiftNo").value = String(nextP.shift_no);
@@ -1015,17 +1210,30 @@
       const thead = $("v90DispatchGridHead");
       const tbody = $("v90DispatchGridBody");
       const statsEl = $("v90GridStats");
+      const histHint = $("v90HistoryHiddenHint");
       if (!thead || !tbody) return;
+
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const pastCount = v90AllVaultsCache.filter(v => isVaultHistorical(v, todayStart)).length;
+      if (histHint) {
+        histHint.textContent = (v90GridTimeScope !== "HISTORY" && pastCount > 0)
+          ? `Đã tự ẩn ${pastCount} kỳ thi ngày trước (xem ở mục Lịch sử)`
+          : "";
+      }
 
       const filtered = getFilteredGridVaults();
       const releasedTotal = filtered.filter(v => (v.shifts || []).some(s => String(s.state || "").toUpperCase() === "RELEASED")).length;
       if (statsEl) {
-        statsEl.innerHTML = `Hiển thị <b>${filtered.length}</b>/${v90AllVaultsCache.length} Két sắt • <span style="color:#15803d">${releasedTotal} đã phát</span> • <span style="color:#b45309">${filtered.length - releasedTotal} chờ phát</span>`;
+        statsEl.innerHTML = `Đang hiện <b>${filtered.length}</b> kỳ thi • <span style="color:#15803d">${releasedTotal} đã phát</span> • <span style="color:#b45309">${filtered.length - releasedTotal} chờ phát</span>`;
       }
 
       if (!filtered.length) {
         thead.innerHTML = "";
-        tbody.innerHTML = '<tr><td style="text-align:center;color:#64748b;padding:16px">Không có Két sắt nào khớp bộ lọc hiện tại.</td></tr>';
+        const emptyMsg = v90GridTimeScope === "TODAY_UPCOMING" && pastCount > 0
+          ? `Hôm nay &amp; sắp tới chưa có kỳ thi nào (có ${pastCount} kỳ thi cũ trong mục <b>📦 Lịch sử / Đã thi</b>).`
+          : "Không có Két sắt nào khớp bộ lọc hiện tại.";
+        tbody.innerHTML = `<tr><td style="text-align:center;color:#64748b;padding:16px">${emptyMsg}</td></tr>`;
         renderSelectedVaultBanner(currentVaultId);
         return;
       }
@@ -1056,21 +1264,23 @@
             const anyRel = shifts.some(sp => String(sp.state || "").toUpperCase() === "RELEASED");
             const nextPending = shifts.find(sp => String(sp.state || "").toUpperCase() !== "RELEASED");
             const isAct = v.vault_id === currentVaultId;
-            const slotTxt = v.scheduled_start_at ? `🕒 ${fmtVaultSlotKey(v.scheduled_start_at)}` : "🕒 Chưa hẹn giờ";
+            const slotTxt = v.scheduled_start_at ? fmtVaultSlotKey(v.scheduled_start_at) : "Chưa hẹn giờ";
+            const campBadge = (v.campus_id && v.campus_id !== "ALL")
+              ? `<span style="display:inline-block;background:#e0f2fe;color:#0369a1;border-radius:4px;padding:0 5px;font-size:10px;font-weight:700;margin-left:4px">📍 ${v90DgEsc(v.campus_name || v.campus_id)}</span>`
+              : "";
             const shiftPills = shifts.map(sp => {
               const isRel = String(sp.state || "").toUpperCase() === "RELEASED";
               return `<span class="v90-dg-pill ${isRel ? "ok" : "wait"}">Ca ${sp.shift_no}: ${isRel ? "Đã phát" : "Chờ"}</span>`;
             }).join("");
             const quickBtn = nextPending
-              ? `<button type="button" class="btn btn-ok btn-sm v90-dg-quick-rel" data-vid="${v90DgEsc(v.vault_id)}" data-shift="${nextPending.shift_no}" data-title="${v90DgEsc(v.title)}" style="padding:2px 7px;font-size:10.5px;margin-top:5px">🚀 Phát Ca ${nextPending.shift_no}</button>`
-              : `<span style="display:inline-block;margin-top:5px;font-size:10.5px;color:#15803d;font-weight:700">✓ Đã phát hết ca</span>`;
-            return `<div class="v90-dg-card ${anyRel ? "released" : "sealed"}${isAct ? " active" : ""}" data-pick-vid="${v90DgEsc(v.vault_id)}" data-room="${v90DgEsc(v.room_code || "")}" data-seal="${v90DgEsc(v.visual_seal || "")}" data-school="${v90DgEsc(v.school_id || "")}">
+              ? `<button type="button" class="btn btn-ok btn-sm v90-dg-quick-rel" data-vid="${v90DgEsc(v.vault_id)}" data-shift="${nextPending.shift_no}" data-title="${v90DgEsc(v.title)}" style="padding:2px 8px;font-size:10.5px;margin-top:4px">🚀 Phát Ca ${nextPending.shift_no}</button>`
+              : `<span style="display:inline-block;margin-top:4px;font-size:10.5px;color:#15803d;font-weight:700">✓ Đã phát hết</span>`;
+            return `<div class="v90-dg-card ${anyRel ? "released" : "sealed"}${isAct ? " active" : ""}" data-pick-vid="${v90DgEsc(v.vault_id)}" data-room="${v90DgEsc(v.room_code || "")}" data-seal="${v90DgEsc(v.visual_seal || "")}" data-school="${v90DgEsc(v.school_id || "")}" title="${v90DgEsc(v.title)}">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
-                <b style="color:#1e40af;font-size:11.5px">${v90DgEsc(v.room_code || "--")}</b>
-                <span style="font-size:10.5px;color:#64748b">${v90DgEsc(slotTxt)}</span>
+                <span><b style="color:#1e40af;font-size:11.5px">${v90DgEsc(v.room_code || "--")}</b>${campBadge}</span>
+                <span style="font-size:10.5px;color:#64748b">🕒 ${v90DgEsc(slotTxt)}</span>
               </div>
-              <div style="font-size:11.5px;font-weight:600;color:#0f172a;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${v90DgEsc(v.title)}">${v90DgEsc(v.title)}</div>
-              <div>${shiftPills}</div>
+              <div style="margin-top:3px">${shiftPills}</div>
               <div>${quickBtn}</div>
             </div>`;
           }).join("");
@@ -1169,11 +1379,30 @@
       renderMultiGradeDispatchGrid();
     };
     $("btnRefreshVaults").onclick = () => refreshVaultDropdown();
+    document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        v90GridTimeScope = btn.dataset.tscope || "TODAY_UPCOMING";
+        const dInp = $("v90GridFilterDate");
+        if (dInp) {
+          dInp.style.display = v90GridTimeScope === "BY_DATE" ? "" : "none";
+          if (v90GridTimeScope === "BY_DATE" && !dInp.value) dInp.value = toYmdLocal(new Date());
+        }
+        renderMultiGradeDispatchGrid();
+      };
+    });
+    if ($("v90GridFilterDate")) $("v90GridFilterDate").onchange = renderMultiGradeDispatchGrid;
+    if ($("v90GridFilterCampus")) $("v90GridFilterCampus").onchange = renderMultiGradeDispatchGrid;
     if ($("v90GridFilterQuery")) $("v90GridFilterQuery").oninput = renderMultiGradeDispatchGrid;
     if ($("v90GridFilterGrade")) $("v90GridFilterGrade").onchange = renderMultiGradeDispatchGrid;
     if ($("v90GridFilterSlot")) $("v90GridFilterSlot").onchange = renderMultiGradeDispatchGrid;
     if ($("v90GridFilterState")) $("v90GridFilterState").onchange = renderMultiGradeDispatchGrid;
     if ($("btnResetGridFilters")) $("btnResetGridFilters").onclick = () => {
+      v90GridTimeScope = "TODAY_UPCOMING";
+      document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(b => b.classList.toggle("active", b.dataset.tscope === "TODAY_UPCOMING"));
+      if ($("v90GridFilterDate")) { $("v90GridFilterDate").value = ""; $("v90GridFilterDate").style.display = "none"; }
+      if ($("v90GridFilterCampus")) $("v90GridFilterCampus").value = "__ALL__";
       if ($("v90GridFilterQuery")) $("v90GridFilterQuery").value = "";
       if ($("v90GridFilterGrade")) $("v90GridFilterGrade").value = "__ALL__";
       if ($("v90GridFilterSlot")) $("v90GridFilterSlot").value = "__ALL__";
@@ -1271,7 +1500,7 @@
         $("connPill").textContent = client.jwt ? `Đã kết nối Cloud Core ${h.version || "8.7"}` : `Chưa xác thực phiên (Cloud Core ${h.version || "8.7"})`;
         $("connMeta").textContent = `Endpoint: ${client.cloudUrl} • Kho: ${h.store_mode || "memory_rls"} • AI: ${h.ai_provider || "local"}${authNote}`;
         applyRoleTabFilter(client.jwt);
-        if (client.jwt) await refreshVaultDropdown();
+        if (client.jwt) { await loadSchoolProfileAndCampuses(); await refreshVaultDropdown(); }
         return true;
       } catch (e) {
         $("connPill").className = "v7-pill err";
@@ -1303,7 +1532,8 @@
       try {
         const r = await client.cleanupDrills();
         $("drillBanner").style.display = "none";
-        await refreshVaultDropdown();
+        await loadSchoolProfileAndCampuses();
+      await refreshVaultDropdown();
         showAlert(`🧹 Đã dọn sạch ${r.deleted_drills || 0} kỳ thi diễn tập!`, "ok");
       } catch (e) { showAlert("Lỗi dọn diễn tập: " + e.message, "err"); }
     };

@@ -146,6 +146,8 @@ export class CloudCoreClient {
   rejectGroupQuestion(questionId, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/reject`, { reason }); }
   cloneVariantQuestion(questionId, payload = {}) { return this.rawFetch(this.cloudUrl, "POST", `/v1/qbank/tier/questions/${encodeURIComponent(questionId)}/clone-variant`, payload); }
   bulkMoveQuestionFolder(questionIds, folderPath) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/tier/questions/bulk-folder", { question_ids: questionIds, folder_path: folderPath }); }
+  getMySchoolProfile() { return this.rawFetch(this.cloudUrl, "GET", "/v1/platform/my-school"); }
+  listPlatformCampuses() { return this.rawFetch(this.cloudUrl, "GET", "/v1/platform/campuses"); }
   listQbankTree(q = "") { return this.rawFetch(this.cloudUrl, "GET", "/v1/qbank/tree" + (q ? `?${q}` : "")); }
   upsertQbankTreeNode(payload) { return this.rawFetch(this.cloudUrl, "POST", "/v1/qbank/tree", payload); }
   deleteQbankTreeNode(nodeId) { return this.rawFetch(this.cloudUrl, "DELETE", `/v1/qbank/tree/${encodeURIComponent(nodeId)}`); }

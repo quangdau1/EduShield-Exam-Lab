@@ -83,7 +83,26 @@ export async function handlePlatformRoutes({ req, m, p, url, ctx, sendJson, plat
     }
 
     // 6. List campuses for current school (or queried school for SuperAdmin)
-    if (m === "GET" && p === "/v1/platform/campuses") {
+    // 5b. Current school profile (levels, grades 1..12, campuses) for any authenticated member of the school
+  if (m === "GET" && p === "/v1/platform/my-school") {
+    const targetSchoolId = ctx.school_id || "SCH-DEFAULT";
+    const allSchools = await platformService.listSchools();
+    const found = (Array.isArray(allSchools) ? allSchools : []).find(s => s.school_id === targetSchoolId) || null;
+    const campuses = await platformService.listCampuses(targetSchoolId).catch(() => []);
+    const schoolLevels = (found && Array.isArray(found.school_levels) && found.school_levels.length) ? found.school_levels : ["LOWER_SECONDARY"];
+    const grades = (found && Array.isArray(found.grades) && found.grades.length) ? found.grades : [6, 7, 8, 9];
+    sendJson(200, {
+      ok: true,
+      school_id: targetSchoolId,
+      school_name: (found && (found.school_name || found.name)) || ctx.school_name || targetSchoolId,
+      school_levels: schoolLevels,
+      grades,
+      campuses: Array.isArray(campuses) ? campuses : []
+    });
+    return true;
+  }
+
+  if (m === "GET" && p === "/v1/platform/campuses") {
       const targetSchoolId = (isSuperAdmin(ctx) && url.searchParams.get("school_id")) ? url.searchParams.get("school_id").trim() : (ctx.school_id || "");
       if (!targetSchoolId) { sendJson(400, { ok: false, error: "SCHOOL_ID_REQUIRED" }); return true; }
       const campuses = await platformService.listCampuses(targetSchoolId);
