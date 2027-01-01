@@ -43,6 +43,23 @@
     .v7-qr-box { display:flex; gap:14px; align-items:center; flex-wrap:wrap; background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:10px 12px; margin-top:8px; }
     .v7-room-code { font-size:26px; font-weight:900; letter-spacing:3px; color:#1d4ed8; font-family:Consolas,monospace; }
     @media (max-width:640px){.v7-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.v7-tab{white-space:nowrap;flex-shrink:0;min-height:40px}.v7-grid2{grid-template-columns:1fr}.v7-room-code{font-size:21px}}
+  
+    .v90-dg-bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; border-radius:10px; padding:8px 10px; margin-bottom:10px; }
+    .v90-dg-wrap { overflow:auto; border:1px solid #cbd5e1; border-radius:10px; background:#fff; margin-bottom:12px; }
+    .v90-dg-tbl { width:100%; border-collapse:collapse; font-size:12px; }
+    .v90-dg-tbl th { background:#f1f5f9; color:#1e293b; font-weight:800; padding:7px 8px; border-bottom:1px solid #cbd5e1; border-right:1px solid #e2e8f0; text-align:center; white-space:nowrap; }
+    .v90-dg-tbl td { padding:6px; border-bottom:1px solid #e2e8f0; border-right:1px solid #e2e8f0; vertical-align:top; min-width:170px; }
+    .v90-dg-tbl td.v90-dg-grade { min-width:78px; width:78px; text-align:center; font-weight:800; color:#0f172a; background:#f8fafc; vertical-align:middle; }
+    .v90-dg-card { border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px; margin-bottom:6px; background:#fff; cursor:pointer; transition:all .15s; text-align:left; }
+    .v90-dg-card:last-child { margin-bottom:0; }
+    .v90-dg-card:hover { border-color:#3b82f6; box-shadow:0 2px 6px rgba(59,130,246,.12); }
+    .v90-dg-card.active { border-color:#2563eb; background:#eff6ff; box-shadow:0 0 0 2px rgba(37,99,235,.18); }
+    .v90-dg-card.released { border-left:4px solid #16a34a; }
+    .v90-dg-card.sealed { border-left:4px solid #f59e0b; }
+    .v90-dg-pill { display:inline-block; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:700; margin-right:3px; margin-top:2px; }
+    .v90-dg-pill.ok { background:#dcfce7; color:#166534; }
+    .v90-dg-pill.wait { background:#fef3c7; color:#92400e; }
+  
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -503,6 +520,33 @@
       <!-- HANG 3: DIEU HANH PHAT DE & DONG THOI GIAN MINH BACH -->
       <div class="card">
         <h3 style="margin-top:0">2. Điều hành Phát đề & Dòng thời gian Minh bạch</h3>
+        <div id="v90DispatchGridWrap" style="margin-bottom:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div style="font-weight:800;font-size:13px;color:#0f172a">🗺️ Bảng Lưới Điều hành Phát đề Đa Khối × Đa Môn</div>
+            <div id="v90GridStats" style="font-size:12px;color:#475569;font-weight:700">Đang tải danh sách Két sắt toàn trường...</div>
+          </div>
+          <div class="v90-dg-bar">
+            <input id="v90GridFilterQuery" placeholder="🔎 Lọc theo tên đợt thi / môn / mã phòng..." style="flex:1;min-width:190px;padding:6px 9px;font-size:12px" />
+            <select id="v90GridFilterSlot" style="width:auto;min-width:155px;padding:6px 8px;font-size:12px">
+              <option value="__ALL__">🕒 Tất cả khung giờ</option>
+            </select>
+            <select id="v90GridFilterState" style="width:auto;min-width:140px;padding:6px 8px;font-size:12px">
+              <option value="__ALL__">📋 Mọi trạng thái</option>
+              <option value="PENDING">⏳ Chờ phát đề</option>
+              <option value="RELEASED">✅ Đã phát đề</option>
+            </select>
+            <button id="btnBatchReleaseGrid" type="button" class="btn btn-ok btn-sm" style="white-space:nowrap">🚀 Phát đồng loạt theo bộ lọc</button>
+          </div>
+          <div class="v90-dg-wrap">
+            <table class="v90-dg-tbl">
+              <thead id="v90DispatchGridHead"></thead>
+              <tbody id="v90DispatchGridBody">
+                <tr><td style="text-align:center;color:#64748b;padding:16px">Chưa có Két sắt nào. Hãy lập Két sắt ở mục 1 bên trên.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div style="font-weight:700;font-size:12.5px;color:#334155;margin-bottom:6px">🎛️ Điều hành chi tiết Két sắt đang chọn:</div>
         <div class="v7-row">
           <label style="margin:0;font-size:12.5px;font-weight:700">Ca thi:</label>
           <input id="actShiftNo" type="number" value="1" min="0" style="width:65px" />
@@ -811,13 +855,196 @@
       } catch {}
     }
 
+    let v90AllVaultsCache = [];
+
+    function inferVaultGradeSubject(v) {
+      const title = String((v && v.title) || "");
+      let grade = Number((v && v.grade) || 0);
+      if (!grade) {
+        const mg = title.match(/(?:Khối|Lớp|K)\s*(1[0-2]|[1-9])\b/i) || title.match(/\b(1[0-2]|[6-9])\b/);
+        if (mg) grade = Number(mg[1]);
+      }
+      let sub = String((v && v.subject_code) || "").toUpperCase();
+      if (!sub) {
+        const tLow = title.toLowerCase();
+        if (/toán|toan/.test(tLow)) sub = "TOAN";
+        else if (/ngữ văn|ngu van|\bvăn\b/.test(tLow)) sub = "NVAN";
+        else if (/tiếng anh|tieng anh|\banh\b/.test(tLow)) sub = "ANH";
+        else if (/khtn|khoa học tự nhiên|vật lí|hóa học|sinh học/.test(tLow)) sub = "KHTN";
+        else if (/lsdl|lịch sử|địa lí/.test(tLow)) sub = "LSDL";
+        else if (/tin học|tin hoc/.test(tLow)) sub = "TIN";
+        else if (/gdcd|công dân/.test(tLow)) sub = "GDCD";
+        else if (/công nghệ|cong nghe/.test(tLow)) sub = "CN";
+        else sub = "KHAC";
+      }
+      return { grade: grade || 0, sub };
+    }
+
+    function fmtVaultSlotKey(iso) {
+      if (!iso) return "__UNSCHEDULED__";
+      try {
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso).slice(0, 16);
+        const pad = n => String(n).padStart(2, "0");
+        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } catch { return String(iso).slice(0, 16); }
+    }
+
+    function getFilteredGridVaults() {
+      const q = String(($("v90GridFilterQuery") && $("v90GridFilterQuery").value) || "").trim().toLowerCase();
+      const slot = String(($("v90GridFilterSlot") && $("v90GridFilterSlot").value) || "__ALL__");
+      const st = String(($("v90GridFilterState") && $("v90GridFilterState").value) || "__ALL__");
+      return v90AllVaultsCache.filter(v => {
+        const { grade, sub } = inferVaultGradeSubject(v);
+        const subLbl = (V90_SUBJECT_LABELS[sub] || sub).toLowerCase();
+        if (q) {
+          const hay = `${v.title || ""} ${v.room_code || ""} ${subLbl} ${sub} khối ${grade}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        const vSlot = fmtVaultSlotKey(v.scheduled_start_at);
+        if (slot !== "__ALL__" && vSlot !== slot) return false;
+        const shifts = Array.isArray(v.shifts) ? v.shifts : [];
+        const hasReleased = shifts.some(s => String(s.state || "").toUpperCase() === "RELEASED");
+        if (st === "RELEASED" && !hasReleased) return false;
+        if (st === "PENDING" && hasReleased && shifts.every(s => String(s.state || "").toUpperCase() === "RELEASED")) return false;
+        return true;
+      });
+    }
+
+    function populateGridSlotFilter() {
+      const sel = $("v90GridFilterSlot");
+      if (!sel) return;
+      const prev = sel.value || "__ALL__";
+      const slots = new Set();
+      let hasUnsched = false;
+      for (const v of v90AllVaultsCache) {
+        const k = fmtVaultSlotKey(v.scheduled_start_at);
+        if (k === "__UNSCHEDULED__") hasUnsched = true;
+        else slots.add(k);
+      }
+      const opts = ['<option value="__ALL__">🕒 Tất cả khung giờ</option>'];
+      Array.from(slots).sort().forEach(s => opts.push(`<option value="${escHtml(s)}">🕒 ${escHtml(s)}</option>`));
+      if (hasUnsched) opts.push('<option value="__UNSCHEDULED__">🕒 Chưa đặt giờ dự kiến</option>');
+      sel.innerHTML = opts.join("");
+      if (Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+    }
+
+    function renderMultiGradeDispatchGrid() {
+      const thead = $("v90DispatchGridHead");
+      const tbody = $("v90DispatchGridBody");
+      const statsEl = $("v90GridStats");
+      if (!thead || !tbody) return;
+
+      const filtered = getFilteredGridVaults();
+      const releasedTotal = filtered.filter(v => (v.shifts || []).some(s => String(s.state || "").toUpperCase() === "RELEASED")).length;
+      if (statsEl) {
+        statsEl.innerHTML = `Hiển thị <b>${filtered.length}</b>/${v90AllVaultsCache.length} Két sắt • <span style="color:#15803d">${releasedTotal} đã phát</span> • <span style="color:#b45309">${filtered.length - releasedTotal} chờ phát</span>`;
+      }
+
+      if (!filtered.length) {
+        thead.innerHTML = "";
+        tbody.innerHTML = '<tr><td style="text-align:center;color:#64748b;padding:16px">Không có Két sắt nào khớp bộ lọc hiện tại.</td></tr>';
+        return;
+      }
+
+      const gradesSet = new Set();
+      const subsSet = new Set();
+      const cellMap = new Map();
+      for (const v of filtered) {
+        const { grade, sub } = inferVaultGradeSubject(v);
+        gradesSet.add(grade);
+        subsSet.add(sub);
+        const key = `${grade}||${sub}`;
+        if (!cellMap.has(key)) cellMap.set(key, []);
+        cellMap.get(key).push(v);
+      }
+
+      const grades = Array.from(gradesSet).sort((a, b) => (a || 99) - (b || 99));
+      const subs = Array.from(subsSet).sort((a, b) => (V90_SUBJECT_LABELS[a] || a).localeCompare(V90_SUBJECT_LABELS[b] || b, "vi"));
+
+      thead.innerHTML = `<tr><th>Khối \\ Môn</th>${subs.map(s => `<th>${escHtml(V90_SUBJECT_LABELS[s] || s)}</th>`).join("")}</tr>`;
+      tbody.innerHTML = grades.map(g => {
+        const gLabel = g ? `Khối ${g}` : "Khác";
+        const tds = subs.map(s => {
+          const list = cellMap.get(`${g}||${s}`) || [];
+          if (!list.length) return '<td style="text-align:center;color:#cbd5e1;vertical-align:middle">—</td>';
+          const cards = list.map(v => {
+            const shifts = Array.isArray(v.shifts) && v.shifts.length ? v.shifts : [{ shift_no: 1, state: "SEALED" }];
+            const anyRel = shifts.some(sp => String(sp.state || "").toUpperCase() === "RELEASED");
+            const nextPending = shifts.find(sp => String(sp.state || "").toUpperCase() !== "RELEASED");
+            const isAct = v.vault_id === currentVaultId;
+            const slotTxt = v.scheduled_start_at ? `🕒 ${fmtVaultSlotKey(v.scheduled_start_at)}` : "🕒 Chưa hẹn giờ";
+            const shiftPills = shifts.map(sp => {
+              const isRel = String(sp.state || "").toUpperCase() === "RELEASED";
+              return `<span class="v90-dg-pill ${isRel ? "ok" : "wait"}">Ca ${sp.shift_no}: ${isRel ? "Đã phát" : "Chờ"}</span>`;
+            }).join("");
+            const quickBtn = nextPending
+              ? `<button type="button" class="btn btn-ok btn-sm v90-dg-quick-rel" data-vid="${escHtml(v.vault_id)}" data-shift="${nextPending.shift_no}" data-title="${escHtml(v.title)}" style="padding:2px 7px;font-size:10.5px;margin-top:5px">🚀 Phát Ca ${nextPending.shift_no}</button>`
+              : `<span style="display:inline-block;margin-top:5px;font-size:10.5px;color:#15803d;font-weight:700">✓ Đã phát hết ca</span>`;
+            return `<div class="v90-dg-card ${anyRel ? "released" : "sealed"}${isAct ? " active" : ""}" data-pick-vid="${escHtml(v.vault_id)}" data-room="${escHtml(v.room_code || "")}" data-seal="${escHtml(v.visual_seal || "")}" data-school="${escHtml(v.school_id || "")}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+                <b style="color:#1e40af;font-size:11.5px">${escHtml(v.room_code || "--")}</b>
+                <span style="font-size:10.5px;color:#64748b">${escHtml(slotTxt)}</span>
+              </div>
+              <div style="font-size:11.5px;font-weight:600;color:#0f172a;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${escHtml(v.title)}">${escHtml(v.title)}</div>
+              <div>${shiftPills}</div>
+              <div>${quickBtn}</div>
+            </div>`;
+          }).join("");
+          return `<td>${cards}</td>`;
+        }).join("");
+        return `<tr><td class="v90-dg-grade">${escHtml(gLabel)}</td>${tds}</tr>`;
+      }).join("");
+
+      tbody.querySelectorAll(".v90-dg-card").forEach(card => {
+        card.onclick = (ev) => {
+          if (ev.target && ev.target.closest(".v90-dg-quick-rel")) return;
+          const vid = card.dataset.pickVid;
+          if (!vid) return;
+          currentSchoolId = card.dataset.school || currentSchoolId;
+          syncVaultIdInputs(vid, card.dataset.room || "", card.dataset.seal || "");
+          refreshTimeline(vid);
+          renderMultiGradeDispatchGrid();
+        };
+      });
+
+      tbody.querySelectorAll(".v90-dg-quick-rel").forEach(btn => {
+        btn.onclick = async (ev) => {
+          ev.stopPropagation();
+          const vid = btn.dataset.vid;
+          const sh = Number(btn.dataset.shift || 1);
+          const title = btn.dataset.title || vid;
+          if (!confirm(`Xác nhận PHÁT ĐỀ Ca ${sh} cho kỳ thi:
+• ${title}
+
+Học sinh trong phòng sẽ nhận được đề ngay lập tức.`)) return;
+          btn.disabled = true;
+          btn.textContent = "⏳ Đang phát...";
+          try {
+            const r = await client.releaseShift(vid, sh);
+            $("vaultActionOut").textContent = JSON.stringify(r, null, 2);
+            $("vaultActionFriendly").innerHTML = `🚀 <b>Đã phát đề Ca ${sh}</b> cho <b>${escHtml(title)}</b>!`;
+            showAlert(`Đã phát đề Ca ${sh} (${title})!`, "ok");
+            await refreshVaultDropdown(vid);
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = `🚀 Phát Ca ${sh}`;
+            showAlert("Lỗi phát đề: " + e.message, "err");
+          }
+        };
+      });
+    }
+
     async function refreshVaultDropdown(selectVid = "") {
       try {
         const r = await client.listVaults();
         const sel = $("selActiveVault");
         sel.innerHTML = "";
-        if (!r.items || !r.items.length) {
+        v90AllVaultsCache = Array.isArray(r.items) ? r.items : [];
+        populateGridSlotFilter();
+        if (!v90AllVaultsCache.length) {
           sel.innerHTML = '<option value="">-- Chưa có kỳ thi nào (Hãy lập Két sắt bên dưới) --</option>';
+          renderMultiGradeDispatchGrid();
           return;
         }
         for (const it of r.items) {
@@ -837,6 +1064,7 @@
           syncVaultIdInputs(chosen.vault_id, chosen.room_code, chosen.visual_seal);
           refreshTimeline(chosen.vault_id);
         }
+        renderMultiGradeDispatchGrid();
       } catch {}
     }
 
@@ -857,6 +1085,31 @@
       refreshTimeline(opt.value);
     };
     $("btnRefreshVaults").onclick = () => refreshVaultDropdown();
+    if ($("v90GridFilterQuery")) $("v90GridFilterQuery").oninput = renderMultiGradeDispatchGrid;
+    if ($("v90GridFilterSlot")) $("v90GridFilterSlot").onchange = renderMultiGradeDispatchGrid;
+    if ($("v90GridFilterState")) $("v90GridFilterState").onchange = renderMultiGradeDispatchGrid;
+    if ($("btnBatchReleaseGrid")) $("btnBatchReleaseGrid").onclick = async () => {
+      const sh = Math.max(1, Number(($("actShiftNo") && $("actShiftNo").value) || 1));
+      const targets = getFilteredGridVaults().filter(v => {
+        const sp = (v.shifts || []).find(s => Number(s.shift_no) === sh);
+        return sp ? String(sp.state || "").toUpperCase() !== "RELEASED" : true;
+      });
+      if (!targets.length) {
+        showAlert(`Tất cả Két sắt trong bộ lọc đã phát Ca ${sh} (hoặc danh sách đang trống).`, "warn");
+        return;
+      }
+      const preview = targets.slice(0, 12).map(v => `• [${v.room_code}] ${v.title}`).join("\n") + (targets.length > 12 ? `\n… và ${targets.length - 12} kỳ thi khác.` : "");
+      if (!confirm(`Xác nhận PHÁT ĐỀ ĐỒNG LOẠT Ca ${sh} cho ${targets.length} kỳ thi đang hiển thị?\n\n${preview}`)) return;
+      let okCnt = 0, failCnt = 0;
+      for (const v of targets) {
+        try {
+          await client.releaseShift(v.vault_id, sh);
+          okCnt++;
+        } catch { failCnt++; }
+      }
+      showAlert(`Phát đồng loạt Ca ${sh}: thành công ${okCnt}/${targets.length}${failCnt ? ` (lỗi ${failCnt})` : ""}.`, failCnt ? "warn" : "ok");
+      await refreshVaultDropdown(currentVaultId);
+    };
 
     document.querySelectorAll(".v7-tab").forEach(btn => {
       btn.onclick = () => {

@@ -1596,6 +1596,11 @@ export function createCloudCoreServer({
           duration_min: Number((v.policy_snapshot && v.policy_snapshot.duration_min) || v.duration_min || 45),
           scheduled_start_at: v.scheduled_start_at || (v.seal_manifest && v.seal_manifest.scheduled_start_at) || null,
           auto_stream_grading: Boolean(v.auto_stream_grading || (v.seal_manifest && v.seal_manifest.auto_stream_grading)),
+          grade: Number(v.grade || (v.policy_snapshot && v.policy_snapshot.grade) || (v.seal_manifest && v.seal_manifest.grade) || 0) || null,
+          subject_code: String(v.subject_code || (v.policy_snapshot && v.policy_snapshot.subject_code) || (v.seal_manifest && v.seal_manifest.subject_code) || "").toUpperCase() || null,
+          exam_kind: String(v.exam_kind || (v.policy_snapshot && v.policy_snapshot.exam_kind) || (v.seal_manifest && v.seal_manifest.exam_kind) || "SCHOOL_COMMON_EXAM"),
+          source_tier: String(v.source_tier || (v.seal_manifest && v.seal_manifest.source_tier) || ""),
+          created_at: v.created_at || (v.seal_manifest && v.seal_manifest.sealed_at) || null,
           shifts: (v.shift_packs || []).map(sp => ({ shift_no: sp.shift_no, state: sp.state })),
           has_reserve: Boolean(v.reserve_pack)
         }));
