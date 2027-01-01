@@ -248,7 +248,6 @@
                 <option value="8" selected>Khối 8</option>
                 <option value="9">Khối 9</option>
               </select>
-          <span id="vSchoolLevelBadge" style="font-size:11px;font-weight:700;color:#0f766e;background:#f0fdfa;border:1px solid #99f6e4;border-radius:999px;padding:2px 8px;white-space:nowrap">🏫 Đồng bộ cấp học...</span>
           <select id="vCampusScope" title="Phạm vi điểm trường áp dụng cho Két sắt này" style="width:auto;min-width:170px">
             <option value="ALL">🏫 Tất cả điểm trường (thi chung)</option>
           </select>
@@ -991,15 +990,6 @@
         syncSubjectOptionsForGrade(Number(selGrade.value));
       }
 
-      // 2) Hien thi nhan cap hoc
-      const badge = $("vSchoolLevelBadge");
-      if (badge) {
-        const lvlMap = { PRIMARY: "Tiểu học", LOWER_SECONDARY: "THCS", UPPER_SECONDARY: "THPT" };
-        const txt = levels.length > 1
-          ? `🏫 Liên cấp: ${levels.map(l => lvlMap[l] || l).join(" + ")} (Khối ${grades[0]}–${grades[grades.length - 1]})`
-          : `🏫 ${lvlMap[levels[0]] || levels[0]} (Khối ${grades[0]}–${grades[grades.length - 1]})`;
-        badge.textContent = txt;
-      }
 
       // 3) Cap nhat danh sach Diem truong cho ca luc Lap Ket sat (#vCampusScope) & Bo loc Luoi (#v90GridFilterCampus)
       const selCamp = $("vCampusScope");
