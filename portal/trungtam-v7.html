@@ -361,7 +361,7 @@
               <span id="vMatrixStatus">Đồng bộ trực tiếp cấu trúc từ <b>tab Ngân hàng câu hỏi</b> — bấm <b>Tải tồn kho</b> nếu chưa hiện dữ liệu.</span>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
                 <label style="margin:0;font-size:12px;font-weight:700;color:#0f766e;cursor:pointer"><input id="vMatrixOnlyNonZero" type="checkbox" style="width:auto" /> Chỉ hiện nhánh có câu (&gt;0)</label>
-                <label style="margin:0;font-size:12px;font-weight:700;color:#1e40af;cursor:pointer"><input id="vMatrixOnlyChecked" type="checkbox" style="width:auto" /> Chỉ hiện mục đã tích</label>
+                <label style="margin:0;font-size:12px;font-weight:700;color:#1e40af;cursor:pointer"><input id="vMatrixOnlyChecked" type="checkbox" checked style="width:auto" /> Chỉ hiện mục đã tích (ẩn mục không chọn)</label>
                 <button type="button" id="btnMatrixClearCounts" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11.5px">↺ Đặt lại số 0</button>
                 <span id="vMatrixTotals" style="font-weight:800;color:#0f172a">Tổng: 0 câu</span>
               </div>
@@ -411,9 +411,18 @@
           </div>
 
           <div id="vWordSimControls" class="v90-sim-bar" style="display:none">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <b>🛡️ Kiểm tra trùng & biến thể (đồng bộ 1 nguồn trực tiếp từ lõi tab Ngân hàng — <code>qbank-dedup.js</code>)</b>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div id="vWordSimReport" style="font-size:12.5px;color:#065f46;flex:1">Nạp từ 2 file Word gốc trở lên để tự động nhóm các câu cùng dạng và chống lặp trong cùng mã đề.</div>
+              <label id="vWordShowDedupCompareWrap" style="display:none;margin:0;font-size:11.5px;font-weight:700;color:#475569;cursor:pointer;background:#fff;border:1px solid #cbd5e1;border-radius:7px;padding:4px 8px">
+                <input id="vWordShowDedupCompare" type="checkbox" style="width:auto;margin:0 5px 0 0" />
+                <span>👁️ Đối chiếu chi tiết (Tổ chuyên môn)</span>
+              </label>
             </div>
+            <div id="vWordSimDetails" style="display:none;margin-top:8px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px">
+              <div id="vWordSimDetailsSummary" style="font-size:12px;font-weight:700;color:#1e293b;margin-bottom:6px"></div>
+              <div id="vWordSimDetailsList" style="max-height:260px;overflow:auto;font-size:12px;color:#334155"></div>
+            </div>
+          </div>
             <div id="vWordSimReport" style="font-size:12px;color:#92400e">Chọn từ 2 file Word trở lên để hệ thống quét câu trùng/biến thể theo chuẩn Ngân hàng.</div>
             <details id="vWordSimDetails" style="display:none;margin-top:6px;background:#fff;border:1px solid #fde68a;border-radius:7px;padding:6px 9px">
               <summary id="vWordSimDetailsSummary" style="cursor:pointer;font-size:12px;font-weight:700;color:#92400e">🔍 Xem danh sách cặp câu trùng/biến thể</summary>
@@ -429,10 +438,21 @@
 
           <div id="vWordMatrixWrap" style="display:none">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;flex-wrap:wrap">
-              <span style="font-size:12px;font-weight:800;color:#334155">🧬 Ma trận bốc câu hỏi từ các Đề gốc Word (mỗi file là 1 đơn vị nguồn)</span>
-              <label id="vWordShowPerFileWrap" style="margin:0 10px 0 0;font-size:12px;font-weight:700;color:#475569;cursor:pointer"><input id="vWordShowPerFile" type="checkbox" style="width:auto" /> Phân bổ chi tiết từng file</label>
+              <span style="font-size:12px;font-weight:800;color:#334155">🧬 Ma trận bốc câu hỏi từ Đề gốc Word</span>
+              <button type="button" id="btnAutoFillWordMatrix" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px;border-color:#86efac;color:#15803d;background:#f0fdf4">⚡ Tự điền theo chuẩn Đề 1</button>
+                <label id="vWordShowPerFileWrap" style="margin:0 10px 0 0;font-size:12px;font-weight:700;color:#475569;cursor:pointer"><input id="vWordShowPerFile" type="checkbox" style="width:auto" /> Phân bổ chi tiết từng file</label>
                 <span id="vWordMatrixTotals" style="font-size:12px;font-weight:800;color:#0f172a">Tổng rút từ Word: 0 câu</span>
             </div>
+            <details id="vBankUnitPickerBox" style="margin-bottom:8px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;padding:7px 10px">
+              <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#1e293b;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <span id="vBankUnitPickerSummary">🌳 Chọn Đơn vị kiến thức cần thi (mục không tích sẽ ẩn khỏi bảng Ma trận)</span>
+              </summary>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 6px">
+                <button type="button" id="btnPickAllBankUnits" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px">✓ Chọn tất cả</button>
+                <button type="button" id="btnClearBankUnits" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px">✕ Bỏ chọn hết</button>
+              </div>
+              <div id="vBankUnitPickerTree" style="max-height:190px;overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px;font-size:12px"></div>
+            </details>
             <div class="v90-mx-wrap">
               <table class="v90-mx-full">
                 <thead id="vWordMatrixHead"></thead>
@@ -1168,6 +1188,55 @@
       return avail;
     }
 
+    function renderBankUnitPickerTree() {
+      const box = $("vBankUnitPickerTree");
+      const sum = $("vBankUnitPickerSummary");
+      if (!box) return;
+      const { roots, nodeMap, allPaths } = buildUnifiedBankHierarchy();
+      const collectSub = (node, out = []) => {
+        out.push(node.path);
+        for (const ch of node.children) collectSub(ch, out);
+        return out;
+      };
+      const pickedCount = v90SelectedKuSet.has("__ALL__") ? allPaths.length : allPaths.filter(p => v90SelectedKuSet.has(p)).length;
+      if (sum) {
+        sum.textContent = `🌳 Chọn Đơn vị kiến thức cần thi (đang chọn ${pickedCount}/${allPaths.length} mục — mục không chọn sẽ ẩn khỏi bảng Ma trận)`;
+      }
+      if (!roots.length) {
+        box.innerHTML = '<div style="color:#64748b;padding:4px">Chưa có cây Đơn vị kiến thức cho môn/khối này (hệ thống dùng dòng Toàn bộ kho).</div>';
+        return;
+      }
+      const lines = [];
+      const walk = (node) => {
+        const subPaths = collectSub(node, []);
+        const hasCh = node.children.length > 0;
+        const isChecked = hasCh ? subPaths.every(p => v90SelectedKuSet.has(p)) : v90SelectedKuSet.has(node.path);
+        const indent = Math.max(0, (node.depth - 1) * 16);
+        lines.push(`<label style="display:flex;align-items:center;gap:6px;padding:2px 4px;padding-left:${indent + 4}px;margin:0;cursor:pointer;font-weight:${hasCh ? 700 : 500}">
+          <input type="checkbox" class="v90-picker-chk" data-path="${escHtml(node.path)}" data-hasch="${hasCh ? "1" : "0"}" ${isChecked ? "checked" : ""} style="width:auto;margin:0" />
+          <span>${hasCh ? "📁" : "📄"} ${escHtml(node.label)}</span>
+          <span style="font-size:11px;color:#64748b">(${node.totalCount})</span>
+        </label>`);
+        for (const ch of node.children) walk(ch);
+      };
+      for (const r of roots) walk(r);
+      box.innerHTML = lines.join("");
+      box.querySelectorAll(".v90-picker-chk").forEach(chk => {
+        chk.onchange = () => {
+          const p = chk.dataset.path;
+          const node = nodeMap.get(p);
+          if (!node) return;
+          v90SelectedKuSet.delete("__ALL__");
+          const targets = chk.dataset.hasch === "1" ? collectSub(node, []) : [p];
+          for (const tp of targets) {
+            if (chk.checked) v90SelectedKuSet.add(tp);
+            else v90SelectedKuSet.delete(tp);
+          }
+          renderMatrixTable();
+        };
+      });
+    }
+
     function renderMatrixTable() {
       const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
       const gr = Number(($("vGrade") && $("vGrade").value) || 8);
@@ -1188,6 +1257,7 @@
       const onlyNonZero = Boolean($("vMatrixOnlyNonZero") && $("vMatrixOnlyNonZero").checked);
       thead.innerHTML = buildMatrixTheadHtml("🌳 Đơn vị kiến thức (Cây Ngân hàng 4 cấp)", cols);
 
+      renderBankUnitPickerTree();
       const { roots, nodeMap } = buildUnifiedBankHierarchy();
       const colTotals = {};
       let grandTotal = 0;
@@ -1376,84 +1446,126 @@
       return s.length > maxLen ? (s.slice(0, maxLen) + "…") : s;
     }
 
+    function formatReadableMathSnippet(rawHtml, maxLen = 170) {
+      let s = String(rawHtml || "")
+        .replace(/<br\s*\/?>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/^(?:Câu|Bài)\s*\d+\s*[:.)-]\s*/i, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (s.length > maxLen) s = s.slice(0, maxLen) + "…";
+      let safe = escHtml(s);
+      safe = safe.replace(/\$\$([^$]+)\$\$|\$([^$]+)\$/g, (_, d1, d2) => {
+        let m = String(d1 || d2 || "").trim();
+        m = m
+          .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1)/($2)")
+          .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
+          .replace(/\\le(?:q)?\b/g, "≤")
+          .replace(/\\ge(?:q)?\b/g, "≥")
+          .replace(/\\ne(?:q)?\b/g, "≠")
+          .replace(/\\times\b/g, "×")
+          .replace(/\\cdot\b/g, "·")
+          .replace(/\\pm\b/g, "±")
+          .replace(/\\infty\b/g, "∞")
+          .replace(/\\pi\b/g, "π")
+          .replace(/\\alpha\b/g, "α").replace(/\\beta\b/g, "β").replace(/\\Delta\b/g, "Δ")
+          .replace(/\\left|\\right/g, "")
+          .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+          .replace(/\^([0-9a-zA-Z+-])/g, "<sup>$1</sup>")
+          .replace(/_\{([^}]+)\}/g, "<sub>$1</sub>")
+          .replace(/_([0-9a-zA-Z])/g, "<sub>$1</sub>");
+        return `<span style="font-family:Cambria,Georgia,serif;font-style:italic;color:#0f172a;background:#f1f5f9;padding:0 3px;border-radius:3px">${m}</span>`;
+      });
+      return safe;
+    }
+
     async function renderWordSimilarityReport() {
       const rep = $("vWordSimReport");
+      const wrapToggle = $("vWordShowDedupCompareWrap");
+      const chkCompare = $("vWordShowDedupCompare");
       const det = $("vWordSimDetails");
       const detSum = $("vWordSimDetailsSummary");
       const detList = $("vWordSimDetailsList");
       if (!rep) return;
       const activeFiles = v90ParsedWordFiles.filter(f => f.enabled !== false);
       if (activeFiles.length < 2) {
-        rep.textContent = "Nạp từ 2 file Word gốc trở lên để tự động quét và khóa loại trừ các câu trùng/biến thể theo chuẩn Ngân hàng.";
+        rep.textContent = "Nạp từ 2 file Word gốc trở lên để tự động nhóm các câu cùng dạng và chống lặp trong cùng mã đề.";
+        if (wrapToggle) wrapToggle.style.display = "none";
         if (det) det.style.display = "none";
         return;
       }
       try {
         const dedup = await getQbankDedupModule();
-        const profilesByFile = activeFiles.map(f => ({
-          fileName: f.fileName,
-          entries: (f.items || []).map((q, idx) => {
-            const qt = String(q.type || q.q_type || "mc").toLowerCase();
+        const allQs = [];
+        activeFiles.forEach((f, fIdx) => {
+          (f.items || []).forEach((q, idx) => {
+            const qt = normQTypeUi(q.type || q.q_type);
             const cleanStem = String(q.stem_html || "").replace(/^(?:Câu|Bài)\s*\d+\s*[:.)-]\s*/i, "").trim();
-            return {
-              q,
+            allQs.push({
+              fileName: f.fileName,
+              fileIdx: fIdx,
               ord: q.orig_q_no || (idx + 1),
-              qt,
-              prof: dedup.buildQuestionSimProfile({
-                type: qt,
-                stem_html: cleanStem,
-                options: qt === "mc" ? (q.options || []) : [],
-                tf_statements: qt === "tf" ? (q.tf_statements || []).map(st => ({ html: (st && (st.html || st.text)) || "" })) : [],
-                variant_group_id: q.variant_group_id || ""
-              })
-            };
-          })
-        }));
+              type: qt,
+              level: String(q.level || "NB").toUpperCase(),
+              stem_html: cleanStem,
+              options: qt === "mc" ? (q.options || []) : [],
+              tf_statements: qt === "tf" ? (q.tf_statements || []).map(st => ({ html: (st && (st.html || st.text)) || "" })) : [],
+              variant_group_id: q.variant_group_id || ""
+            });
+          });
+        });
 
-        const pairs = [];
-        for (let i = 0; i < profilesByFile.length; i++) {
-          for (let j = i + 1; j < profilesByFile.length; j++) {
-            const fa = profilesByFile[i];
-            const fb = profilesByFile[j];
-            for (const ea of fa.entries) {
-              for (const eb of fb.entries) {
-                if (dedup.areVariantSiblings(ea.prof, eb.prof)) {
-                  pairs.push({
-                    f1: fa.fileName, q1: ea.ord, t1: ea.qt.toUpperCase(), s1: stripPlainSnippet(ea.q.stem_html),
-                    f2: fb.fileName, q2: eb.ord, t2: eb.qt.toUpperCase(), s2: stripPlainSnippet(eb.q.stem_html)
-                  });
-                }
-              }
-            }
-          }
-        }
+        const clusters = (typeof dedup.clusterVariantGroups === "function") ? dedup.clusterVariantGroups(allQs) : [];
+        const multiClusters = clusters.filter(cl => cl.members && cl.members.length >= 2);
+        const totalRaw = allQs.length;
+        const distinctGroups = clusters.length;
 
-        if (pairs.length) {
-          rep.innerHTML = `✅ Phát hiện <b>${pairs.length} cặp câu trùng/biến thể</b> giữa các đề gốc (theo lõi <code>qbank-dedup.js</code>) — hệ thống sẽ <b>tự động loại trừ</b> để không bao giờ xuất hiện chung trong cùng 1 mã đề.`;
-          if (det && detSum && detList) {
-            det.style.display = "block";
-            detSum.textContent = `🔍 Xem chi tiết ${pairs.length} cặp câu trùng/biến thể đang bị khóa`;
-            detList.innerHTML = pairs.slice(0, 60).map((p, idx) =>
-              `<div style="padding:4px 0;border-bottom:1px dashed #e2e8f0"><b>#${idx + 1} [${escHtml(p.t1)}]</b> ${escHtml(p.f1)} (Câu ${p.q1}): <i>${escHtml(p.s1)}</i> <b>↔</b> ${escHtml(p.f2)} (Câu ${p.q2}): <i>${escHtml(p.s2)}</i></div>`
-            ).join("") + (pairs.length > 60 ? `<div style="margin-top:4px;color:#64748b">… và ${pairs.length - 60} cặp khác.</div>` : "");
-          }
-        } else {
-          rep.innerHTML = `✅ Không phát hiện cặp câu trùng/biến thể nào giữa ${activeFiles.length} đề gốc (đã đối soát theo lõi <code>qbank-dedup.js</code>).`;
-          if (det) det.style.display = "none";
+        rep.innerHTML = `🛡️ <b>Bảo vệ chống trùng dạng bài:</b> Đã nhóm <b>${totalRaw} câu</b> từ ${activeFiles.length} tệp gốc thành <b>${distinctGroups} nhóm câu độc lập</b>${multiClusters.length ? ` (gồm <b>${multiClusters.length} nhóm có biến thể tương đồng</b> — mỗi mã đề chỉ rút tối đa 1 câu/nhóm)` : " (không có câu trùng lặp)"}.`;
+
+        if (wrapToggle) wrapToggle.style.display = multiClusters.length ? "inline-flex" : "none";
+        const showDetail = Boolean(chkCompare && chkCompare.checked) && multiClusters.length > 0;
+        if (det) det.style.display = showDetail ? "block" : "none";
+        if (showDetail && detSum && detList) {
+          const qtName = { mc: "Trắc nghiệm", tf: "Đúng – Sai", short: "Điền đáp án", essay: "Tự luận" };
+          detSum.textContent = `Bảng đối chiếu ${multiClusters.length} nhóm câu có biến thể (mỗi mã đề chỉ chọn ngẫu nhiên 1 câu trong mỗi hàng):`;
+          detList.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:12px">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:1px solid #cbd5e1;text-align:left">
+                <th style="padding:6px 8px;width:44%">Câu gốc đại diện</th>
+                <th style="padding:6px 8px;width:40%">Các câu cùng dạng / biến thể</th>
+                <th style="padding:6px 8px;width:16%">Phân loại</th>
+              </tr>
+            </thead>
+            <tbody>` +
+            multiClusters.slice(0, 40).map((cl, idx) => {
+              const repItem = cl.members[0];
+              const others = cl.members.slice(1);
+              const isExact = others.every(m => m.prof && repItem.prof && m.prof.normStem === repItem.prof.normStem);
+              const badge = isExact
+                ? '<span style="display:inline-block;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700">Trùng hoàn toàn</span>'
+                : '<span style="display:inline-block;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700">Cùng dạng • Thay số</span>';
+              const leftHtml = `<div style="font-size:11px;color:#475569;margin-bottom:2px"><b>Nhóm #${idx + 1} • ${qtName[repItem.q.type] || repItem.q.type} • ${escHtml(repItem.q.level)}</b> — ${escHtml(repItem.q.fileName)} (Câu ${repItem.q.ord})</div><div>${formatReadableMathSnippet(repItem.q.stem_html)}</div>`;
+              const rightHtml = others.map(m => `<div style="padding:3px 0;border-bottom:1px dashed #e2e8f0"><span style="font-size:11px;color:#0f766e;font-weight:700">${escHtml(m.q.fileName)} (Câu ${m.q.ord}):</span> ${formatReadableMathSnippet(m.q.stem_html, 130)}</div>`).join("");
+              return `<tr style="border-bottom:1px solid #e2e8f0;vertical-align:top"><td style="padding:6px 8px">${leftHtml}</td><td style="padding:6px 8px">${rightHtml}</td><td style="padding:6px 8px">${badge}</td></tr>`;
+            }).join("") +
+            `</tbody></table>` +
+            (multiClusters.length > 40 ? `<div style="margin-top:6px;color:#64748b;font-size:11.5px">… và ${multiClusters.length - 40} nhóm biến thể khác.</div>` : "");
         }
       } catch (e) {
         rep.textContent = "⚠️ Không nạp được lõi qbank-dedup.js trên trình duyệt (máy chủ vẫn tự động kiểm tra khi niêm phong): " + e.message;
+        if (wrapToggle) wrapToggle.style.display = "none";
         if (det) det.style.display = "none";
       }
     }
 
+    let v90LastWordDistinctAvail = {};
     async function renderWordMatrixTable() {
       const thead = $("vWordMatrixHead");
       const tbody = $("vWordMatrixBody");
       const tfoot = $("vWordMatrixFoot");
       if (!thead || !tbody || !tfoot) return;
       const { cols, collapse } = getActiveBloomCols();
-      thead.innerHTML = buildMatrixTheadHtml("📄 Nguồn đề gốc Word (Gộp cụm độc lập)", cols);
+      thead.innerHTML = buildMatrixTheadHtml("📄 Nguồn đề gốc Word", cols);
       if (!v90ParsedWordFiles.length) {
         tbody.innerHTML = `<tr><td colspan="${cols.length * V90_QTYPES.length + 2}" style="text-align:center;color:#64748b;padding:12px">Chọn 2+ file Word ở trên để hiện Bảng Ma trận đề gốc.</td></tr>`;
         tfoot.innerHTML = "";
@@ -1466,8 +1578,10 @@
 
       const avail = {};
       const cellBucketsAll = {};
+      let totalRawAll = 0;
       v90ParsedWordFiles.forEach((pf, fIdx) => {
         for (const q of (pf.items || [])) {
+          totalRawAll++;
           const qt = normQTypeUi(q.type || q.q_type);
           const bl = normBloomUi(q.level || "NB", collapse);
           const k = `${fIdx}||${qt}||${bl}`;
@@ -1488,35 +1602,51 @@
 
       const allDistinctAvail = {};
       const allRawAvail = {};
+      let totalDistinctAll = 0;
       for (const [bk, arr] of Object.entries(cellBucketsAll)) {
         allRawAvail[bk] = arr.length;
-        allDistinctAvail[bk] = (dedup && typeof dedup.countDistinctVariantSlots === "function")
+        const d = (dedup && typeof dedup.countDistinctVariantSlots === "function")
           ? dedup.countDistinctVariantSlots(arr)
           : arr.length;
+        allDistinctAvail[bk] = d;
+        totalDistinctAll += d;
       }
+      v90LastWordDistinctAvail = allDistinctAvail;
 
       const showPerFile = Boolean($("vWordShowPerFile") && $("vWordShowPerFile").checked) || v90ParsedWordFiles.length === 1;
       const colTotals = {};
       let grandTotal = 0;
       const rows = [];
 
+      const renderCell = (key, av, rawHint) => {
+        if (av <= 0) {
+          if (v90WordMatrixCounts[key]) v90WordMatrixCounts[key] = 0;
+          return `<td style="color:#cbd5e1;font-size:12px" title="Không có câu hỏi ở ô này">—</td>`;
+        }
+        const val = Number(v90WordMatrixCounts[key] || 0);
+        const overCls = val > av ? " over" : "";
+        const tip = rawHint ? ` title="${escHtml(rawHint)}"` : "";
+        return `<td${tip}><input type="number" min="0" max="${av}" class="v90-mx-inp v90-wmx-inp${overCls}" data-wmx-key="${escHtml(key)}" data-wmx-av="${av}" value="${val}" /><span class="v90-mx-avail">/${av} câu</span></td>`;
+      };
+
       if (v90ParsedWordFiles.length >= 2) {
         let allRowSum = 0;
         const tdsAll = V90_QTYPES.map(qt => cols.map(bl => {
           const key = `__ALL__||${qt.key}||${bl}`;
           const bk = `${qt.key}||${bl}`;
-          const val = Number(v90WordMatrixCounts[key] || 0);
           const avDistinct = Number(allDistinctAvail[bk] || 0);
           const avRaw = Number(allRawAvail[bk] || 0);
-          allRowSum += val;
-          colTotals[bk] = (colTotals[bk] || 0) + val;
-          const overCls = val > avDistinct ? " over" : "";
-          const tip = avRaw > avDistinct ? ` title="${avRaw} câu thô → ${avDistinct} cụm độc lập (đã gộp biến thể)"` : "";
-          return `<td${tip}><input type="number" min="0" max="99" class="v90-mx-inp v90-wmx-inp${overCls}" data-wmx-key="${escHtml(key)}" data-wmx-av="${avDistinct}" value="${val}" /><span class="v90-mx-avail">/${avDistinct} cụm</span></td>`;
+          if (avDistinct > 0) {
+            const val = Number(v90WordMatrixCounts[key] || 0);
+            allRowSum += val;
+            colTotals[bk] = (colTotals[bk] || 0) + val;
+          }
+          const hint = avRaw > avDistinct ? `Tối đa ${avDistinct} câu độc lập (từ ${avRaw} câu thô đã gộp biến thể)` : `Tối đa ${avDistinct} câu`;
+          return renderCell(key, avDistinct, hint);
         }).join("")).join("");
         grandTotal += allRowSum;
         rows.push(`<tr style="background:#f0fdf4">
-          <td style="background:#f0fdf4"><b>📚 Gộp chung ${v90ParsedWordFiles.length} đề gốc</b><div style="font-size:10.5px;color:#15803d;font-weight:600">Tự bốc ngẫu nhiên • 1 biến thể/cụm</div></td>${tdsAll}<td><b>${allRowSum}</b></td>
+          <td style="background:#f0fdf4"><b>📚 Gộp chung ${v90ParsedWordFiles.length} đề gốc</b><div style="font-size:10.5px;color:#15803d;font-weight:600">${totalRawAll} câu → ${totalDistinctAll} câu độc lập (1 câu/dạng)</div></td>${tdsAll}<td><b>${allRowSum}</b></td>
         </tr>`);
       }
 
@@ -1525,12 +1655,13 @@
           let rowSum = 0;
           const tds = V90_QTYPES.map(qt => cols.map(bl => {
             const key = `${fIdx}||${qt.key}||${bl}`;
-            const val = Number(v90WordMatrixCounts[key] || 0);
             const av = Number(avail[key] || 0);
-            rowSum += val;
-            colTotals[`${qt.key}||${bl}`] = (colTotals[`${qt.key}||${bl}`] || 0) + val;
-            const overCls = val > av ? " over" : "";
-            return `<td><input type="number" min="0" max="99" class="v90-mx-inp v90-wmx-inp${overCls}" data-wmx-key="${escHtml(key)}" data-wmx-av="${av}" value="${val}" /><span class="v90-mx-avail">/${av}</span></td>`;
+            if (av > 0) {
+              const val = Number(v90WordMatrixCounts[key] || 0);
+              rowSum += val;
+              colTotals[`${qt.key}||${bl}`] = (colTotals[`${qt.key}||${bl}`] || 0) + val;
+            }
+            return renderCell(key, av, `Tối đa ${av} câu trong tệp này`);
           }).join("")).join("");
           grandTotal += rowSum;
           rows.push(`<tr><td>📄 ${escHtml(pf.fileName)} <span style="color:#64748b">(${pf.items.length})</span></td>${tds}<td><b>${rowSum}</b></td></tr>`);
@@ -1555,6 +1686,20 @@
       });
       updateWordMatrixTotals();
       updatePreSealSummary();
+    }
+
+    function updateWordMatrixTotals() {
+      const cells = collectWordMatrixCells();
+      const total = cells.reduce((s, c) => s + Number(c.count || 0), 0);
+      const byBl = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+      for (const c of cells) byBl[c.bloom] = (byBl[c.bloom] || 0) + Number(c.count || 0);
+      const pct = k => total ? Math.round((byBl[k] || 0) * 100 / total) : 0;
+      const el = $("vWordMatrixTotals");
+      if (el) {
+        el.innerHTML = total > 0
+          ? `Tổng rút từ Word: <b>${total} câu</b> <span style="font-weight:500;color:#475569">(NB ${pct("NB")}% • TH ${pct("TH")}% • VD ${pct("VD")}% • VDC ${pct("VDC")}%)</span>`
+          : `Tổng rút từ Word: <b>0 câu</b>`;
+      }
     }
 
     function collectWordMatrixCells() {
@@ -1704,6 +1849,39 @@
     if ($("vMatrixOnlyNonZero")) $("vMatrixOnlyNonZero").onchange = renderMatrixTable;
     if ($("vMatrixOnlyChecked")) $("vMatrixOnlyChecked").onchange = renderMatrixTable;
     if ($("vWordShowPerFile")) $("vWordShowPerFile").onchange = renderWordMatrixTable;
+    if ($("vWordShowDedupCompare")) $("vWordShowDedupCompare").onchange = renderWordSimilarityReport;
+    if ($("btnAutoFillWordMatrix")) $("btnAutoFillWordMatrix").onclick = () => {
+      if (!v90ParsedWordFiles.length) return;
+      const { cols, collapse } = getActiveBloomCols();
+      const firstFile = v90ParsedWordFiles[0];
+      const prefix = v90ParsedWordFiles.length >= 2 ? "__ALL__" : "0";
+      v90WordMatrixCounts = {};
+      const want = {};
+      for (const q of (firstFile.items || [])) {
+        const qt = normQTypeUi(q.type || q.q_type);
+        const bl = normBloomUi(q.level || "NB", collapse);
+        const bk = `${qt}||${bl}`;
+        want[bk] = (want[bk] || 0) + 1;
+      }
+      for (const qt of V90_QTYPES) {
+        for (const bl of cols) {
+          const bk = `${qt.key}||${bl}`;
+          const maxAv = Number(v90LastWordDistinctAvail[bk] || 0);
+          const n = Math.min(Number(want[bk] || 0), maxAv > 0 ? maxAv : Number(want[bk] || 0));
+          if (n > 0) v90WordMatrixCounts[`${prefix}||${bk}`] = n;
+        }
+      }
+      renderWordMatrixTable();
+    };
+    if ($("btnPickAllBankUnits")) $("btnPickAllBankUnits").onclick = () => {
+      const { allPaths } = buildUnifiedBankHierarchy();
+      v90SelectedKuSet = new Set(allPaths.length ? allPaths : ["__ALL__"]);
+      renderMatrixTable();
+    };
+    if ($("btnClearBankUnits")) $("btnClearBankUnits").onclick = () => {
+      v90SelectedKuSet = new Set();
+      renderMatrixTable();
+    };
     if ($("btnMatrixClearCounts")) $("btnMatrixClearCounts").onclick = () => { v90MatrixCounts = {}; renderMatrixTable(); };
     if ($("vBloomScaleMode")) $("vBloomScaleMode").onchange = () => { renderMatrixTable(); renderWordMatrixTable(); };
     if ($("vWordMode")) $("vWordMode").onchange = updateWordModeUi;
