@@ -19,6 +19,10 @@ async function main() {
   assert.equal(ttHtml.includes('id="v90GridFilterQuery"') && ttHtml.includes('id="v90GridFilterSlot"') && ttHtml.includes('id="v90GridFilterState"'), true, "R36-2b: Co du 3 bo loc (Dot thi/tu khoa, Khung gio du kien, Trang thai)");
   assert.equal(ttHtml.includes('id="btnBatchReleaseGrid"') && ttHtml.includes('function renderMultiGradeDispatchGrid()'), true, "R36-2c: Co nut Phat de dong loat theo bo loc & ham render luoi");
   assert.equal(ttHtml.includes('v90-dg-quick-rel'), true, "R36-2d: Co nut Phat nhanh tung Ca ngay tren tung o Khoi x Mon");
+  // R36-3: Dam bao khong con loi TDZ (khong goi V90_SUBJECT_LABELS trong khoi Luoi truoc khi khoi tao) & co Banner QR tai cho
+  const dgSlice = ttHtml.slice(ttHtml.indexOf("let v90AllVaultsCache = [];"), ttHtml.indexOf("async function refreshVaultDropdown"));
+  assert.equal(dgSlice.includes("V90_SUBJECT_LABELS"), false, "R36-3a: Khoi Luoi khong goi V90_SUBJECT_LABELS (triet tieu 100% loi TDZ)");
+  assert.equal(dgSlice.includes("V90_DG_SUB_LABELS") && ttHtml.includes('id="v90SelectedVaultBanner"') && ttHtml.includes('id="v90GridMiniQr"'), true, "R36-3b: Tu chu nhan mon + co Banner Ket sat dang chon kem QR tai cho");
   assert.equal(ttHtml, readRel("hosting_public/portal/trungtam-v7.html"), "R36-2e: Dong bo byte-to-byte hosting_public/portal/trungtam-v7.html");
 
   console.log("R36_DISPATCH_GRID_OK: 2/2 groups PASS (GET /v1/vaults Grade+Subject Metadata + Multi-Grade x Multi-Subject Dispatch Grid + Slot/Campaign Filter + Batch Release)");
