@@ -970,6 +970,21 @@
       return { cols: ["NB", "TH", "VD", "VDC"], collapse: false };
     }
 
+    function normQTypeUi(raw) {
+      const t = String(raw || "mc").trim().toLowerCase();
+      if (t === "mc" || t === "mcq" || t === "multiple_choice" || t === "tn" || t === "trac_nghiem") return "mc";
+      if (t === "tf" || t === "true_false" || t === "ds" || t === "dung_sai") return "tf";
+      if (t === "short" || t === "short_answer" || t === "fill" || t === "dien" || t === "tra_loi_ngan") return "short";
+      if (t === "essay" || t === "tl" || t === "tu_luan") return "essay";
+      return "mc";
+    }
+
+    function normFolderPathUi(fp) {
+      if (Array.isArray(fp)) return fp.map(s => String(s || "").trim()).filter(Boolean);
+      if (typeof fp === "string" && fp.trim()) return fp.split("/").map(s => s.trim()).filter(Boolean);
+      return [];
+    }
+
     function normBloomUi(raw, collapse) {
       let b = String(raw || "NB").trim().toUpperCase();
       if (b === "ĐG") b = "DG";
@@ -1092,13 +1107,12 @@
         }
       }
 
-      // 2) Hop nhat them duong dan tu cac cau hoi thuc te
+      // 2) Hop nhat them duong dan tu cac cau hoi thuc te (khop tuyet doi 100% voi computeBankAvailMap)
       for (const it of v90RawBankItems) {
-        const fp = Array.isArray(it.folder_path) ? it.folder_path.map(s => String(s || "").trim()).filter(Boolean) : [];
-        if (!fp.length) continue;
-        const chap = fp[0];
-        const fullKu = fp.join(" / ");
-        const leafLabel = fp.length > 1 ? fp.slice(1).join(" / ") : fp[0];
+        const fp = normFolderPathUi(it.folder_path);
+        const chap = fp.length ? fp[0] : "Chưa phân loại";
+        const fullKu = fp.length ? fp.join(" / ") : "Chưa phân loại";
+        const leafLabel = fp.length > 1 ? fp.slice(1).join(" / ") : chap;
         const entry = ensurePath(chap, fullKu, leafLabel);
         entry.count += 1;
       }
@@ -1108,16 +1122,14 @@
     function computeBankAvailMap(collapse) {
       const avail = {};
       for (const it of v90RawBankItems) {
-        const qt = String(it.q_type || "mc").toLowerCase();
-        const bl = normBloomUi((it.taxonomy_tags && it.taxonomy_tags.bloom) || it.bloom, collapse);
+        const qt = normQTypeUi(it.q_type || it.type);
+        const bl = normBloomUi((it.taxonomy_tags && it.taxonomy_tags.bloom) || it.bloom || it.level, collapse);
         const allKey = `__ALL__||${qt}||${bl}`;
         avail[allKey] = (avail[allKey] || 0) + 1;
-        const fp = Array.isArray(it.folder_path) ? it.folder_path.map(s => String(s || "").trim()).filter(Boolean) : [];
-        if (fp.length) {
-          const ku = fp.join(" / ");
-          const kuKey = `${ku}||${qt}||${bl}`;
-          avail[kuKey] = (avail[kuKey] || 0) + 1;
-        }
+        const fp = normFolderPathUi(it.folder_path);
+        const ku = fp.length ? fp.join(" / ") : "Chưa phân loại";
+        const kuKey = `${ku}||${qt}||${bl}`;
+        avail[kuKey] = (avail[kuKey] || 0) + 1;
       }
       return avail;
     }
@@ -1441,68 +1453,86 @@
     async function loadBankUnitsAndMeta() {
       const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
       const gr = Number(($("vGrade") && $("vGrade").value) || 8);
-      const tier = String(($("vSourceTier") && $("vSourceTier").value) || "SCHOOL").toUpperCase();
+      const examKind = ($("vExamKind") && $("vExamKind").value) || "SCHOOL_COMMON_EXAM";
+      let tier = String(($("vSourceTier") && $("vSourceTier").value) || "SCHOOL").toUpperCase();
+      if (examKind === "SCHOOL_COMMON_EXAM" && (tier === "PERSONAL" || tier === "MIXED_TEACHER")) {
+        tier = "SCHOOL";
+      }
       v90MatrixCounts = {};
       v90RawBankItems = [];
       v90BankTreeNodes = [];
       v90SelectedKuSet = new Set(["__ALL__"]);
       if (V90_SPECIAL_SUBJECTS.has(sub)) { renderMatrixTable(); return; }
-      const qStr = `grade=${encodeURIComponent(gr)}&subject_code=${encodeURIComponent(sub)}`;
+
+      const excludeClass = examKind === "SCHOOL_COMMON_EXAM" && Boolean($("vExcludeClassUsed") && $("vExcludeClassUsed").checked);
+      const qTree = `grade=${encodeURIComponent(gr)}&subject_group=${encodeURIComponent(sub)}&subject_code=${encodeURIComponent(sub)}`;
+      const qTier = `subject_group=${encodeURIComponent(sub)}&grade=${encodeURIComponent(gr)}`;
+
+      const normTierItem = (x) => {
+        const meta = (x && x.meta && typeof x.meta === "object") ? x.meta : x;
+        const qt = normQTypeUi(meta.q_type || x.q_type || meta.type || x.type);
+        const bl = String((meta.taxonomy_tags && meta.taxonomy_tags.bloom) || (x.taxonomy_tags && x.taxonomy_tags.bloom) || meta.bloom || x.bloom || meta.level || x.level || "NB").toUpperCase();
+        const fp = normFolderPathUi(meta.folder_path || x.folder_path);
+        return {
+          id: x.question_id || x.id || meta.id,
+          q_type: qt,
+          folder_path: fp,
+          taxonomy_tags: { bloom: bl },
+          scope_id: meta.scope_id || x.scope_id || "",
+          approval_mode: meta.approval_mode || x.approval_mode || "",
+          tier: x.tier || ""
+        };
+      };
+
       try {
-        // 1) Doc cau truc cay chinh thuc tu tab Ngan hang (/v1/qbank/tree)
-        const treePromise = client.listQbankTree(qStr).catch(() => ({ nodes: [] }));
-        // 2) Doc cau hoi theo dung tang kho (SCHOOL / GROUP / PERSONAL / MIXED_TEACHER) + fallback listMeta
-        const fetchTierItems = async () => {
-          const normItem = (x) => ({
-            id: x.id || x.question_id,
-            q_type: x.q_type || x.type || "mc",
-            folder_path: Array.isArray(x.folder_path) ? x.folder_path : [],
-            taxonomy_tags: x.taxonomy_tags || { bloom: x.bloom || "NB" },
-            scope_id: x.scope_id || "",
-            approval_mode: x.approval_mode || ""
-          });
+        const treePromise = client.listQbankTree(qTree).catch(() => ({ nodes: [] }));
+        const fetchStrictTierItems = async () => {
           if (tier === "PERSONAL") {
-            const rp = await client.listPersonalQuestions(qStr).catch(() => null);
-            if (rp && Array.isArray(rp.items)) return rp.items.map(normItem);
-          } else if (tier === "GROUP") {
-            const rg = await client.listGroupQuestions(qStr).catch(() => null);
-            if (rg && Array.isArray(rg.items)) return rg.items.filter(x => !x.tier || x.tier === "GROUP_APPROVED").map(normItem);
-          } else if (tier === "MIXED_TEACHER") {
-            const [rs, rp] = await Promise.all([
-              client.listSchoolQuestions(qStr).catch(() => ({ items: [] })),
-              client.listPersonalQuestions(qStr).catch(() => ({ items: [] }))
-            ]);
-            const merged = [...(rs.items || []), ...(rp.items || [])].map(normItem);
-            if (merged.length) return merged;
-          } else {
-            const rs = await client.listSchoolQuestions(qStr).catch(() => null);
-            if (rs && Array.isArray(rs.items) && rs.items.length) return rs.items.map(normItem);
+            const rp = await client.listPersonalQuestions(qTier);
+            return (Array.isArray(rp && rp.items) ? rp.items : []).map(normTierItem);
           }
-          const rMeta = await client.listMeta(qStr);
-          return (Array.isArray(rMeta && rMeta.items) ? rMeta.items : []).map(normItem);
+          if (tier === "GROUP") {
+            const rg = await client.listGroupQuestions(qTier);
+            return (Array.isArray(rg && rg.items) ? rg.items : [])
+              .filter(x => !x.tier || x.tier === "GROUP_APPROVED")
+              .map(normTierItem);
+          }
+          if (tier === "MIXED_TEACHER") {
+            const [rs, rp] = await Promise.all([
+              client.listSchoolQuestions(`mode=matrix&${qTier}`).catch(() => ({ items: [] })),
+              client.listPersonalQuestions(qTier).catch(() => ({ items: [] }))
+            ]);
+            const byId = new Map();
+            for (const raw of [...(rs.items || []), ...(rp.items || [])]) {
+              const it = normTierItem(raw);
+              if (it.id) byId.set(it.id, it);
+            }
+            return Array.from(byId.values());
+          }
+          // Mac dinh SCHOOL: goi dung mode=matrix (0 byte noi dung de, chi lay cau da phat hanh Tang 3)
+          const rs = await client.listSchoolQuestions(`mode=matrix&${qTier}${excludeClass ? "&exclude_used_in=CLASS_EXAM" : ""}`);
+          return (Array.isArray(rs && rs.items) ? rs.items : []).map(normTierItem);
         };
 
-        const [treeRes, tierItems] = await Promise.all([treePromise, fetchTierItems()]);
+        const [treeRes, tierItems] = await Promise.all([treePromise, fetchStrictTierItems()]);
         v90BankTreeNodes = Array.isArray(treeRes && treeRes.nodes) ? treeRes.nodes : [];
         v90RawBankItems = tierItems.filter(x => !String(x.scope_id || "").startsWith("direct_exam:") && x.approval_mode !== "direct_word_council");
 
         const chapMap = buildUnifiedBankHierarchy();
         const allLeafKus = [];
         for (const m of chapMap.values()) for (const ku of m.keys()) allLeafKus.push(ku);
-        if (allLeafKus.length > 0) {
-          v90SelectedKuSet = new Set(allLeafKus);
-        }
-        const tierLabel = tier === "GROUP" ? "Kho Tổ chuyên môn" : (tier === "PERSONAL" ? "Kho Cá nhân" : (tier === "MIXED_TEACHER" ? "Kho Trường + Cá nhân" : "Kho Toàn trường"));
+        if (allLeafKus.length > 0) v90SelectedKuSet = new Set(allLeafKus);
+
+        const tierLabel = tier === "GROUP" ? "Kho Tổ chuyên môn (đã đồng thuận)" : (tier === "PERSONAL" ? "Kho Cá nhân" : (tier === "MIXED_TEACHER" ? "Kho Trường + Cá nhân" : "Kho Toàn trường (Tầng 3)"));
         if ($("vMatrixStatus")) {
-          $("vMatrixStatus").innerHTML = `✅ Đồng bộ từ tab Ngân hàng (<b>${tierLabel}</b> • <b>${V90_SUBJECT_LABELS[sub] || sub} ${gr}</b>): <b>${v90RawBankItems.length} câu</b> • ${allLeafKus.length} đơn vị kiến thức.`;
+          if (v90RawBankItems.length === 0) {
+            $("vMatrixStatus").innerHTML = `⚠️ <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}) hiện có <b>0 câu hỏi</b>. Hãy chuyển duyệt câu hỏi qua đúng 3 tầng bên <b>tab Ngân hàng</b>, hoặc dùng tab <b>Nạp file Word</b> cô lập.`;
+          } else {
+            $("vMatrixStatus").innerHTML = `✅ <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}): <b>${v90RawBankItems.length} câu khả dụng</b> • ${allLeafKus.length} đơn vị kiến thức (0 byte nội dung đề).`;
+          }
         }
-        $("vaultReceiptBox").textContent = JSON.stringify({ tier, tree_nodes: v90BankTreeNodes.length, count: v90RawBankItems.length }, null, 2);
-        $("vaultFriendlySummary").className = "v7-glass-card ok";
-        $("vaultFriendlySummary").innerHTML = `✅ Kho khả dụng (${tierLabel}): <b>${v90RawBankItems.length} câu</b> (đồng bộ trực tiếp cấu trúc từ tab Ngân hàng, 0 byte nội dung đề).`;
       } catch (e) {
-        if ($("vMatrixStatus")) $("vMatrixStatus").textContent = "Chưa tải được tồn kho từ tab Ngân hàng: " + e.message;
-        $("vaultReceiptBox").textContent = "LỖI: " + e.message;
-        $("vaultFriendlySummary").textContent = "Lỗi kiểm tra kho: " + e.message;
+        if ($("vMatrixStatus")) $("vMatrixStatus").innerHTML = `<span style="color:#b91c1c">⚠️ Không tải được tồn kho tầng đã chọn: ${escHtml(e.message)}</span>`;
       }
       renderMatrixTable();
     }
@@ -1512,6 +1542,7 @@
     if ($("btnJumpToWordTab")) $("btnJumpToWordTab").onclick = () => switchSourceTab("word");
     if ($("vExamKind")) $("vExamKind").onchange = () => { syncSourceTierByExamKind(); loadBankUnitsAndMeta(); };
     if ($("vSourceTier")) $("vSourceTier").onchange = () => loadBankUnitsAndMeta();
+    if ($("vExcludeClassUsed")) $("vExcludeClassUsed").onchange = () => loadBankUnitsAndMeta();
     if ($("vMatrixOnlyChecked")) $("vMatrixOnlyChecked").onchange = renderMatrixTable;
     if ($("btnMatrixClearCounts")) $("btnMatrixClearCounts").onclick = () => { v90MatrixCounts = {}; renderMatrixTable(); };
     if ($("vBloomScaleMode")) $("vBloomScaleMode").onchange = () => { renderMatrixTable(); renderWordMatrixTable(); };
@@ -1706,7 +1737,7 @@
           } else {
             dwPayload.items = activeFiles.flatMap(pf => pf.items);
           }
-          r = await client.req("POST", "/v1/vaults/assemble-direct-word", dwPayload);
+          r = await client.assembleDirectWordVault(dwPayload);
         } else {
           if (V90_SPECIAL_SUBJECTS.has(sub)) {
             showAlert("Ngữ văn / Ngoại ngữ chưa dùng bảng ma trận chung — vui lòng chuyển sang tab Nạp trực tiếp file Word (.docx).", "err");
