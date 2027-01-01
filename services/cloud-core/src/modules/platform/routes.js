@@ -95,6 +95,8 @@ export async function handlePlatformRoutes({ req, m, p, url, ctx, sendJson, plat
       ok: true,
       school_id: targetSchoolId,
       school_name: (found && (found.school_name || found.name)) || ctx.school_name || targetSchoolId,
+      prov_id: (found && found.prov_id) || ctx.prov_id || "",
+      ward_id: (found && found.ward_id) || ctx.ward_id || "",
       school_levels: schoolLevels,
       grades,
       campuses: Array.isArray(campuses) ? campuses : []

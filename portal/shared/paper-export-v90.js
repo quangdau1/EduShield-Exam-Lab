@@ -1,5 +1,5 @@
-// EduShield v9.0 — Publication-Grade Paper Export Engine (KaTeX Math + Duplex-Safe A4 PDF + Standard Excel Answer Key + Essay Rubric PDF)
-// Chi ap dung cho Ky thi lap tu file Word; khoa cung voi Ket sat Ngan hang.
+// EduShield v9.0 — Publication-Grade True A4 Paginated Paper Export Engine
+// (Zero-Bug KaTeX Math + Official VN School/Authority Header + Per-Code Footer "Mã đề XXX - Trang k/N" + Duplex-Safe A4 Padding + Standard Answer Key XLSX + Essay Rubric PDF)
 
 const SUB_NAMES = {
   TOAN: "Toán học", TVIET: "Tiếng Việt", NVAN: "Ngữ văn", ANH: "Tiếng Anh",
@@ -19,27 +19,48 @@ function esc(s) {
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+function isUuidLike(s) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || "").trim());
+}
+
+export function resolveManagingAuthority(exportData) {
+  const direct = String((exportData && exportData.managing_authority) || "").trim();
+  if (direct) return direct;
+  const levels = Array.isArray(exportData && exportData.school_levels) ? exportData.school_levels : [];
+  const grade = Number((exportData && exportData.grade) || 0);
+  const isHighSchool = levels.includes("UPPER_SECONDARY") || (grade >= 10 && grade <= 12);
+  const prov = String((exportData && exportData.prov_id) || "").trim();
+  const ward = String((exportData && exportData.ward_id) || "").trim();
+  if (isHighSchool) {
+    return prov ? `SỞ GIÁO DỤC VÀ ĐÀO TẠO ${prov}` : "SỞ GIÁO DỤC VÀ ĐÀO TẠO";
+  }
+  return ward ? `UBND PHƯỜNG / XÃ ${ward}` : "UBND PHƯỜNG / XÃ";
+}
+
 function sanitizeRichHtmlKeepLatex(html) {
   let s = String(html == null ? "" : html);
-  // Go script/iframe nguy hiem nhung giu nguyen 100% LaTeX ($...$, $$...$$, \(...\), \[...\]) de KaTeX render chuan
   s = s.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
   s = s.replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "");
   s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-  // Chuan hoa truong hop LaTeX bi boc trong span/code hoac ky tu &nbsp; thua
   s = s.replace(/&nbsp;/g, " ");
+  // Chuan hoa ky tu <, > bi encode trong bieu thuc $...$
+  s = s.replace(/\$([^$\n]+)\$/g, (_, expr) => {
+    const clean = expr.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    return "$" + clean + "$";
+  });
   return s.trim();
 }
 
 function estimateOptionVisualLen(rawOpt) {
   const html = typeof rawOpt === "object" ? String(rawOpt.html || rawOpt.text || "") : String(rawOpt || "");
   if (/<img|<table|<svg|<br/i.test(html)) return 999;
-  const hasTallMath = /\\frac|\\dfrac|\\sqrt|\\sum|\\int|\\begin\{/.test(html);
+  const hasComplexMath = /\\frac|\\dfrac|\\sqrt|\\sum|\\int|\\cdot|\\times|\\begin\{/.test(html);
   const plain = html
     .replace(/<[^>]+>/g, " ")
     .replace(/\\[a-zA-Z]+/g, "x")
     .replace(/[{}$\s]+/g, " ")
     .trim();
-  return plain.length + (hasTallMath ? 18 : 0);
+  return plain.length + (hasComplexMath ? 16 : 0);
 }
 
 async function ensureSheetJs() {
@@ -119,7 +140,7 @@ function renderExamQuestionHtml(q, displayNo) {
   if (qt === "mc") {
     const opts = Array.isArray(q.options_json) ? q.options_json : [];
     const maxLen = Math.max(0, ...opts.map(estimateOptionVisualLen));
-    const cls = maxLen <= 22 ? "es-opts-4" : (maxLen <= 56 ? "es-opts-2" : "es-opts-1");
+    const cls = maxLen <= 14 ? "es-opts-4" : (maxLen <= 52 ? "es-opts-2" : "es-opts-1");
     body = `<div class="${cls}">` + opts.map((o, i) => {
       const html = sanitizeRichHtmlKeepLatex(typeof o === "object" ? (o.html || o.text || "") : o);
       return `<div class="es-opt"><span class="es-opt-lbl">${letters[i] || (i + 1)}.</span><div class="es-opt-val">${html}</div></div>`;
@@ -137,7 +158,8 @@ function renderExamQuestionHtml(q, displayNo) {
   return `<div class="es-q-item"><div class="es-q-stem"><span class="es-q-no">Câu ${displayNo}.</span> ${stem}</div>${body}</div>`;
 }
 
-function buildKatexBootScript(extraAfterRenderJs = "") {
+function buildSafeKatexInitBlock(afterRenderFnBody) {
+  // Dung String.fromCharCode(92) de tao dau "\" trong trinh duyet -> tuyet doi khong bao gio bi thoat thanh "(" gay loi ngoac don!
   return `
   <script defer src="${KATEX_JS}"><\/script>
   <script defer src="${KATEX_AUTO_JS}"><\/script>
@@ -146,34 +168,33 @@ function buildKatexBootScript(extraAfterRenderJs = "") {
       const statusEl = document.getElementById("esMathStatus");
       function setStatus(txt) { if (statusEl) statusEl.textContent = txt; }
 
-      // 1. Render toan bo cong thuc Toan bang KaTeX ($, $$, \\(\\), \\[\\])
       try {
         if (typeof window.renderMathInElement === "function") {
-          window.renderMathInElement(document.getElementById("esPrintContent") || document.body, {
+          const BS = String.fromCharCode(92);
+          window.renderMathInElement(document.getElementById("esMathRoot") || document.body, {
             delimiters: [
               { left: "$$", right: "$$", display: true },
-              { left: "\\[", right: "\\]", display: true },
+              { left: BS + "[", right: BS + "]", display: true },
               { left: "$", right: "$", display: false },
-              { left: "\\(", right: "\\)", display: false }
+              { left: BS + "(", right: BS + ")", display: false }
             ],
             throwOnError: false,
             strict: "ignore",
             trust: true
           });
-          setStatus("✓ Công thức Toán (KaTeX) đã hiển thị chuẩn");
+          setStatus("✓ Công thức Toán (KaTeX) chuẩn 100%");
         } else {
-          setStatus("⚠️ Không tải được KaTeX (mất mạng)");
+          setStatus("⚠️ Chưa nạp được KaTeX");
         }
       } catch (e) {
         setStatus("⚠️ Lỗi dựng công thức: " + (e && e.message || e));
       }
 
-      // 2. Cho font KaTeX va toan bo hinh anh tai xong truoc khi do trang in 2 mat
       try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (_) {}
       const imgs = Array.from(document.querySelectorAll("img"));
       await Promise.all(imgs.map(img => img.complete ? Promise.resolve() : new Promise(res => { img.onload = res; img.onerror = res; })));
 
-      ${extraAfterRenderJs}
+      ${afterRenderFnBody}
     });
   <\/script>`;
 }
@@ -187,10 +208,14 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
 
   const duplexPad = opts.duplexPad !== false;
   const subName = SUB_NAMES[String(exportData.subject_code || "").toUpperCase()] || exportData.subject_code || "";
-  const schoolName = exportData.school_name || "TRƯỜNG PHỔ THÔNG";
+  const rawSchool = String(exportData.school_name || "").trim();
+  const schoolName = (rawSchool && !isUuidLike(rawSchool)) ? rawSchool : "TRƯỜNG PHỔ THÔNG";
+  const managingAuth = resolveManagingAuthority(exportData);
+  const examTitle = String(exportData.title || "KỲ KIỂM TRA ĐÁNH GIÁ").trim();
   const dur = Number(exportData.duration_min || 45);
+  const gradeLabel = exportData.grade ? `Khối ${exportData.grade}` : "";
 
-  const sectionsHtml = codes.map((c, cIdx) => {
+  const stagingExamsHtml = codes.map((c) => {
     const qs = Array.isArray(c.questions) ? c.questions : [];
     const byType = {
       mc: qs.filter(q => q.q_type === "mc"),
@@ -210,180 +235,269 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
     };
     addPart("Trắc nghiệm nhiều phương án lựa chọn", "Mỗi câu chọn 1 phương án đúng", byType.mc);
     addPart("Trắc nghiệm Đúng – Sai", "Trong mỗi ý a), b), c), d) ở mỗi câu, chọn Đúng hoặc Sai", byType.tf);
-    addPart("Trắc nghiệm trả lời ngắn", "Ghi kết quả vào ô trả lời", byType.short);
+    addPart("Trắc nghiệm trả lời ngắn", "Ghi kết quả vào chỗ chấm", byType.short);
     addPart("Tự luận", "Trình bày chi tiết lời giải", byType.essay);
 
-    return `<section class="es-exam-block" data-exam-code="${esc(c.exam_code)}" data-is-last="${cIdx === codes.length - 1 ? "1" : "0"}">
-      <header class="es-header-grid">
-        <div class="es-h-left">
-          <div class="es-h-school">${esc(schoolName)}</div>
-          <div class="es-h-sub">ĐỀ KIỂM TRA CHÍNH THỨC</div>
-          <div class="es-h-rule"></div>
-          <div class="es-h-page-hint" data-page-hint="${esc(c.exam_code)}"></div>
+    return `<div class="es-src-exam" data-exam-code="${esc(c.exam_code)}">
+      <div class="es-src-header">
+        <header class="es-header-grid">
+          <div class="es-h-left">
+            <div class="es-h-auth" data-bind-auth>${esc(managingAuth)}</div>
+            <div class="es-h-school" data-bind-school>${esc(schoolName)}</div>
+            <div class="es-h-rule"></div>
+            <div class="es-h-official">ĐỀ KIỂM TRA CHÍNH THỨC</div>
+            <div class="es-h-page-hint" data-page-hint></div>
+          </div>
+          <div class="es-h-right">
+            <div class="es-h-title">${esc(examTitle)}</div>
+            <div class="es-h-meta">Môn: <b>${esc(subName)}</b>${gradeLabel ? (" — <b>" + esc(gradeLabel) + "</b>") : ""}</div>
+            <div class="es-h-dur">Thời gian làm bài: <b>${dur} phút</b> <i>(không kể thời gian phát đề)</i></div>
+          </div>
+          <div class="es-code-box">
+            <div class="es-code-lbl">MÃ ĐỀ</div>
+            <div class="es-code-num">${esc(c.exam_code)}</div>
+          </div>
+        </header>
+        <div class="es-student-strip">
+          <div class="es-st-field" style="flex:2.3"><span>Họ và tên:</span><span class="es-line"></span></div>
+          <div class="es-st-field" style="flex:0.8"><span>Lớp:</span><span class="es-line"></span></div>
+          <div class="es-st-field" style="flex:1"><span>SBD:</span><span class="es-line"></span></div>
         </div>
-        <div class="es-h-right">
-          <div class="es-h-title">${esc(exportData.title || "KỲ KIỂM TRA ĐÁNH GIÁ")}</div>
-          <div class="es-h-meta">Môn: <b>${esc(subName)}</b>${exportData.grade ? (" — Khối <b>" + esc(exportData.grade) + "</b>") : ""}</div>
-          <div class="es-h-dur">Thời gian làm bài: <b>${dur} phút</b> <i>(không kể thời gian phát đề)</i></div>
-        </div>
-        <div class="es-code-box">
-          <div class="es-code-lbl">MÃ ĐỀ</div>
-          <div class="es-code-num">${esc(c.exam_code)}</div>
-        </div>
-      </header>
-      <div class="es-student-strip">
-        <div class="es-st-field" style="flex:2.2"><span>Họ và tên:</span><span class="es-line"></span></div>
-        <div class="es-st-field" style="flex:0.8"><span>Lớp:</span><span class="es-line"></span></div>
-        <div class="es-st-field" style="flex:1"><span>SBD:</span><span class="es-line"></span></div>
       </div>
-      <div class="es-exam-body">${parts.join("")}</div>
-      <footer class="es-exam-end">——— HẾT MÃ ĐỀ ${esc(c.exam_code)} ———</footer>
-    </section>`;
+      <div class="es-src-items">${parts.join("")}<div class="es-exam-end">——— HẾT MÃ ĐỀ ${esc(c.exam_code)} ———</div></div>
+    </div>`;
   }).join("");
 
   const win = window.open("", "_blank");
   if (!win) throw new Error("Trình duyệt đang chặn cửa sổ in (Popup). Hãy cho phép mở cửa sổ bật lên rồi thử lại.");
 
-  const duplexJs = `
+  const paginatorJs = `
+      const stageRoot = document.getElementById("esMathRoot");
+      const outRoot = document.getElementById("esPagesOutput");
       const cbDuplex = document.getElementById("esToggleDuplex");
       const selSize = document.getElementById("esSelFontSize");
       const selLead = document.getElementById("esSelLineHeight");
-      const paperRoot = document.getElementById("esPrintContent");
+      const inpAuth = document.getElementById("esInpAuth");
+      const inpSchool = document.getElementById("esInpSchool");
+      const footLeftTxt = ${JSON.stringify(`${examTitle} — ${subName}${gradeLabel ? (" " + gradeLabel) : ""}`)};
 
-      function rebuildDuplexPadding() {
-        document.querySelectorAll(".es-duplex-blank").forEach(el => el.remove());
+      function createA4Page(examCode, isLastOverall) {
+        const pg = document.createElement("section");
+        pg.className = "es-a4-page";
+        if (isLastOverall) pg.classList.add("es-last-page");
+        const body = document.createElement("div");
+        body.className = "es-a4-body";
+        const foot = document.createElement("footer");
+        foot.className = "es-a4-footer";
+        pg.appendChild(body);
+        pg.appendChild(foot);
+        return { pg, body, foot };
+      }
+
+      function paginateAllExams() {
+        const fontSize = selSize ? selSize.value : "12pt";
+        const lineHeight = selLead ? selLead.value : "1.4";
         const useDuplex = cbDuplex ? cbDuplex.checked : true;
-        // Do chinh xac chieu cao kha dung cua 1 trang A4 (297mm - 26mm le = 271mm) bang thuoc do mm thuc te
-        const probe = document.createElement("div");
-        probe.style.cssText = "position:absolute;visibility:hidden;height:271mm;width:1mm;";
-        document.body.appendChild(probe);
-        const pageH = probe.getBoundingClientRect().height || 1024;
-        probe.remove();
+        const authTxt = (inpAuth && inpAuth.value || "").trim();
+        const schTxt = (inpSchool && inpSchool.value || "").trim();
 
-        const blocks = Array.from(document.querySelectorAll(".es-exam-block"));
-        let padded = 0;
-        let totalSheets = 0;
-        for (const blk of blocks) {
-          const h = blk.getBoundingClientRect().height;
-          const pages = Math.max(1, Math.ceil((h - 6) / pageH));
-          const hint = blk.querySelector("[data-page-hint]");
-          if (hint) hint.textContent = "(Đề gồm " + pages + " trang)";
-          if (useDuplex && pages % 2 === 1) {
-            totalSheets += Math.ceil((pages + 1) / 2);
-            if (blk.dataset.isLast !== "1") {
-              const blank = document.createElement("div");
-              blank.className = "es-duplex-blank";
-              blank.innerHTML = '<div class="es-blank-inner">Trang đệm tự động cho in 2 mặt A4 — Hết Mã đề <b>' + blk.dataset.examCode + '</b> (' + pages + ' trang)</div>';
-              blk.insertAdjacentElement("afterend", blank);
-              padded++;
+        outRoot.style.fontSize = fontSize;
+        outRoot.style.lineHeight = lineHeight;
+        outRoot.innerHTML = "";
+
+        // Do chinh xac chieu cao vung noi dung A4 (297mm - 13mm top - 19mm bottom = 265mm)
+        const ruler = document.createElement("div");
+        ruler.style.cssText = "position:fixed;left:-9999px;top:0;height:265mm;width:1mm;";
+        document.body.appendChild(ruler);
+        const maxBodyPx = ruler.getBoundingClientRect().height || 1001;
+        ruler.remove();
+
+        const srcExams = Array.from(stageRoot.querySelectorAll(".es-src-exam"));
+        let totalPagesAll = 0;
+        let paddedBlanks = 0;
+        const allBuiltPages = [];
+
+        srcExams.forEach((src, eIdx) => {
+          const code = src.dataset.examCode || "";
+          const headerNode = src.querySelector(".es-src-header").cloneNode(true);
+          headerNode.querySelectorAll("[data-bind-auth]").forEach(el => { el.textContent = authTxt; el.style.display = authTxt ? "" : "none"; });
+          headerNode.querySelectorAll("[data-bind-school]").forEach(el => { el.textContent = schTxt || "TRƯỜNG PHỔ THÔNG"; });
+
+          const items = Array.from(src.querySelector(".es-src-items").children).map(el => el.cloneNode(true));
+          const examPages = [];
+
+          let cur = createA4Page(code, false);
+          outRoot.appendChild(cur.pg);
+          cur.body.appendChild(headerNode);
+          examPages.push(cur);
+
+          for (let i = 0; i < items.length; i++) {
+            const node = items[i];
+            cur.body.appendChild(node);
+
+            if (cur.body.scrollHeight > maxBodyPx + 2 && cur.body.children.length > 1) {
+              cur.body.removeChild(node);
+              // Tranh de tieu de PHAN nam bo vo o cuoi trang
+              let orphanHead = null;
+              if (cur.body.lastElementChild && cur.body.lastElementChild.classList.contains("es-part-hd")) {
+                orphanHead = cur.body.lastElementChild;
+                cur.body.removeChild(orphanHead);
+              }
+              cur = createA4Page(code, false);
+              outRoot.appendChild(cur.pg);
+              examPages.push(cur);
+              if (orphanHead) cur.body.appendChild(orphanHead);
+              cur.body.appendChild(node);
             }
-          } else {
-            totalSheets += useDuplex ? Math.ceil(pages / 2) : pages;
           }
+
+          const totalForCode = examPages.length;
+          const hintEl = examPages[0].pg.querySelector("[data-page-hint]");
+          if (hintEl) hintEl.textContent = "(Đề gồm " + totalForCode + " trang)";
+
+          examPages.forEach((pObj, pIdx) => {
+            pObj.foot.innerHTML =
+              '<span class="es-ft-left">' + footLeftTxt + '</span>' +
+              '<span class="es-ft-right">Mã đề <b>' + code + '</b> — Trang <b>' + (pIdx + 1) + '/' + totalForCode + '</b></span>';
+            allBuiltPages.push(pObj.pg);
+          });
+          totalPagesAll += totalForCode;
+
+          // Chen 1 trang dem A4 neu in 2 mat va ma de co so trang le
+          if (useDuplex && totalForCode % 2 === 1 && eIdx < srcExams.length - 1) {
+            const blank = document.createElement("section");
+            blank.className = "es-a4-page es-duplex-blank";
+            blank.innerHTML = '<div class="es-blank-box">Trang đệm tự động cho in 2 mặt A4<br/><span>(Hết Mã đề ' + code + ' — ' + totalForCode + ' trang • Mã đề tiếp theo bắt đầu ở mặt trước tờ mới)</span></div>';
+            outRoot.appendChild(blank);
+            allBuiltPages.push(blank);
+            paddedBlanks++;
+          }
+        });
+
+        if (allBuiltPages.length) {
+          allBuiltPages[allBuiltPages.length - 1].classList.add("es-last-page");
         }
+
+        const totalWithBlank = totalPagesAll + paddedBlanks;
+        const sheets = useDuplex ? Math.ceil(totalWithBlank / 2) : totalPagesAll;
         const info = document.getElementById("esDuplexInfo");
         if (info) {
           info.textContent = useDuplex
-            ? (padded > 0
-                ? ("• Đã tự chèn " + padded + " trang đệm (ước tính " + totalSheets + " tờ A4 in 2 mặt, tuyệt đối không dính mã đề).")
-                : ("• Tất cả mã đề đều chẵn trang (ước tính " + totalSheets + " tờ A4 in 2 mặt)."))
-            : ("• Chế độ in 1 mặt (ước tính " + totalSheets + " tờ A4).");
+            ? ("• " + srcExams.length + " mã đề • Đã chèn " + paddedBlanks + " trang đệm • Ước tính " + sheets + " tờ A4 in 2 mặt (tuyệt đối không dính mã).")
+            : ("• " + srcExams.length + " mã đề • Tổng " + totalPagesAll + " trang A4 in 1 mặt.");
         }
       }
 
-      if (selSize) selSize.onchange = () => { paperRoot.style.fontSize = selSize.value; rebuildDuplexPadding(); };
-      if (selLead) selLead.onchange = () => { paperRoot.style.lineHeight = selLead.value; rebuildDuplexPadding(); };
-      if (cbDuplex) cbDuplex.onchange = rebuildDuplexPadding;
-      rebuildDuplexPadding();
+      if (selSize) selSize.onchange = paginateAllExams;
+      if (selLead) selLead.onchange = paginateAllExams;
+      if (cbDuplex) cbDuplex.onchange = paginateAllExams;
+      if (inpAuth) inpAuth.oninput = paginateAllExams;
+      if (inpSchool) inpSchool.oninput = paginateAllExams;
+      paginateAllExams();
   `;
 
   win.document.open();
   win.document.write(`<!doctype html><html lang="vi"><head><meta charset="utf-8" />
-  <title>Bộ mã đề in A4 — ${esc(exportData.title || "EduShield")}</title>
+  <title>Bộ mã đề in A4 — ${esc(examTitle)}</title>
   <link rel="stylesheet" href="${KATEX_CSS}" />
   <style>
-    @page { size: A4 portrait; margin: 13mm 14mm 13mm 16mm; }
+    @page { size: A4 portrait; margin: 0; }
     *, *::before, *::after { box-sizing: border-box; }
     body { font-family: "Times New Roman", "Liberation Serif", Georgia, serif; color: #0f172a; margin: 0; padding: 0; background: #cbd5e1; }
-    .es-toolbar { position: sticky; top: 0; z-index: 99; background: #0f172a; color: #f8fafc; padding: 10px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-family: system-ui, -apple-system, sans-serif; font-size: 12.5px; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
-    .es-toolbar select { background: #1e293b; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 4px 8px; font-size: 12px; }
-    .es-toolbar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 600; }
-    .es-btn-print { background: #16a34a; color: #fff; border: 0; border-radius: 8px; padding: 7px 15px; font-weight: 700; cursor: pointer; margin-left: auto; }
-    .es-btn-print:hover { background: #15803d; }
-    .es-paper-root { width: 210mm; max-width: 100%; margin: 14px auto; background: #fff; padding: 13mm 14mm 13mm 16mm; font-size: 12pt; line-height: 1.42; box-shadow: 0 8px 30px rgba(15,23,42,.18); }
-    .es-exam-block { page-break-after: always; break-after: page; padding-bottom: 4mm; }
-    .es-exam-block[data-is-last="1"] { page-break-after: auto; break-after: auto; }
-    .es-duplex-blank { page-break-after: always; break-after: page; height: 268mm; display: flex; align-items: center; justify-content: center; border: 1px dashed #cbd5e1; border-radius: 6px; margin: 4mm 0; }
-    .es-blank-inner { color: #94a3b8; font-style: italic; font-size: 10.5pt; text-align: center; }
 
-    .es-header-grid { display: flex; align-items: stretch; gap: 10px; border-bottom: 1.8px solid #0f172a; padding-bottom: 7px; margin-bottom: 8px; }
-    .es-h-left { flex: 1.05; text-align: center; display: flex; flex-direction: column; justify-content: center; }
-    .es-h-school { font-weight: 700; font-size: 11pt; text-transform: uppercase; letter-spacing: .2px; }
-    .es-h-sub { font-size: 10.5pt; font-weight: 700; margin-top: 2px; }
-    .es-h-rule { width: 72px; height: 1px; background: #0f172a; margin: 4px auto 2px; }
-    .es-h-page-hint { font-size: 9.5pt; font-style: italic; color: #334155; }
-    .es-h-right { flex: 1.45; text-align: center; display: flex; flex-direction: column; justify-content: center; }
+    .es-toolbar { position: sticky; top: 0; z-index: 99; background: #0f172a; color: #f8fafc; padding: 9px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-family: system-ui, -apple-system, sans-serif; font-size: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.28); }
+    .es-toolbar input[type="text"] { background: #1e293b; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+    .es-toolbar select { background: #1e293b; color: #fff; border: 1px solid #475569; border-radius: 6px; padding: 4px 7px; font-size: 12px; }
+    .es-toolbar label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 600; }
+    .es-btn-print { background: #16a34a; color: #fff; border: 0; border-radius: 8px; padding: 7px 14px; font-weight: 700; cursor: pointer; margin-left: auto; }
+    .es-btn-print:hover { background: #15803d; }
+
+    /* Vung tam an de KaTeX render xong truoc khi dan trang A4 thuc */
+    #esMathRoot { position: fixed; left: -99999px; top: 0; width: 179mm; visibility: hidden; pointer-events: none; }
+
+    #esPagesOutput { display: flex; flex-direction: column; align-items: center; padding: 14px 0 28px; gap: 14px; font-size: 12pt; line-height: 1.4; }
+    .es-a4-page { width: 210mm; height: 297mm; background: #fff; padding: 13mm 15mm 19mm 16mm; position: relative; overflow: hidden; box-shadow: 0 8px 26px rgba(15,23,42,.2); page-break-after: always; break-after: page; }
+    .es-a4-page.es-last-page { page-break-after: auto; break-after: auto; }
+    .es-a4-body { width: 100%; height: 265mm; overflow: hidden; }
+    .es-a4-footer { position: absolute; left: 16mm; right: 15mm; bottom: 8mm; border-top: 0.75pt solid #94a3b8; padding-top: 4px; display: flex; justify-content: space-between; align-items: center; font-size: 9.5pt; color: #334155; }
+    .es-ft-right { color: #0f172a; }
+
+    .es-duplex-blank { display: flex; align-items: center; justify-content: center; }
+    .es-blank-box { text-align: center; color: #94a3b8; font-style: italic; font-size: 11pt; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 18px 24px; }
+    .es-blank-box span { font-size: 9.5pt; }
+
+    .es-header-grid { display: flex; align-items: stretch; gap: 10px; border-bottom: 1.6pt solid #0f172a; padding-bottom: 6px; margin-bottom: 7px; }
+    .es-h-left { flex: 1.1; text-align: center; display: flex; flex-direction: column; justify-content: center; }
+    .es-h-auth { font-size: 9.8pt; font-weight: 600; text-transform: uppercase; letter-spacing: .15px; color: #1e293b; }
+    .es-h-school { font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin-top: 1px; color: #0f172a; }
+    .es-h-rule { width: 78px; height: 1px; background: #0f172a; margin: 3px auto; }
+    .es-h-official { font-size: 9.5pt; font-weight: 700; letter-spacing: .3px; }
+    .es-h-page-hint { font-size: 9pt; font-style: italic; color: #334155; margin-top: 1px; }
+
+    .es-h-right { flex: 1.35; text-align: center; display: flex; flex-direction: column; justify-content: center; }
     .es-h-title { font-weight: 800; font-size: 11.5pt; text-transform: uppercase; }
-    .es-h-meta { font-size: 11pt; margin-top: 2px; }
-    .es-h-dur { font-size: 10pt; margin-top: 2px; color: #1e293b; }
-    .es-code-box { min-width: 78px; border: 2px solid #0f172a; border-radius: 6px; padding: 4px 10px; text-align: center; display: flex; flex-direction: column; justify-content: center; background: #f8fafc; }
-    .es-code-lbl { font-size: 8.5pt; font-weight: 700; letter-spacing: .6px; color: #334155; }
+    .es-h-meta { font-size: 10.8pt; margin-top: 2px; }
+    .es-h-dur { font-size: 9.8pt; margin-top: 2px; color: #1e293b; }
+
+    .es-code-box { min-width: 74px; border: 1.8pt solid #0f172a; border-radius: 6px; padding: 4px 9px; text-align: center; display: flex; flex-direction: column; justify-content: center; background: #f8fafc; }
+    .es-code-lbl { font-size: 8.5pt; font-weight: 700; letter-spacing: .5px; color: #334155; }
     .es-code-num { font-size: 15pt; font-weight: 800; line-height: 1.1; color: #0f172a; }
 
-    .es-student-strip { display: flex; gap: 14px; align-items: baseline; margin: 6px 0 10px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 11pt; background: #fcfcfd; }
+    .es-student-strip { display: flex; gap: 12px; align-items: baseline; margin: 5px 0 9px; padding: 4px 8px; border: 0.8pt solid #94a3b8; border-radius: 5px; font-size: 10.8pt; background: #fcfcfd; }
     .es-st-field { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
-    .es-line { flex: 1; border-bottom: 1px dotted #475569; height: 12px; min-width: 30px; }
+    .es-line { flex: 1; border-bottom: 1px dotted #475569; height: 11px; min-width: 28px; }
 
-    .es-part-hd { font-weight: 800; font-size: 11pt; text-transform: uppercase; margin: 11px 0 6px; padding: 3px 8px; background: #f1f5f9; border-left: 3.5px solid #0f172a; }
-    .es-part-sub { font-weight: 400; font-style: italic; text-transform: none; font-size: 10pt; color: #334155; }
-    .es-q-item { margin-bottom: 8px; page-break-inside: avoid; break-inside: avoid; }
+    .es-part-hd { font-weight: 800; font-size: 10.8pt; text-transform: uppercase; margin: 9px 0 5px; padding: 3px 8px; background: #f1f5f9; border-left: 3pt solid #0f172a; }
+    .es-part-sub { font-weight: 400; font-style: italic; text-transform: none; font-size: 9.8pt; color: #334155; }
+
+    .es-q-item { margin-bottom: 7px; }
     .es-q-stem { text-align: justify; }
     .es-q-no { font-weight: 800; }
-    .es-q-stem img, .es-opt-val img, .es-tf-val img { max-width: 100%; height: auto; display: inline-block; vertical-align: middle; margin: 4px 0; }
+    .es-q-stem img, .es-opt-val img, .es-tf-val img { max-width: 100%; height: auto; display: inline-block; vertical-align: middle; margin: 3px 0; }
     .es-q-stem p, .es-opt-val p, .es-tf-val p { margin: 2px 0; display: inline; }
 
-    .es-opts-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 10px; margin-top: 4px; padding-left: 10px; }
-    .es-opts-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin-top: 4px; padding-left: 10px; }
-    .es-opts-1 { display: grid; grid-template-columns: 1fr; gap: 4px; margin-top: 4px; padding-left: 10px; }
+    .es-opts-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 10px; margin-top: 3px; padding-left: 10px; }
+    .es-opts-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 16px; margin-top: 3px; padding-left: 10px; }
+    .es-opts-1 { display: grid; grid-template-columns: 1fr; gap: 3px; margin-top: 3px; padding-left: 10px; }
     .es-opt, .es-tf-item { display: flex; align-items: baseline; gap: 5px; }
     .es-opt-lbl, .es-tf-lbl { font-weight: 700; flex-shrink: 0; }
-    .es-tf-list { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; padding-left: 14px; }
-    .es-short-line { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; padding-left: 12px; font-style: italic; font-size: 11pt; }
+    .es-tf-list { display: flex; flex-direction: column; gap: 3px; margin-top: 3px; padding-left: 14px; }
+    .es-short-line { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; padding-left: 12px; font-style: italic; font-size: 10.8pt; }
     .es-dots { width: 170px; border-bottom: 1px dotted #334155; display: inline-block; }
-    .es-exam-end { text-align: center; font-weight: 700; margin-top: 12px; font-size: 10.5pt; letter-spacing: .5px; color: #1e293b; }
+    .es-exam-end { text-align: center; font-weight: 700; margin-top: 10px; font-size: 10.5pt; letter-spacing: .5px; color: #1e293b; }
 
-    .katex { font-size: 1.04em; }
+    .katex { font-size: 1.02em; }
     @media print {
       body { background: #fff; }
-      .es-toolbar { display: none !important; }
-      .es-paper-root { width: auto; max-width: none; margin: 0; padding: 0; box-shadow: none; }
-      .es-duplex-blank { border: none; margin: 0; height: 264mm; }
+      .es-toolbar, #esMathRoot { display: none !important; }
+      #esPagesOutput { padding: 0; gap: 0; display: block; }
+      .es-a4-page { margin: 0; box-shadow: none; width: 210mm; height: 297mm; }
+      .es-blank-box { border: none; color: #cbd5e1; }
       .es-part-hd, .es-code-box, .es-student-strip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style></head><body>
   <div class="es-toolbar">
-    <span>🖨️ <b>${codes.length} mã đề chuẩn A4</b></span>
-    <span id="esMathStatus" style="color:#93c5fd">⏳ Đang dựng công thức Toán...</span>
-    <label>Cỡ chữ:
-      <select id="esSelFontSize">
-        <option value="11pt">11pt (gọn)</option>
-        <option value="12pt" selected>12pt (chuẩn)</option>
-        <option value="13pt">13pt (to rõ)</option>
-      </select>
-    </label>
-    <label>Giãn dòng:
-      <select id="esSelLineHeight">
-        <option value="1.32">1.32 (tiết kiệm giấy)</option>
-        <option value="1.42" selected>1.42 (chuẩn)</option>
-        <option value="1.55">1.55 (thoáng)</option>
-      </select>
-    </label>
-    <label><input id="esToggleDuplex" type="checkbox" ${duplexPad ? "checked" : ""} /> Đệm trang in 2 mặt</label>
+    <span>🖨️ <b>In A4 chuyên nghiệp</b></span>
+    <span id="esMathStatus" style="color:#93c5fd">⏳ Đang dựng KaTeX...</span>
+    <input id="esInpAuth" type="text" value="${esc(managingAuth)}" placeholder="Cấp quản lý trực tiếp" style="width:185px" title="Cấp quản lý trực tiếp (lấy từ Quản trị hệ thống)" />
+    <input id="esInpSchool" type="text" value="${esc(schoolName)}" placeholder="Tên trường đầy đủ" style="width:195px" title="Tên trường đầy đủ (lấy từ Quản trị hệ thống)" />
+    <select id="esSelFontSize" title="Cỡ chữ">
+      <option value="11pt">11pt</option>
+      <option value="12pt" selected>12pt</option>
+      <option value="13pt">13pt</option>
+    </select>
+    <select id="esSelLineHeight" title="Giãn dòng">
+      <option value="1.32">Giãn 1.32</option>
+      <option value="1.4" selected>Giãn 1.40</option>
+      <option value="1.52">Giãn 1.52</option>
+    </select>
+    <label><input id="esToggleDuplex" type="checkbox" ${duplexPad ? "checked" : ""} /> Đệm in 2 mặt</label>
     <span id="esDuplexInfo" style="color:#86efac"></span>
     <button type="button" class="es-btn-print" onclick="window.print()">🖨️ In / Lưu PDF ngay (Ctrl+P)</button>
   </div>
-  <main class="es-paper-root" id="esPrintContent">${sectionsHtml}</main>
-  ${buildKatexBootScript(duplexJs)}
+  <div id="esMathRoot">${stagingExamsHtml}</div>
+  <main id="esPagesOutput"></main>
+  ${buildSafeKatexInitBlock(paginatorJs)}
   </body></html>`);
   win.document.close();
   return { ok: true, count: codes.length };
@@ -410,7 +524,10 @@ export function printEssayRubricPdf(exportData, opts = {}) {
   }
 
   const subName = SUB_NAMES[String(exportData.subject_code || "").toUpperCase()] || exportData.subject_code || "";
-  const schoolName = exportData.school_name || "TRƯỜNG PHỔ THÔNG";
+  const rawSchool = String(exportData.school_name || "").trim();
+  const schoolName = (rawSchool && !isUuidLike(rawSchool)) ? rawSchool : "TRƯỜNG PHỔ THÔNG";
+  const managingAuth = resolveManagingAuthority(exportData);
+
   const rowsHtml = Array.from(essayMap.values()).map((entry, i) => {
     const q = entry.q;
     const rub = q.structured_rubric;
@@ -459,7 +576,7 @@ export function printEssayRubricPdf(exportData, opts = {}) {
     .es-rub-tbl th, .es-rub-tbl td { border: 1px solid #475569; padding: 6px 9px; vertical-align: top; }
     .es-rub-tbl th { background: #f1f5f9; text-align: center; }
     .es-hdg-box { margin-top: 5px; padding: 7px 10px; background: #f8fafc; border-left: 3.5px solid #2563eb; border-radius: 4px; }
-    .katex { font-size: 1.04em; }
+    .katex { font-size: 1.02em; }
     @media print {
       body { background: #fff; }
       .es-toolbar { display: none !important; }
@@ -472,15 +589,16 @@ export function printEssayRubricPdf(exportData, opts = {}) {
     <span id="esMathStatus" style="color:#93c5fd">⏳ Đang dựng công thức Toán...</span>
     <button type="button" onclick="window.print()">🖨️ In / Lưu PDF ngay (Ctrl+P)</button>
   </div>
-  <main class="es-wrap" id="esPrintContent">
+  <main class="es-wrap" id="esMathRoot">
     <div class="es-doc-head">
-      <div style="font-size:11pt;font-weight:700;text-transform:uppercase">${esc(schoolName)}</div>
-      <div style="font-weight:800;font-size:13.5pt;text-transform:uppercase;margin-top:2px">HƯỚNG DẪN CHẤM &amp; BIỂU ĐIỂM TỰ LUẬN</div>
+      <div style="font-size:10pt;font-weight:600;text-transform:uppercase">${esc(managingAuth)}</div>
+      <div style="font-size:11pt;font-weight:800;text-transform:uppercase">${esc(schoolName)}</div>
+      <div style="font-weight:800;font-size:13.5pt;text-transform:uppercase;margin-top:4px">HƯỚNG DẪN CHẤM &amp; BIỂU ĐIỂM TỰ LUẬN</div>
       <div style="margin-top:2px">${esc(exportData.title || "")} — Môn: <b>${esc(subName)}</b>${exportData.grade ? (" — Khối " + esc(exportData.grade)) : ""}</div>
     </div>
     ${rowsHtml}
   </main>
-  ${buildKatexBootScript("")}
+  ${buildSafeKatexInitBlock("")}
   </body></html>`);
   win.document.close();
   return { ok: true, essays: essayMap.size };

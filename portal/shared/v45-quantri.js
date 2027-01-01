@@ -12,6 +12,7 @@ async function refreshOrgAndBank() {
     const info = infoS.exists() ? infoS.val() : {};
     if ($("inpProvId")) $("inpProvId").value = info.province_id || "";
     if ($("inpWardId")) $("inpWardId").value = info.ward_id || "";
+    if ($("inpManagingAuthority") && !$("inpManagingAuthority").value && info.managing_authority) $("inpManagingAuthority").value = info.managing_authority;
     if ($("inpSchoolId")) $("inpSchoolId").value = info.school_id || "";
     if ($("selSchoolLevel") && info.school_level) $("selSchoolLevel").value = info.school_level;
   } catch {}
@@ -88,6 +89,7 @@ if ($("btnSaveOrgIdentity")) {
     const payload = {
       province_id: ($("inpProvId").value || "").trim().toUpperCase(),
       ward_id: ($("inpWardId").value || "").trim().toUpperCase(),
+      managing_authority: ($("inpManagingAuthority") && $("inpManagingAuthority").value || "").trim(),
       school_id: ($("inpSchoolId").value || "").trim().toUpperCase(),
       school_level: $("selSchoolLevel").value || "TH_THCS",
       updated_at: Date.now()

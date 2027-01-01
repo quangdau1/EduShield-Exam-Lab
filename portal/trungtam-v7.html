@@ -979,7 +979,7 @@
       const grades = Array.isArray(p.grades) && p.grades.length ? p.grades.map(Number).filter(n => n >= 1 && n <= 12).sort((a, b) => a - b) : [6, 7, 8, 9];
       const levels = Array.isArray(p.school_levels) && p.school_levels.length ? p.school_levels : ["LOWER_SECONDARY"];
       const campuses = Array.isArray(p.campuses) ? p.campuses : [];
-      v90SchoolProfileCache = { school_levels: levels, grades, campuses };
+      v90SchoolProfileCache = { ...v90SchoolProfileCache, school_levels: levels, grades, campuses, school_name: p.school_name || v90SchoolProfileCache.school_name || "", managing_authority: p.managing_authority || v90SchoolProfileCache.managing_authority || "", ward_id: p.ward_id || v90SchoolProfileCache.ward_id || "", prov_id: p.prov_id || v90SchoolProfileCache.prov_id || "" };
 
       // 1) Cap nhat #vGrade theo dung cau hinh Don cap / Lien cap cua truong
       const selGrade = $("vGrade");
@@ -1008,12 +1008,40 @@
       populateGridSlotFilter();
     }
 
-    async function loadSchoolProfileAndCampuses() {
+    async function v90ReadRtdbSchoolMeta() {
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (!fc || !fc.db || !fc.ref || !fc.get) return null;
+        const snap = await fc.get(fc.ref(fc.db, "mobile_school"));
+        if (!snap || !snap.exists()) return null;
+        const val = snap.val() || {};
+        const info = val.info || {};
+        return {
+          school_name: String(val.school_name || info.school_name || "").trim(),
+          managing_authority: String(val.managing_authority || info.managing_authority || "").trim(),
+          ward_id: String(info.ward_id || val.ward_id || "").trim(),
+          prov_id: String(info.prov_id || val.prov_id || "").trim(),
+          academic_year: String(val.academic_year || "").trim()
+        };
+      } catch (_) { return null; }
+    }
+
+        async function loadSchoolProfileAndCampuses() {
       if (!client || !client.jwt) return;
       try {
-        const prof = await client.getMySchoolProfile();
-        if (prof && prof.ok) {
-          applySchoolProfileToUi(prof);
+        const [prof, rtdbMeta] = await Promise.all([
+          client.getMySchoolProfile().catch(() => null),
+          v90ReadRtdbSchoolMeta().catch(() => null)
+        ]);
+        const merged = { ...(prof || {}) };
+        if (rtdbMeta) {
+          if (rtdbMeta.school_name) merged.school_name = rtdbMeta.school_name;
+          if (rtdbMeta.managing_authority) merged.managing_authority = rtdbMeta.managing_authority;
+          if (rtdbMeta.ward_id && !merged.ward_id) merged.ward_id = rtdbMeta.ward_id;
+          if (rtdbMeta.prov_id && !merged.prov_id) merged.prov_id = rtdbMeta.prov_id;
+        }
+        if (prof && prof.ok || rtdbMeta) {
+          applySchoolProfileToUi(merged);
           if (typeof loadBankUnitsAndMeta === "function") loadBankUnitsAndMeta();
           if (typeof updatePreSealSummary === "function") updatePreSealSummary();
         }
@@ -1443,6 +1471,14 @@
         showAlert("⏳ Đang giải mã gói đề Word & ghi nhật ký kiểm toán Hội đồng...", "ok");
         const data = await client.exportVaultPaper(vid, sh, exportType);
         const mod = await import("./shared/paper-export-v90.js");
+        const rtdbNow = (!v90SchoolProfileCache.school_name || !v90SchoolProfileCache.managing_authority) ? await v90ReadRtdbSchoolMeta() : null;
+        const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        const bestName = (rtdbNow && rtdbNow.school_name) || v90SchoolProfileCache.school_name || (data.school_name && !uuidRe.test(String(data.school_name).trim()) ? data.school_name : "");
+        data.school_name = bestName || "TRƯỜNG PHỔ THÔNG";
+        data.managing_authority = (rtdbNow && rtdbNow.managing_authority) || v90SchoolProfileCache.managing_authority || data.managing_authority || "";
+        data.ward_id = (rtdbNow && rtdbNow.ward_id) || v90SchoolProfileCache.ward_id || data.ward_id || "";
+        data.prov_id = (rtdbNow && rtdbNow.prov_id) || v90SchoolProfileCache.prov_id || data.prov_id || "";
+        data.school_levels = (Array.isArray(v90SchoolProfileCache.school_levels) && v90SchoolProfileCache.school_levels.length) ? v90SchoolProfileCache.school_levels : (data.school_levels || []);
         const selectedCodes = parsePaperCodeRange($("v90PaperCodeRange") && $("v90PaperCodeRange").value, data.codes);
         if (selectedCodes && !selectedCodes.length) {
           showAlert("Dải mã đề bạn nhập không khớp mã nào trong Ca " + sh + ".", "warn");

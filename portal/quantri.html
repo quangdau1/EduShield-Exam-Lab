@@ -60,6 +60,7 @@
           <div class="form-grid" style="align-items:end">
             <div><label for="inpProvId">Mã Sở / Tỉnh-TP</label><input id="inpProvId" type="text" placeholder="VD: HP" /></div>
             <div><label for="inpWardId">Mã Xã / Phường</label><input id="inpWardId" type="text" placeholder="VD: NAMHAI" /></div>
+      <div><label for="inpManagingAuthority">Cấp quản lý trực tiếp (in tiêu đề đề thi)</label><input id="inpManagingAuthority" type="text" placeholder="VD: UBND PHƯỜNG NAM HẢI hoặc SỞ GD&ĐT HẢI PHÒNG" /></div>
             <div><label for="inpSchoolId">Mã Trường</label><input id="inpSchoolId" type="text" placeholder="VD: THCS_NAMHAI" /></div>
             <div>
               <label for="selSchoolLevel">Cấp học</label>
@@ -351,6 +352,7 @@
       const snap = await get(ref(db, "mobile_school"));
       schoolData = snap.exists() ? snap.val() : { school_name: "", academic_year: "2026-2027", classes: {}, subjects: {} };
       $("inpSchoolName").value = schoolData.school_name || "";
+    if ($("inpManagingAuthority")) $("inpManagingAuthority").value = schoolData.managing_authority || "";
       $("inpYear").value = schoolData.academic_year || "2026-2027";
 
       const clsObj = schoolData.classes || {};
@@ -511,7 +513,8 @@
     $("btnSaveSchoolMeta").addEventListener("click", async () => {
       const school_name = $("inpSchoolName").value.trim();
       const academic_year = $("inpYear").value.trim();
-      await update(ref(db, "mobile_school"), { school_name, academic_year });
+      const managing_authority = ($("inpManagingAuthority") && $("inpManagingAuthority").value || "").trim();
+    await update(ref(db, "mobile_school"), { school_name, academic_year, managing_authority });
       await writeAuditLog(currentUser, "UPDATE_SCHOOL_META", `${school_name} (${academic_year})`);
       showMsg("Đã lưu thông tin trường học.", "ok");
     });

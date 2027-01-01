@@ -2382,11 +2382,28 @@ export function createCloudCoreServer({
           exam_codes: enrichedCodes.map(x => x.exam_code)
         });
 
+        let realSchoolName = ctx.school_name || "";
+        let schoolLevelsPaper = [];
+        let wardIdPaper = ctx.ward_id || "";
+        let provIdPaper = ctx.prov_id || "";
+        try {
+          const allSchoolsForPaper = await platformService.listSchools();
+          const schObj = (Array.isArray(allSchoolsForPaper) ? allSchoolsForPaper : []).find(s => s.school_id === (vault.school_id || ctx.school_id));
+          if (schObj) {
+            if (schObj.school_name) realSchoolName = schObj.school_name;
+            if (Array.isArray(schObj.school_levels)) schoolLevelsPaper = schObj.school_levels;
+            if (schObj.ward_id) wardIdPaper = schObj.ward_id;
+            if (schObj.prov_id) provIdPaper = schObj.prov_id;
+          }
+        } catch (_) {}
         return sendJson(200, {
           ok: true,
           vault_id: vaultId,
           title: vault.title || vaultId,
-          school_name: ctx.school_name || ctx.school_id || "Hội đồng thi",
+          school_name: realSchoolName || "",
+          school_levels: schoolLevelsPaper,
+          ward_id: wardIdPaper,
+          prov_id: provIdPaper,
           subject_code: (vault.policy_snapshot && vault.policy_snapshot.subject_code) || vault.subject_code || "",
           grade: (vault.policy_snapshot && vault.policy_snapshot.grade) || vault.grade || "",
           duration_min: Number((vault.policy_snapshot && vault.policy_snapshot.duration_min) || 45),
