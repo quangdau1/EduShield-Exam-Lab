@@ -767,10 +767,95 @@ export async function parseRawText(rawText, fileName = "VanBan_DanTrucTiep.txt",
   return { fileName, questions, summary: buildSummary(questions) };
 }
 
+async function inflateRawNative(u8) {
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("Trình duyệt không hỗ trợ giải nén tệp .docx (cần Chrome/Edge mới).");
+  }
+  const ds = new DecompressionStream("deflate-raw");
+  const writer = ds.writable.getWriter();
+  writer.write(u8);
+  writer.close();
+  const out = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(out);
+}
+
+function uint8ToBase64Native(u8) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < u8.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+  }
+  if (typeof btoa === "function") return btoa(bin);
+  if (typeof Buffer !== "undefined") return Buffer.from(u8).toString("base64");
+  return "";
+}
+
+export async function loadDocxZipFallback(arrayBuf) {
+  const buf = new Uint8Array(arrayBuf);
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  let eocd = -1;
+  for (let i = Math.max(0, buf.length - 65557); i <= buf.length - 22; i++) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("Tệp không phải định dạng Word (.docx) hợp lệ.");
+  const cdSize = dv.getUint32(eocd + 12, true);
+  const cdOffset = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder("utf-8");
+  const entries = new Map();
+  let ptr = cdOffset;
+  const end = cdOffset + cdSize;
+  while (ptr < end && ptr + 46 <= buf.length) {
+    if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+    const compMethod = dv.getUint16(ptr + 10, true);
+    const compSize = dv.getUint32(ptr + 20, true);
+    const nameLen = dv.getUint16(ptr + 28, true);
+    const extraLen = dv.getUint16(ptr + 30, true);
+    const commentLen = dv.getUint16(ptr + 32, true);
+    const localOff = dv.getUint32(ptr + 42, true);
+    const name = dec.decode(buf.subarray(ptr + 46, ptr + 46 + nameLen)).replace(/^\/+/, "");
+    entries.set(name, { compMethod, compSize, localOff });
+    ptr += 46 + nameLen + extraLen + commentLen;
+  }
+  const cache = new Map();
+  async function readEntryBytes(name) {
+    if (cache.has(name)) return cache.get(name);
+    const e = entries.get(name);
+    if (!e) return null;
+    const lNameLen = dv.getUint16(e.localOff + 26, true);
+    const lExtraLen = dv.getUint16(e.localOff + 28, true);
+    const dataStart = e.localOff + 30 + lNameLen + lExtraLen;
+    const slice = buf.subarray(dataStart, dataStart + e.compSize);
+    let raw;
+    if (e.compMethod === 0) raw = new Uint8Array(slice);
+    else if (e.compMethod === 8) raw = await inflateRawNative(slice);
+    else throw new Error("Phương thức nén ZIP (" + e.compMethod + ") không được hỗ trợ.");
+    cache.set(name, raw);
+    return raw;
+  }
+  return {
+    file(filePath) {
+      const clean = String(filePath || "").replace(/^\/+/, "");
+      if (!entries.has(clean)) return null;
+      return {
+        async async(type) {
+          const bytes = await readEntryBytes(clean);
+          if (!bytes) return null;
+          if (type === "string") return dec.decode(bytes);
+          if (type === "uint8array") return bytes;
+          if (type === "base64") return uint8ToBase64Native(bytes);
+          if (type === "arraybuffer") return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          return bytes;
+        }
+      };
+    }
+  };
+}
+
 export async function parseDocxFile(file, fallbackPolicy = "auto") {
-  if (!window.JSZip) throw new Error("Thiếu thư viện JSZip để đọc tệp .docx.");
   const arrayBuf = await file.arrayBuffer();
-  const zip = await window.JSZip.loadAsync(arrayBuf);
+  const zip = (typeof window !== "undefined" && window.JSZip)
+    ? await window.JSZip.loadAsync(arrayBuf)
+    : await loadDocxZipFallback(arrayBuf);
 
   const docFile = zip.file("word/document.xml");
   if (!docFile) throw new Error("Tệp không phải định dạng Word (.docx) hợp lệ.");
