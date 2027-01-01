@@ -1,3 +1,51 @@
+
+const ABOVE_VD_TAGS = new Set(["VD", "VDC", "PT", "TOH", "DG", "ĐG", "ST"]);
+
+export function normalizeBloomTag(raw, collapseAboveVd = false) {
+  let b = String(raw || "NB").trim().toUpperCase();
+  if (b === "ĐG") b = "DG";
+  if (b === "TOH" || b === "TỔNG HỢP") b = "TOH";
+  if (collapseAboveVd && ABOVE_VD_TAGS.has(b)) return "VD";
+  return b || "NB";
+}
+
+export function stripLeadingQuestionPrefix(html) {
+  return String(html || "").replace(/^(\s*<(?:p|div|span|b|strong)[^>]*>\s*)*(?:Câu|Bài)\s*\d+\s*[:.)-]\s*/i, "$1").trim();
+}
+
+export function normalizeStemForSimilarity(html) {
+  return stripLeadingQuestionPrefix(html)
+    .replace(/<[^>]+>/g, " ")
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/\d+(?:[.,]\d+)?/g, " # ")
+    .replace(/\b[xyzabcmnpqk]\b/g, " v ")
+    .replace(/[^\p{L}#\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function calcStemSimilarity(htmlA, htmlB) {
+  const a = normalizeStemForSimilarity(htmlA);
+  const b = normalizeStemForSimilarity(htmlB);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const tokA = a.split(" ").filter(Boolean);
+  const tokB = b.split(" ").filter(Boolean);
+  const makeShingles = (toks) => {
+    const s = new Set();
+    if (toks.length <= 2) { toks.forEach(t => s.add(t)); return s; }
+    for (let i = 0; i < toks.length - 1; i++) s.add(toks[i] + " " + toks[i + 1]);
+    return s;
+  };
+  const sA = makeShingles(tokA);
+  const sB = makeShingles(tokB);
+  let inter = 0;
+  for (const x of sA) if (sB.has(x)) inter++;
+  const union = sA.size + sB.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
 import {
   buildQuestionSimProfile,
   areVariantSiblings
@@ -54,7 +102,7 @@ function cellMatches(bundle, cell) {
   if (cell.grade && Number(m.grade) !== Number(cell.grade)) return false;
   if (cell.subject_code && m.subject_code !== String(cell.subject_code).toUpperCase()) return false;
   if (cell.q_type && m.q_type !== String(cell.q_type).toLowerCase()) return false;
-  if (cell.bloom && String((m.taxonomy_tags && m.taxonomy_tags.bloom) || "").toUpperCase() !== String(cell.bloom).toUpperCase()) return false;
+    if (cell.bloom && normalizeBloomTag(bundle.meta && bundle.meta.taxonomy_tags && bundle.meta.taxonomy_tags.bloom, Boolean(cell.collapse_above_vd)) !== normalizeBloomTag(cell.bloom, Boolean(cell.collapse_above_vd))) return false;
   if (cell.lesson && !(m.folder_path || []).includes(cell.lesson)) return false;
   if (cell.stimulus_only && !m.stimulus_id) return false;
     if (cell.knowledge_unit && cell.knowledge_unit !== "__ALL__") {
@@ -352,4 +400,171 @@ export function assembleDirectWordPacks({
     }],
     reserve: null
   };
+}
+
+export function assembleDirectWordMatrixMix({
+  fileGroups = [],
+  matrixCells = [],
+  shiftCount = 1,
+  codesPerShift = 2,
+  includeReserve = false,
+  collapseAboveVd = false,
+  similarityThreshold = 0.75,
+  linkSameOrderAcrossFiles = false,
+  shuffleQuestions = true,
+  shuffleOptions = true,
+  seed = Date.now()
+}) {
+  const allEntries = [];
+  for (const fg of fileGroups) {
+    const fIdx = Number(fg.file_index || 0);
+    for (const b of (fg.bundles || [])) {
+      const qType = String((b.meta && b.meta.q_type) || "mc").toLowerCase();
+      const rawBloom = (b.meta && b.meta.taxonomy_tags && b.meta.taxonomy_tags.bloom) || "NB";
+      const origQNo = Number((b.meta && b.meta.taxonomy_tags && b.meta.taxonomy_tags.orig_q_no) || 0);
+      allEntries.push({
+        file_index: fIdx,
+        file_name: fg.file_name || ("De_" + (fIdx + 1)),
+        q_type: qType,
+        bloom_raw: normalizeBloomTag(rawBloom, false),
+        bloom_eff: normalizeBloomTag(rawBloom, collapseAboveVd),
+        orig_q_no: origQNo,
+        bundle: b
+      });
+    }
+  }
+  if (!allEntries.length) return { ok: false, error: "EMPTY_WORD_QUESTIONS" };
+
+  // Xay dung do thi xung dot cau tuong tu nhau giua cac de goc
+  const conflictMap = new Map();
+  const addConflict = (id1, id2) => {
+    if (id1 === id2) return;
+    if (!conflictMap.has(id1)) conflictMap.set(id1, new Set());
+    if (!conflictMap.has(id2)) conflictMap.set(id2, new Set());
+    conflictMap.get(id1).add(id2);
+    conflictMap.get(id2).add(id1);
+  };
+  let similarPairsCount = 0;
+  for (let i = 0; i < allEntries.length; i++) {
+    for (let j = i + 1; j < allEntries.length; j++) {
+      const e1 = allEntries[i];
+      const e2 = allEntries[j];
+      const id1 = e1.bundle.meta.id;
+      const id2 = e2.bundle.meta.id;
+      let isSim = false;
+      if (linkSameOrderAcrossFiles && e1.file_index !== e2.file_index && e1.orig_q_no > 0 && e1.orig_q_no === e2.orig_q_no) {
+        isSim = true;
+      } else {
+        const sim = calcStemSimilarity(e1.bundle.content.stem_html, e2.bundle.content.stem_html);
+        if (sim >= Number(similarityThreshold || 0.75)) isSim = true;
+      }
+      if (isSim) {
+        addConflict(id1, id2);
+        similarPairsCount++;
+      }
+    }
+  }
+
+  const activeCells = (matrixCells || []).filter(c => Number(c.count || 0) > 0);
+  if (!activeCells.length) return { ok: false, error: "EMPTY_WORD_MATRIX_CELLS" };
+
+  const rng = mulberry32(Number(seed) >>> 0);
+  const totalPacks = Math.max(1, Number(shiftCount || 1)) + (includeReserve ? 1 : 0);
+  const shifts = [];
+
+  function pickOneCodeQuestions(localRng) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const chosen = [];
+      const chosenIds = new Set();
+      const blockedIds = new Set();
+      let failedCell = null;
+
+      for (const cell of activeCells) {
+        const need = Number(cell.count || 0);
+        const targetFile = cell.file_index !== undefined && cell.file_index !== null && cell.file_index !== "__ALL__" ? Number(cell.file_index) : null;
+        const targetType = String(cell.q_type || "mc").toLowerCase();
+        const targetBloom = normalizeBloomTag(cell.bloom || "NB", Boolean(collapseAboveVd || cell.collapse_above_vd));
+
+        const pool = allEntries.filter(e => {
+          if (targetFile !== null && e.file_index !== targetFile) return false;
+          if (e.q_type !== targetType) return false;
+          const eBloom = normalizeBloomTag(e.bloom_raw, Boolean(collapseAboveVd || cell.collapse_above_vd));
+          if (eBloom !== targetBloom) return false;
+          const qid = e.bundle.meta.id;
+          if (chosenIds.has(qid) || blockedIds.has(qid)) return false;
+          return true;
+        });
+
+        const shuffledPool = seededShuffle(pool, localRng);
+        let pickedForCell = 0;
+        for (const cand of shuffledPool) {
+          if (pickedForCell >= need) break;
+          const qid = cand.bundle.meta.id;
+          if (chosenIds.has(qid) || blockedIds.has(qid)) continue;
+          chosen.push(cand.bundle);
+          chosenIds.add(qid);
+          const conf = conflictMap.get(qid);
+          if (conf) for (const cid of conf) blockedIds.add(cid);
+          pickedForCell++;
+        }
+        if (pickedForCell < need) {
+          failedCell = { ...cell, available_non_similar: pickedForCell };
+          break;
+        }
+      }
+      if (!failedCell) return { ok: true, picked: chosen };
+    }
+    return { ok: false, error: "INSUFFICIENT_NON_SIMILAR_WORD_QUESTIONS" };
+  }
+
+  for (let s = 1; s <= totalPacks; s++) {
+    const isReserve = Boolean(includeReserve && s === totalPacks);
+    const codes = [];
+    const shiftQIds = new Set();
+    let totalSec = 0;
+
+    for (let c = 1; c <= Math.max(1, Number(codesPerShift || 2)); c++) {
+      const codeName = isReserve ? `R0${c}` : `${s}0${c}`;
+      const pickRes = pickOneCodeQuestions(rng);
+      if (!pickRes.ok) return pickRes;
+
+      const ordered = shuffleQuestions ? shufflePreservingStimulusBlocks(pickRes.picked, rng) : pickRes.picked;
+      const questions = ordered.map((b, idx) => {
+        shiftQIds.add(b.meta.id);
+        totalSec += Number(b.meta.estimated_sec || 90);
+        const q = {
+          order: idx + 1,
+          question_id: b.meta.id,
+          rev: b.meta.verified_rev || 1,
+          q_type: b.meta.q_type,
+          subject_code: b.meta.subject_code,
+          folder_path: b.meta.folder_path,
+          taxonomy_tags: b.meta.taxonomy_tags,
+          stimulus_id: b.meta.stimulus_id || null,
+          stimulus_order: Number(b.meta.stimulus_order || 0),
+          variant_group_id: b.meta.variant_group_id || null,
+          stem_html: stripLeadingQuestionPrefix(b.content.stem_html),
+          options_json: sanitizeStudentOptions(b.meta.q_type, b.content.options_json)
+        };
+        let option_perm = null;
+        if (shuffleOptions && q.q_type === "mc" && Array.isArray(q.options_json) && q.options_json.length > 1) {
+          const idxs = q.options_json.map((_, i) => i);
+          option_perm = seededShuffle(idxs, rng);
+          q.options_json = option_perm.map(origIdx => q.options_json[origIdx]);
+        }
+        return { ...q, option_perm };
+      });
+      codes.push({ exam_code: codeName, questions });
+    }
+    shifts.push({
+      shift_no: isReserve ? 0 : s,
+      is_reserve: isReserve,
+      codes,
+      question_ids: Array.from(shiftQIds),
+      total_estimated_sec: Math.round(totalSec / Math.max(1, codes.length)),
+      avg_empirical_p: 0.65
+    });
+  }
+
+  return { ok: true, shifts, similar_pairs_detected: similarPairsCount };
 }
