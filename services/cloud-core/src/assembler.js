@@ -285,8 +285,9 @@ export function assembleMultiShiftVaults({
     for (const b of res.picked) priorShiftUsedIds.add(b.meta.id);
 
     const codes = [];
-    for (let c = 1; c <= Math.max(1, Number(codesPerShift)); c++) {
-      const codeName = isReserve ? `R0${c}` : `${s}0${c}`;
+    for (let c = 1; c <= Math.max(1, Math.min(60, Number(codesPerShift || 2))); c++) {
+      const pad2 = String(c).padStart(2, "0");
+      const codeName = isReserve ? `R${pad2}` : `${s}${pad2}`;
       const orderedBundles = shufflePreservingStimulusBlocks(res.picked, rng);
       const shuffledQs = orderedBundles.map((b, idx) => {
         const q = {
@@ -352,9 +353,9 @@ export function assembleDirectWordPacks({
   const rng = mulberry32(Number(seed) >>> 0);
   const totalSec = bundles.reduce((s, b) => s + Number(b.meta?.estimated_sec || 90), 0);
   const codes = [];
-  const codeCount = Math.max(1, Math.min(24, Number(codesPerShift || 2)));
+  const codeCount = Math.max(1, Math.min(60, Number(codesPerShift || 2)));
   for (let c = 1; c <= codeCount; c++) {
-    const codeName = `10${c}`;
+    const codeName = `1${String(c).padStart(2, "0")}`;
     const orderedBundles = shuffleQuestions ? shufflePreservingStimulusBlocks(bundles, rng) : bundles.slice();
     const shuffledQs = orderedBundles.map((b, idx) => {
       const q = {
@@ -536,8 +537,9 @@ export function assembleDirectWordMatrixMix({
     const shiftQIds = new Set();
     let totalSec = 0;
 
-    for (let c = 1; c <= Math.max(1, Number(codesPerShift || 2)); c++) {
-      const codeName = isReserve ? `R0${c}` : `${s}0${c}`;
+    for (let c = 1; c <= Math.max(1, Math.min(60, Number(codesPerShift || 2))); c++) {
+      const pad2 = String(c).padStart(2, "0");
+      const codeName = isReserve ? `R${pad2}` : `${s}${pad2}`;
       const pickRes = pickOneCodeQuestions(rng);
       if (!pickRes.ok) return pickRes;
 

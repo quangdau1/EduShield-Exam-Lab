@@ -192,6 +192,7 @@ export class CloudCoreClient {
   updateQueuePolicy(vaultId, queuePolicy) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/queue-policy`, { queue_policy: queuePolicy }); }
   getQueueStatus(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/queue-status?shift_no=${Number(shiftNo)}`); }
   previewVault(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/preview?shift_no=${shiftNo}`); }
+  exportVaultPaper(vaultId, shiftNo = 1, exportType = "exam_pdf") { return this.rawFetch(this.cloudUrl, "GET", `/v1/vaults/${encodeURIComponent(vaultId)}/paper-export?shift_no=${encodeURIComponent(shiftNo)}&export_type=${encodeURIComponent(exportType)}`); }
   releaseShift(vaultId, shiftNo = 1) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/release-shift`, { shift_no: Number(shiftNo) }); }
   breakGlass(vaultId, shiftNo, reason) { return this.rawFetch(this.cloudUrl, "POST", `/v1/vaults/${encodeURIComponent(vaultId)}/break-glass`, { shift_no: Number(shiftNo), reason }); }
 

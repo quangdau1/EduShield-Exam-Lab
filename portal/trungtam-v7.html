@@ -502,7 +502,7 @@
           </div>
           <div class="v90-field" style="max-width:105px">
             <label for="vCodes">Số mã đề / ca</label>
-            <input id="vCodes" type="number" value="2" min="1" max="8" />
+            <input id="vCodes" type="number" value="2" min="1" max="60" title="Tối đa 60 mã đề/ca (hỗ trợ in giấy song song)" />
           </div>
           <label style="margin:0 0 7px 0;font-size:12.5px;font-weight:700;color:#0f172a"><input id="vReserve" type="checkbox" checked style="width:auto" /> + Bộ đề Dự phòng</label>
           <button id="btnAssembleVault" class="btn btn-primary" style="margin-left:auto;padding:9px 18px;font-size:13.5px">🔐 Xác nhận & Niêm phong Két sắt</button>
@@ -591,6 +591,17 @@
             </div>
             <div style="display:flex;flex-direction:column;gap:5px">
               <button id="btnGridCopyRoomLink" type="button" class="btn btn-outline btn-sm">📋 Chép link Phòng thi</button>
+            </div>
+            <div id="v90PaperExportBar" style="display:none;width:100%;border-top:1px dashed #93c5fd;padding-top:8px;margin-top:4px;gap:6px;flex-wrap:wrap;align-items:center">
+              <span style="font-size:11.5px;font-weight:800;color:#1e40af">🖨️ In giấy song song (chỉ đề Word • có ghi kiểm toán):</span>
+              <input id="v90PaperCodeRange" placeholder="Dải mã (để trống = tất cả, vd: 101-120)" style="width:210px;padding:4px 8px;font-size:11.5px" />
+              <label style="margin:0;font-size:11.5px;font-weight:700;color:#334155;cursor:pointer"><input id="v90PaperDuplexPad" type="checkbox" checked style="width:auto;margin:0 4px 0 0" />Đệm trang in 2 mặt</label>
+              <button id="btnExportWordPdf" type="button" class="btn btn-primary btn-sm" style="padding:4px 10px;font-size:11.5px">🖨️ Bộ mã đề PDF (A4)</button>
+              <button id="btnExportWordXlsx" type="button" class="btn btn-ok btn-sm" style="padding:4px 10px;font-size:11.5px">📊 Đáp án TN (.xlsx)</button>
+              <button id="btnExportWordEssayPdf" type="button" class="btn btn-outline btn-sm" style="padding:4px 10px;font-size:11.5px">📝 HDG Tự luận (PDF)</button>
+            </div>
+            <div id="v90BankPaperLockBadge" style="display:none;width:100%;border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:2px;font-size:11.5px;color:#475569;font-weight:600">
+              🔒 Két sắt từ Ngân hàng câu hỏi — Khóa cứng 100% tính năng xuất đề/đáp án in giấy.
             </div>
           </div>
         </div>
@@ -1202,6 +1213,9 @@
         const svg = miniQr.querySelector("svg");
         if (svg) { svg.style.width = "74px"; svg.style.height = "74px"; }
       }
+      const isWordVault = String((v && v.source_mode) || "").toUpperCase().startsWith("DIRECT_WORD");
+      if ($("v90PaperExportBar")) $("v90PaperExportBar").style.display = isWordVault ? "flex" : "none";
+      if ($("v90BankPaperLockBadge")) $("v90BankPaperLockBadge").style.display = isWordVault ? "none" : "block";
       const nextP = shifts.find(sp => String(sp.state || "").toUpperCase() !== "RELEASED");
       if (nextP && $("actShiftNo")) $("actShiftNo").value = String(nextP.shift_no);
     }
@@ -1409,6 +1423,61 @@
       if ($("v90GridFilterState")) $("v90GridFilterState").value = "__ALL__";
       renderMultiGradeDispatchGrid();
     };
+        function parsePaperCodeRange(rawStr, allCodes) {
+      const txt = String(rawStr || "").trim();
+      if (!txt) return null;
+      const picked = new Set();
+      const avail = (allCodes || []).map(c => String(c.exam_code));
+      for (const part of txt.split(/[,;\s]+/).filter(Boolean)) {
+        const m = part.match(/^([A-Za-z]?)(\d+)\s*-\s*([A-Za-z]?)(\d+)$/);
+        if (m && m[1].toUpperCase() === m[3].toUpperCase()) {
+          const pref = m[1].toUpperCase();
+          const a = Number(m[2]), b = Number(m[4]);
+          const lo = Math.min(a, b), hi = Math.max(a, b);
+          for (const code of avail) {
+            const cm = code.match(/^([A-Za-z]?)(\d+)$/);
+            if (cm && cm[1].toUpperCase() === pref && Number(cm[2]) >= lo && Number(cm[2]) <= hi) picked.add(code);
+          }
+        } else if (avail.includes(part.toUpperCase())) {
+          picked.add(part.toUpperCase());
+        }
+      }
+      return Array.from(picked);
+    }
+
+    async function runVaultPaperExport(exportType) {
+      const vid = currentVaultId || ($("actVaultId") && $("actVaultId").value);
+      if (!vid) { showAlert("Hãy chọn 1 Két sắt lập từ file Word trước.", "warn"); return; }
+      const sh = Math.max(0, Number(($("actShiftNo") && $("actShiftNo").value) || 1));
+      try {
+        showAlert("⏳ Đang giải mã gói đề Word & ghi nhật ký kiểm toán Hội đồng...", "ok");
+        const data = await client.exportVaultPaper(vid, sh, exportType);
+        const mod = await import("./shared/paper-export-v90.js");
+        const selectedCodes = parsePaperCodeRange($("v90PaperCodeRange") && $("v90PaperCodeRange").value, data.codes);
+        if (selectedCodes && !selectedCodes.length) {
+          showAlert("Dải mã đề bạn nhập không khớp mã nào trong Ca " + sh + ".", "warn");
+          return;
+        }
+        if (exportType === "answer_xlsx") {
+          const r = await mod.exportAnswerKeyXlsx(data, { selectedCodes });
+          showAlert(`✅ Đã xuất Bảng đáp án Trắc nghiệm (${r.format.toUpperCase()}: ${r.rows} câu × ${r.codes} mã đề) và ghi nhật ký kiểm toán!`, "ok");
+        } else if (exportType === "essay_rubric_pdf") {
+          const r = mod.printEssayRubricPdf(data, { selectedCodes });
+          showAlert(`✅ Đã mở bản in PDF Hướng dẫn giải & Biểu điểm Tự luận (${r.essays} câu) và ghi nhật ký kiểm toán!`, "ok");
+        } else {
+          const duplexPad = !($("v90PaperDuplexPad") && $("v90PaperDuplexPad").checked === false);
+          const r = mod.printDuplexExamPackPdf(data, { selectedCodes, duplexPad });
+          showAlert(`✅ Đã mở bản in PDF A4 (${r.count} mã đề${duplexPad ? ", có đệm trang in 2 mặt" : ""}) và ghi nhật ký kiểm toán!`, "ok");
+        }
+        refreshTimeline(vid);
+      } catch (e) {
+        showAlert("Không xuất được bản in: " + e.message, "err");
+      }
+    }
+    if ($("btnExportWordPdf")) $("btnExportWordPdf").onclick = () => runVaultPaperExport("exam_pdf");
+    if ($("btnExportWordXlsx")) $("btnExportWordXlsx").onclick = () => runVaultPaperExport("answer_xlsx");
+    if ($("btnExportWordEssayPdf")) $("btnExportWordEssayPdf").onclick = () => runVaultPaperExport("essay_rubric_pdf");
+
     if ($("btnGridCopyRoomLink")) $("btnGridCopyRoomLink").onclick = () => {
       if ($("btnCopyRoomLink")) $("btnCopyRoomLink").click();
     };

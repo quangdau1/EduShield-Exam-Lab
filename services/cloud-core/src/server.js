@@ -711,7 +711,7 @@ export function createCloudCoreServer({
             p.startsWith("/v1/grading/") ||
             p.startsWith("/v1/essays/") ||
             p.startsWith("/v1/analytics/") ||
-            /^\/v1\/vaults\/[^/]+\/(preview|break-glass)/.test(p);
+            /^\/v1\/vaults\/[^/]+\/(preview|break-glass|paper-export)/.test(p);
           const isAllowedProctorRoute =
             p === "/v1/duty/my-status" ||
             p === "/v1/duty/release" ||
@@ -1601,6 +1601,7 @@ export function createCloudCoreServer({
           grade: Number(v.grade || (v.policy_snapshot && v.policy_snapshot.grade) || (v.seal_manifest && v.seal_manifest.grade) || 0) || null,
           subject_code: String(v.subject_code || (v.policy_snapshot && v.policy_snapshot.subject_code) || (v.seal_manifest && v.seal_manifest.subject_code) || "").toUpperCase() || null,
           exam_kind: String(v.exam_kind || (v.policy_snapshot && v.policy_snapshot.exam_kind) || (v.seal_manifest && v.seal_manifest.exam_kind) || "SCHOOL_COMMON_EXAM"),
+          source_mode: String((v.policy_snapshot && v.policy_snapshot.source_mode) || ""),
           source_tier: String(v.source_tier || (v.seal_manifest && v.seal_manifest.source_tier) || ""),
           created_at: v.created_at || (v.seal_manifest && v.seal_manifest.sealed_at) || null,
           shifts: (v.shift_packs || []).map(sp => ({ shift_no: sp.shift_no, state: sp.state })),
@@ -2277,6 +2278,122 @@ export function createCloudCoreServer({
           policy_snapshot: vault.policy_snapshot,
           shifts: shift_packs.map(({ envelope, ...pub }) => pub),
           reserve: reserve_pack ? (({ envelope, ...pub }) => pub)(reserve_pack) : null
+        });
+      }
+
+      // Xuat bo ma de in giay A4 2 mat & Bang dap an (CHI CHO PHEP KET SAT FILE WORD; KHOA CUNG NGAN HANG 100%)
+      if (m === "GET" && /^\/v1\/vaults\/[^/]+\/paper-export$/.test(p)) {
+        const vaultId = p.split("/")[3];
+        if (!hasScope(ctx, "school_admin") && !hasScope(ctx, "exam_board") && !hasScope(ctx, "dept_lead") && !hasScope(ctx, "teacher")) {
+          return sendJson(403, { error: "FORBIDDEN_PAPER_EXPORT" });
+        }
+        const vault = await store.getVault(ctx, vaultId);
+        if (!vault) return sendJson(404, { error: "VAULT_NOT_FOUND" });
+
+        const srcMode = String((vault.policy_snapshot && vault.policy_snapshot.source_mode) || "").toUpperCase();
+        const isDirectWord = srcMode.startsWith("DIRECT_WORD");
+        if (!isDirectWord) {
+          await store.appendAudit(ctx, "VAULT_PAPER_EXPORT_DENIED_BANK", vaultId, { actor_uid: ctx.uid, source_mode: srcMode || "BANK" });
+          return sendJson(403, {
+            error: "BANK_VAULT_PAPER_EXPORT_FORBIDDEN",
+            message: "Tuyệt đối không cho phép xuất đề/đáp án in giấy từ Ngân hàng câu hỏi. Tính năng này chỉ áp dụng cho kỳ thi lập từ file Word."
+          });
+        }
+
+        const shiftNo = Number(url.searchParams.get("shift_no") || 1);
+        const exportType = String(url.searchParams.get("export_type") || "exam_pdf").toLowerCase();
+        const allPacks = [...(vault.shift_packs || []), ...(vault.reserve_pack ? [vault.reserve_pack] : [])];
+        const sp = allPacks.find(x => Number(x.shift_no) === shiftNo);
+        if (!sp) return sendJson(404, { error: "SHIFT_NOT_FOUND" });
+
+        const dec = envelopeDecrypt(ctx.school_id, sp.envelope, masterKey);
+        const rawCodes = Array.isArray(dec && dec.codes) ? dec.codes : [];
+        const letters = ["A", "B", "C", "D", "E", "F"];
+        const bundleCache = new Map();
+
+        const getBundle = async (qid) => {
+          if (bundleCache.has(qid)) return bundleCache.get(qid);
+          const b = await store.getInternalQuestionBundle(ctx, qid);
+          bundleCache.set(qid, b || null);
+          return b || null;
+        };
+
+        const enrichedCodes = [];
+        for (const c of rawCodes) {
+          const qs = Array.isArray(c.clean_questions) ? c.clean_questions : (Array.isArray(c.questions) ? c.questions : []);
+          const permMap = c.option_perms || {};
+          const items = [];
+          for (let i = 0; i < qs.length; i++) {
+            const q = qs[i];
+            const b = await getBundle(q.question_id);
+            const qt = String(q.q_type || (b && b.meta && b.meta.q_type) || "mc").toLowerCase();
+            const ap = (b && b.keys && b.keys.answer_payload) || {};
+            const hdgHtml = (b && b.keys && b.keys.hdg_html) || "";
+            const rubric = (b && b.keys && b.keys.structured_rubric) || null;
+            const optPerm = Array.isArray(q.option_perm) ? q.option_perm : (Array.isArray(permMap[q.question_id]) ? permMap[q.question_id] : null);
+
+            let answerCell = "";
+            if (qt === "mc") {
+              const origIdx = Number(ap.correct_index);
+              let dispIdx = origIdx;
+              if (Array.isArray(optPerm) && Number.isInteger(origIdx)) {
+                const pos = optPerm.indexOf(origIdx);
+                if (pos >= 0) dispIdx = pos;
+              }
+              answerCell = (Number.isInteger(dispIdx) && dispIdx >= 0 && dispIdx < letters.length) ? letters[dispIdx] : "";
+            } else if (qt === "tf") {
+              const arr = Array.isArray(ap.tf_answers) ? ap.tf_answers : [];
+              answerCell = arr.map(v => (v ? "D" : "S")).join("");
+            } else if (qt === "short") {
+              const sv = ap.short_answer != null ? ap.short_answer : (Array.isArray(ap.accepted) && ap.accepted.length ? ap.accepted[0] : "");
+              answerCell = String(sv == null ? "" : sv).trim();
+            }
+
+            items.push({
+              order: Number(q.order || (i + 1)),
+              question_id: q.question_id,
+              q_type: qt,
+              bloom: (q.taxonomy_tags && q.taxonomy_tags.bloom) || "NB",
+              stem_html: q.stem_html || (b && b.content && b.content.stem_html) || "",
+              options_json: Array.isArray(q.options_json) ? q.options_json : ((b && b.content && b.content.options_json) || []),
+              answer_cell: answerCell,
+              hdg_html: hdgHtml,
+              structured_rubric: rubric
+            });
+          }
+          enrichedCodes.push({ exam_code: String(c.exam_code || ""), questions: items });
+        }
+
+        if (!vault.seal_manifest) vault.seal_manifest = {};
+        if (!Array.isArray(vault.seal_manifest.paper_export_audit)) vault.seal_manifest.paper_export_audit = [];
+        vault.seal_manifest.paper_export_audit.push({
+          uid: ctx.uid,
+          at: new Date().toISOString(),
+          shift_no: shiftNo,
+          export_type: exportType,
+          code_count: enrichedCodes.length
+        });
+        await store.saveVault(ctx, vault);
+        await store.appendAudit(ctx, "VAULT_PAPER_EXPORT", vaultId, {
+          actor_uid: ctx.uid,
+          shift_no: shiftNo,
+          export_type: exportType,
+          code_count: enrichedCodes.length,
+          exam_codes: enrichedCodes.map(x => x.exam_code)
+        });
+
+        return sendJson(200, {
+          ok: true,
+          vault_id: vaultId,
+          title: vault.title || vaultId,
+          school_name: ctx.school_name || ctx.school_id || "Hội đồng thi",
+          subject_code: (vault.policy_snapshot && vault.policy_snapshot.subject_code) || vault.subject_code || "",
+          grade: (vault.policy_snapshot && vault.policy_snapshot.grade) || vault.grade || "",
+          duration_min: Number((vault.policy_snapshot && vault.policy_snapshot.duration_min) || 45),
+          shift_no: shiftNo,
+          export_type: exportType,
+          source_mode: srcMode,
+          codes: enrichedCodes
         });
       }
 
