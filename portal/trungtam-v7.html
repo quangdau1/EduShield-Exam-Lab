@@ -360,6 +360,7 @@
             <div class="v90-scale-bar">
               <span id="vMatrixStatus">Đồng bộ trực tiếp cấu trúc từ <b>tab Ngân hàng câu hỏi</b> — bấm <b>Tải tồn kho</b> nếu chưa hiện dữ liệu.</span>
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <label style="margin:0;font-size:12px;font-weight:700;color:#0f766e;cursor:pointer"><input id="vMatrixOnlyNonZero" type="checkbox" style="width:auto" /> Chỉ hiện nhánh có câu (&gt;0)</label>
                 <label style="margin:0;font-size:12px;font-weight:700;color:#1e40af;cursor:pointer"><input id="vMatrixOnlyChecked" type="checkbox" style="width:auto" /> Chỉ hiện mục đã tích</label>
                 <button type="button" id="btnMatrixClearCounts" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11.5px">↺ Đặt lại số 0</button>
                 <span id="vMatrixTotals" style="font-weight:800;color:#0f172a">Tổng: 0 câu</span>
@@ -429,7 +430,8 @@
           <div id="vWordMatrixWrap" style="display:none">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;flex-wrap:wrap">
               <span style="font-size:12px;font-weight:800;color:#334155">🧬 Ma trận bốc câu hỏi từ các Đề gốc Word (mỗi file là 1 đơn vị nguồn)</span>
-              <span id="vWordMatrixTotals" style="font-size:12px;font-weight:800;color:#0f172a">Tổng rút từ Word: 0 câu</span>
+              <label id="vWordShowPerFileWrap" style="margin:0 10px 0 0;font-size:12px;font-weight:700;color:#475569;cursor:pointer"><input id="vWordShowPerFile" type="checkbox" style="width:auto" /> Phân bổ chi tiết từng file</label>
+                <span id="vWordMatrixTotals" style="font-size:12px;font-weight:800;color:#0f172a">Tổng rút từ Word: 0 câu</span>
             </div>
             <div class="v90-mx-wrap">
               <table class="v90-mx-full">
@@ -1079,42 +1081,76 @@
 
     // Dựng cấu trúc Chương -> Bài từ /v1/qbank/tree (tab Ngân hàng) hợp nhất với folder_path thực tế
     function buildUnifiedBankHierarchy() {
-      const chapMap = new Map(); // chap -> Map(fullKu -> { label, count })
-      const ensurePath = (chap, fullKu, leafLabel) => {
-        if (!chapMap.has(chap)) chapMap.set(chap, new Map());
-        const m = chapMap.get(chap);
-        if (!m.has(fullKu)) m.set(fullKu, { label: leafLabel, count: 0 });
-        return m.get(fullKu);
+      const nodeMap = new Map();
+      const ensureNode = (parts) => {
+        let curPath = "";
+        let parentPath = "";
+        for (let i = 0; i < parts.length; i++) {
+          const title = String(parts[i] || "").trim();
+          if (!title) continue;
+          curPath = curPath ? (curPath + " / " + title) : title;
+          if (!nodeMap.has(curPath)) {
+            nodeMap.set(curPath, {
+              path: curPath,
+              label: title,
+              depth: i + 1,
+              parentPath,
+              directCount: 0,
+              totalCount: 0,
+              children: []
+            });
+            if (parentPath && nodeMap.has(parentPath)) {
+              nodeMap.get(parentPath).children.push(nodeMap.get(curPath));
+            }
+          }
+          parentPath = curPath;
+        }
+        return curPath ? nodeMap.get(curPath) : null;
       };
 
-      // 1) Nạp từ cây chính thức của tab Ngân hàng (/v1/qbank/tree)
-      const byId = new Map((v90BankTreeNodes || []).map(n => [String(n.id || n.node_id || ""), n]));
+      const byId = new Map();
       for (const n of (v90BankTreeNodes || [])) {
-        const title = String(n.title || n.name || "").trim();
-        if (!title) continue;
-        const pid = String(n.parent_id || "");
-        const parent = pid ? byId.get(pid) : null;
-        if (parent && (parent.title || parent.name)) {
-          const pTitle = String(parent.title || parent.name).trim();
-          ensurePath(pTitle, `${pTitle} / ${title}`, title);
-        } else {
-          // Nut goc (Chuong) - chi tao nhanh neu khong co con
-          const hasChild = (v90BankTreeNodes || []).some(c => String(c.parent_id || "") === String(n.id || n.node_id || ""));
-          if (!hasChild) ensurePath(title, title, title);
-          else if (!chapMap.has(title)) chapMap.set(title, new Map());
+        const nid = String(n.node_id || n.id || "").trim();
+        if (nid) byId.set(nid, n);
+      }
+      const resolveParts = (n) => {
+        const parts = [];
+        const visited = new Set();
+        let cur = n;
+        while (cur && !visited.has(String(cur.node_id || cur.id || ""))) {
+          visited.add(String(cur.node_id || cur.id || ""));
+          const t = String(cur.title || cur.name || "").trim();
+          if (t) parts.unshift(t);
+          const pid = String(cur.parent_id || "").trim();
+          cur = pid ? byId.get(pid) : null;
         }
+        return parts;
+      };
+      for (const n of (v90BankTreeNodes || [])) {
+        const parts = resolveParts(n);
+        if (parts.length) ensureNode(parts);
       }
 
-      // 2) Hop nhat them duong dan tu cac cau hoi thuc te (khop tuyet doi 100% voi computeBankAvailMap)
       for (const it of v90RawBankItems) {
         const fp = normFolderPathUi(it.folder_path);
-        const chap = fp.length ? fp[0] : "Chưa phân loại";
-        const fullKu = fp.length ? fp.join(" / ") : "Chưa phân loại";
-        const leafLabel = fp.length > 1 ? fp.slice(1).join(" / ") : chap;
-        const entry = ensurePath(chap, fullKu, leafLabel);
-        entry.count += 1;
+        const parts = fp.length ? fp : ["Chưa phân loại"];
+        const leaf = ensureNode(parts);
+        if (leaf) leaf.directCount += 1;
       }
-      return chapMap;
+
+      const roots = Array.from(nodeMap.values()).filter(n => !n.parentPath);
+      const calcTotals = (node) => {
+        node.children.sort((a, b) => a.label.localeCompare(b.label, "vi"));
+        let sum = node.directCount;
+        for (const ch of node.children) sum += calcTotals(ch);
+        node.totalCount = sum;
+        return sum;
+      };
+      roots.sort((a, b) => a.label.localeCompare(b.label, "vi"));
+      for (const r of roots) calcTotals(r);
+
+      const allPaths = Array.from(nodeMap.keys());
+      return { roots, nodeMap, allPaths };
     }
 
     function computeBankAvailMap(collapse) {
@@ -1149,104 +1185,107 @@
       const availMap = computeBankAvailMap(collapse);
       const totalCols = cols.length * V90_QTYPES.length + 2;
       const onlyChecked = Boolean($("vMatrixOnlyChecked") && $("vMatrixOnlyChecked").checked);
-      thead.innerHTML = buildMatrixTheadHtml("🌳 Đơn vị kiến thức (Cây Ngân hàng)", cols);
+      const onlyNonZero = Boolean($("vMatrixOnlyNonZero") && $("vMatrixOnlyNonZero").checked);
+      thead.innerHTML = buildMatrixTheadHtml("🌳 Đơn vị kiến thức (Cây Ngân hàng 4 cấp)", cols);
 
-      const chapMap = buildUnifiedBankHierarchy();
+      const { roots, nodeMap } = buildUnifiedBankHierarchy();
       const colTotals = {};
       let grandTotal = 0;
       const rowsHtml = [];
 
-      const renderDataRow = (ku, label, totalInKu, isIndented) => {
-        const isChecked = v90SelectedKuSet.has(ku);
+      const collectSubtreePaths = (node, out = []) => {
+        out.push(node.path);
+        for (const ch of node.children) collectSubtreePaths(ch, out);
+        return out;
+      };
+
+      const renderNodeRow = (ku, label, depth, displayCount, hasChildren, isCollapsed, allSubChecked, hasOwnInputs) => {
+        const isChecked = hasChildren ? allSubChecked : v90SelectedKuSet.has(ku);
         let rowSum = 0;
         const tds = V90_QTYPES.map(qt => cols.map(bl => {
           const key = `${ku}||${qt.key}||${bl}`;
           const val = Number(v90MatrixCounts[key] || 0);
           const av = Number(availMap[key] || 0);
-          if (isChecked) {
-            rowSum += val;
-            colTotals[`${qt.key}||${bl}`] = (colTotals[`${qt.key}||${bl}`] || 0) + val;
+          if (!hasChildren || hasOwnInputs) {
+            if (v90SelectedKuSet.has(ku)) {
+              rowSum += val;
+              colTotals[`${qt.key}||${bl}`] = (colTotals[`${qt.key}||${bl}`] || 0) + val;
+            }
+            const overCls = val > av ? " over" : "";
+            return `<td><input type="number" min="0" max="99" class="v90-mx-inp${overCls}" data-mx-key="${escHtml(key)}" data-mx-ku="${escHtml(ku)}" data-mx-av="${av}" value="${val}" /><span class="v90-mx-avail">/${av}</span></td>`;
           }
-          const overCls = val > av ? " over" : "";
-          return `<td><input type="number" min="0" max="99" class="v90-mx-inp${overCls}" data-mx-key="${escHtml(key)}" data-mx-ku="${escHtml(ku)}" data-mx-av="${av}" value="${val}" /><span class="v90-mx-avail">/${av}</span></td>`;
+          return `<td style="color:#94a3b8;font-size:11px">—</td>`;
         }).join("")).join("");
-        if (onlyChecked && !isChecked && rowSum === 0) return "";
-        if (isChecked) grandTotal += rowSum;
-        return `<tr class="v90-row-leaf${isChecked ? "" : " unchecked"}">
+
+        if ((!hasChildren || hasOwnInputs) && v90SelectedKuSet.has(ku)) grandTotal += rowSum;
+        const indentPx = Math.max(0, (depth - 1) * 18);
+        const toggleBtn = hasChildren
+          ? `<button type="button" class="v90-tree-toggle" data-toggle-path="${escHtml(ku)}">${isCollapsed ? "▸" : "▾"}</button>`
+          : `<span style="display:inline-block;width:16px"></span>`;
+        const icon = hasChildren ? "📁" : (ku === "__ALL__" ? "📚" : "📄");
+        const rowCls = hasChildren ? "v90-row-chap" : (`v90-row-leaf${v90SelectedKuSet.has(ku) ? "" : " unchecked"}`);
+        const chkCls = hasChildren ? "v90-branch-chk" : "v90-ku-chk";
+        return `<tr class="${rowCls}">
           <td>
-            <div class="v90-ku-cell${isIndented ? " v90-ku-indent" : ""}">
-              <input type="checkbox" class="v90-ku-chk" data-ku="${escHtml(ku)}" ${isChecked ? "checked" : ""} style="width:auto;margin:0" />
-              <span>${escHtml(label)}</span>
-              <span class="v90-ku-pill">${totalInKu}</span>
+            <div class="v90-ku-cell" style="padding-left:${indentPx}px">
+              ${toggleBtn}
+              <input type="checkbox" class="${chkCls}" data-ku="${escHtml(ku)}" ${isChecked ? "checked" : ""} style="width:auto;margin:0" />
+              <span>${icon} ${escHtml(label)}</span>
+              <span class="v90-ku-pill">${displayCount}</span>
             </div>
-          </td>${tds}<td><b>${rowSum}</b></td>
+          </td>${tds}<td><b>${hasChildren && !hasOwnInputs ? "" : rowSum}</b></td>
         </tr>`;
       };
 
-      // Dong tong "Toan bo kho" (dung khi chua chia thu muc hoac muon boc nhanh toan kho)
-      if (chapMap.size === 0 || v90SelectedKuSet.has("__ALL__") || !onlyChecked) {
-        const allRow = renderDataRow("__ALL__", `📚 Toàn bộ kho ${V90_SUBJECT_LABELS[sub] || sub} ${gr}`, v90RawBankItems.length, false);
-        if (allRow) rowsHtml.push(allRow);
+      if (roots.length === 0 || v90SelectedKuSet.has("__ALL__") || (!onlyChecked && (!onlyNonZero || v90RawBankItems.length > 0))) {
+        rowsHtml.push(renderNodeRow("__ALL__", `Toàn bộ kho ${V90_SUBJECT_LABELS[sub] || sub} ${gr}`, 1, v90RawBankItems.length, false, false, false, true));
       }
 
-      // Cac Chuong & Bai tu cay Ngan hang
-      for (const [chap, leafMap] of chapMap.entries()) {
-        const leafKeys = Array.from(leafMap.keys()).sort();
-        const isCollapsed = v90CollapsedChaps.has(chap);
-        const allLeafChecked = leafKeys.length > 0 && leafKeys.every(k => v90SelectedKuSet.has(k));
-        const chapCount = leafKeys.reduce((s, k) => s + (leafMap.get(k).count || 0), 0);
-        const leafRows = [];
-        for (const ku of leafKeys) {
-          const info = leafMap.get(ku);
-          const rHtml = renderDataRow(ku, info.label, info.count, true);
-          if (rHtml) leafRows.push(rHtml);
+      const walkTree = (node) => {
+        if (onlyNonZero && node.totalCount === 0) return;
+        const subPaths = collectSubtreePaths(node, []);
+        const hasAnyChecked = subPaths.some(p => v90SelectedKuSet.has(p));
+        if (onlyChecked && !hasAnyChecked) return;
+
+        const hasChildren = node.children.length > 0;
+        const isCollapsed = v90CollapsedChaps.has(node.path);
+        const allSubChecked = subPaths.every(p => v90SelectedKuSet.has(p));
+        const hasOwnInputs = !hasChildren || node.directCount > 0;
+        rowsHtml.push(renderNodeRow(node.path, node.label, node.depth, node.totalCount, hasChildren, isCollapsed, allSubChecked, hasOwnInputs));
+        if (hasChildren && !isCollapsed) {
+          for (const ch of node.children) walkTree(ch);
         }
-        if (onlyChecked && !leafRows.length) continue;
-        rowsHtml.push(`<tr class="v90-row-chap">
-          <td colspan="${totalCols}">
-            <div class="v90-ku-cell">
-              <button type="button" class="v90-tree-toggle" data-toggle-chap="${escHtml(chap)}">${isCollapsed ? "▸" : "▾"}</button>
-              <input type="checkbox" class="v90-chap-chk" data-chap="${escHtml(chap)}" ${allLeafChecked ? "checked" : ""} style="width:auto;margin:0" />
-              <span>📁 ${escHtml(chap)}</span>
-              <span class="v90-ku-pill">${chapCount} câu • ${leafKeys.length} mục</span>
-            </div>
-          </td>
-        </tr>`);
-        if (!isCollapsed) rowsHtml.push(...leafRows);
-      }
+      };
+      for (const r of roots) walkTree(r);
 
       tbody.innerHTML = rowsHtml.length
         ? rowsHtml.join("")
-        : `<tr><td colspan="${totalCols}" style="text-align:center;color:#64748b;padding:14px">Chưa có Đơn vị kiến thức nào được tích chọn.</td></tr>`;
+        : `<tr><td colspan="${totalCols}" style="text-align:center;color:#64748b;padding:16px">Không có nhánh Đơn vị kiến thức nào phù hợp bộ lọc hiện tại.</td></tr>`;
 
       tfoot.innerHTML = `<tr><td>Tổng cộng theo cột</td>` +
         V90_QTYPES.map(qt => cols.map(bl => `<td>${colTotals[`${qt.key}||${bl}`] || 0}</td>`).join("")).join("") +
         `<td>${grandTotal}</td></tr>`;
 
-      // Su kien dong/mo Chuong
       tbody.querySelectorAll(".v90-tree-toggle").forEach(btn => {
         btn.onclick = () => {
-          const ch = btn.dataset.toggleChap;
-          if (v90CollapsedChaps.has(ch)) v90CollapsedChaps.delete(ch);
-          else v90CollapsedChaps.add(ch);
+          const p = btn.dataset.togglePath;
+          if (v90CollapsedChaps.has(p)) v90CollapsedChaps.delete(p);
+          else v90CollapsedChaps.add(p);
           renderMatrixTable();
         };
       });
-      // Su kien tich chon ca Chuong
-      tbody.querySelectorAll(".v90-chap-chk").forEach(chk => {
+      tbody.querySelectorAll(".v90-branch-chk").forEach(chk => {
         chk.onchange = () => {
-          const ch = chk.dataset.chap;
-          const m = chapMap.get(ch);
-          if (!m) return;
+          const node = nodeMap.get(chk.dataset.ku);
+          if (!node) return;
           v90SelectedKuSet.delete("__ALL__");
-          for (const ku of m.keys()) {
-            if (chk.checked) v90SelectedKuSet.add(ku);
-            else v90SelectedKuSet.delete(ku);
+          for (const p of collectSubtreePaths(node, [])) {
+            if (chk.checked) v90SelectedKuSet.add(p);
+            else v90SelectedKuSet.delete(p);
           }
           renderMatrixTable();
         };
       });
-      // Su kien tich chon tung Don vi kien thuc
       tbody.querySelectorAll(".v90-ku-chk").forEach(chk => {
         chk.onchange = () => {
           const ku = chk.dataset.ku;
@@ -1259,7 +1298,6 @@
           renderMatrixTable();
         };
       });
-      // Su kien go so cau: tu dong tich chon dong do neu go > 0
       tbody.querySelectorAll(".v90-mx-inp").forEach(inp => {
         inp.oninput = () => {
           const key = inp.dataset.mxKey;
@@ -1409,64 +1447,114 @@
       }
     }
 
-    function renderWordMatrixTable() {
+    async function renderWordMatrixTable() {
       const thead = $("vWordMatrixHead");
       const tbody = $("vWordMatrixBody");
       const tfoot = $("vWordMatrixFoot");
       if (!thead || !tbody || !tfoot) return;
       const { cols, collapse } = getActiveBloomCols();
-      thead.innerHTML = buildMatrixTheadHtml("Đề gốc Word (mỗi file = 1 đơn vị)", cols);
+      thead.innerHTML = buildMatrixTheadHtml("📄 Nguồn đề gốc Word (Gộp cụm độc lập)", cols);
+      if (!v90ParsedWordFiles.length) {
+        tbody.innerHTML = `<tr><td colspan="${cols.length * V90_QTYPES.length + 2}" style="text-align:center;color:#64748b;padding:12px">Chọn 2+ file Word ở trên để hiện Bảng Ma trận đề gốc.</td></tr>`;
+        tfoot.innerHTML = "";
+        updateWordMatrixTotals();
+        return;
+      }
 
+      let dedup = null;
+      try { dedup = await getQbankDedupModule(); } catch (_) {}
+
+      const avail = {};
+      const cellBucketsAll = {};
+      v90ParsedWordFiles.forEach((pf, fIdx) => {
+        for (const q of (pf.items || [])) {
+          const qt = normQTypeUi(q.type || q.q_type);
+          const bl = normBloomUi(q.level || "NB", collapse);
+          const k = `${fIdx}||${qt}||${bl}`;
+          avail[k] = (avail[k] || 0) + 1;
+
+          const bk = `${qt}||${bl}`;
+          if (!cellBucketsAll[bk]) cellBucketsAll[bk] = [];
+          const cleanStem = String(q.stem_html || "").replace(/^(?:Câu|Bài)\s*\d+\s*[:.)-]\s*/i, "").trim();
+          cellBucketsAll[bk].push({
+            type: qt,
+            stem_html: cleanStem,
+            options: qt === "mc" ? (q.options || []) : [],
+            tf_statements: qt === "tf" ? (q.tf_statements || []).map(st => ({ html: (st && (st.html || st.text)) || "" })) : [],
+            variant_group_id: q.variant_group_id || ""
+          });
+        }
+      });
+
+      const allDistinctAvail = {};
+      const allRawAvail = {};
+      for (const [bk, arr] of Object.entries(cellBucketsAll)) {
+        allRawAvail[bk] = arr.length;
+        allDistinctAvail[bk] = (dedup && typeof dedup.countDistinctVariantSlots === "function")
+          ? dedup.countDistinctVariantSlots(arr)
+          : arr.length;
+      }
+
+      const showPerFile = Boolean($("vWordShowPerFile") && $("vWordShowPerFile").checked) || v90ParsedWordFiles.length === 1;
       const colTotals = {};
       let grandTotal = 0;
-      tbody.innerHTML = v90ParsedWordFiles.map((pf, fi) => {
-        const avail = {};
-        for (const it of (pf.items || [])) {
-          const qt = String(it.type || "mc").toLowerCase();
-          const bl = normBloomUi(it.level, collapse);
-          avail[`${qt}||${bl}`] = (avail[`${qt}||${bl}`] || 0) + 1;
-        }
-        let rowSum = 0;
-        const cellsHtml = V90_QTYPES.map(qt => cols.map(bl => {
-          const key = `${fi}||${qt.key}||${bl}`;
-          const av = Number(avail[`${qt.key}||${bl}`] || 0);
+      const rows = [];
+
+      if (v90ParsedWordFiles.length >= 2) {
+        let allRowSum = 0;
+        const tdsAll = V90_QTYPES.map(qt => cols.map(bl => {
+          const key = `__ALL__||${qt.key}||${bl}`;
+          const bk = `${qt.key}||${bl}`;
           const val = Number(v90WordMatrixCounts[key] || 0);
-          if (pf.enabled !== false) {
+          const avDistinct = Number(allDistinctAvail[bk] || 0);
+          const avRaw = Number(allRawAvail[bk] || 0);
+          allRowSum += val;
+          colTotals[bk] = (colTotals[bk] || 0) + val;
+          const overCls = val > avDistinct ? " over" : "";
+          const tip = avRaw > avDistinct ? ` title="${avRaw} câu thô → ${avDistinct} cụm độc lập (đã gộp biến thể)"` : "";
+          return `<td${tip}><input type="number" min="0" max="99" class="v90-mx-inp v90-wmx-inp${overCls}" data-wmx-key="${escHtml(key)}" data-wmx-av="${avDistinct}" value="${val}" /><span class="v90-mx-avail">/${avDistinct} cụm</span></td>`;
+        }).join("")).join("");
+        grandTotal += allRowSum;
+        rows.push(`<tr style="background:#f0fdf4">
+          <td style="background:#f0fdf4"><b>📚 Gộp chung ${v90ParsedWordFiles.length} đề gốc</b><div style="font-size:10.5px;color:#15803d;font-weight:600">Tự bốc ngẫu nhiên • 1 biến thể/cụm</div></td>${tdsAll}<td><b>${allRowSum}</b></td>
+        </tr>`);
+      }
+
+      if (showPerFile) {
+        v90ParsedWordFiles.forEach((pf, fIdx) => {
+          let rowSum = 0;
+          const tds = V90_QTYPES.map(qt => cols.map(bl => {
+            const key = `${fIdx}||${qt.key}||${bl}`;
+            const val = Number(v90WordMatrixCounts[key] || 0);
+            const av = Number(avail[key] || 0);
             rowSum += val;
             colTotals[`${qt.key}||${bl}`] = (colTotals[`${qt.key}||${bl}`] || 0) + val;
-          }
-          const overCls = val > av ? " over" : "";
-          return `<td><input type="number" min="0" max="99" class="v90-mx-inp v90-wmx-inp${overCls}" data-wmx-key="${key}" data-wmx-av="${av}" value="${val}" ${pf.enabled === false ? "disabled" : ""} /><span class="v90-mx-avail">/${av}</span></td>`;
-        }).join("")).join("");
-        if (pf.enabled !== false) grandTotal += rowSum;
-        return `<tr><td><label style="margin:0;display:flex;align-items:center;gap:5px;font-weight:700"><input type="checkbox" class="v90-wfile-chk" data-fi="${fi}" ${pf.enabled !== false ? "checked" : ""} style="width:auto" /><span>${escHtml(pf.fileName)}</span></label></td>${cellsHtml}<td><b>${rowSum}</b></td></tr>`;
-      }).join("");
+            const overCls = val > av ? " over" : "";
+            return `<td><input type="number" min="0" max="99" class="v90-mx-inp v90-wmx-inp${overCls}" data-wmx-key="${escHtml(key)}" data-wmx-av="${av}" value="${val}" /><span class="v90-mx-avail">/${av}</span></td>`;
+          }).join("")).join("");
+          grandTotal += rowSum;
+          rows.push(`<tr><td>📄 ${escHtml(pf.fileName)} <span style="color:#64748b">(${pf.items.length})</span></td>${tds}<td><b>${rowSum}</b></td></tr>`);
+        });
+      }
 
-      tfoot.innerHTML = `<tr><td>Tổng rút từ các đề gốc</td>` +
+      tbody.innerHTML = rows.join("");
+      tfoot.innerHTML = `<tr><td>Tổng cộng đề trộn</td>` +
         V90_QTYPES.map(qt => cols.map(bl => `<td>${colTotals[`${qt.key}||${bl}`] || 0}</td>`).join("")).join("") +
         `<td>${grandTotal}</td></tr>`;
 
-      if ($("vWordMatrixTotals")) $("vWordMatrixTotals").textContent = `Tổng rút từ Word: ${grandTotal} câu / mã đề`;
-
-      tbody.querySelectorAll(".v90-wfile-chk").forEach(chk => {
-        chk.onchange = () => {
-          const fi = Number(chk.dataset.fi);
-          if (v90ParsedWordFiles[fi]) v90ParsedWordFiles[fi].enabled = chk.checked;
-          renderWordSimilarityReport();
-          renderWordMatrixTable();
-          updatePreSealSummary();
-        };
-      });
       tbody.querySelectorAll(".v90-wmx-inp").forEach(inp => {
         inp.oninput = () => {
           const key = inp.dataset.wmxKey;
           const v = Math.max(0, Number(inp.value || 0));
           v90WordMatrixCounts[key] = v;
           inp.classList.toggle("over", v > Number(inp.dataset.wmxAv || 0));
-          renderWordMatrixTable();
+          updateWordMatrixTotals();
           updatePreSealSummary();
         };
+        inp.onchange = () => renderWordMatrixTable();
       });
+      updateWordMatrixTotals();
+      updatePreSealSummary();
     }
 
     function collectWordMatrixCells() {
@@ -1476,10 +1564,15 @@
       for (const [key, cnt] of Object.entries(v90WordMatrixCounts)) {
         const n = Number(cnt || 0);
         if (n <= 0) continue;
-        const [fiStr, q_type, bloom] = key.split("||");
-        const fi = Number(fiStr);
-        if (!v90ParsedWordFiles[fi] || v90ParsedWordFiles[fi].enabled === false || !colSet.has(bloom)) continue;
-        cells.push({ file_index: fi, q_type, bloom, collapse_above_vd: collapse, count: n });
+        const [fIdxStr, q_type, bloom] = key.split("||");
+        if (!colSet.has(bloom)) continue;
+        cells.push({
+          file_index: fIdxStr === "__ALL__" ? "__ALL__" : Number(fIdxStr),
+          q_type,
+          bloom,
+          collapse_above_vd: collapse,
+          count: n
+        });
       }
       return cells;
     }
@@ -1522,11 +1615,16 @@
       if (examKind === "SCHOOL_COMMON_EXAM" && (tier === "PERSONAL" || tier === "MIXED_TEACHER")) {
         tier = "SCHOOL";
       }
+      const tierLabel = tier === "GROUP" ? "Kho Tổ chuyên môn (đã đồng thuận)" : (tier === "PERSONAL" ? "Kho Cá nhân" : (tier === "MIXED_TEACHER" ? "Kho Trường + Cá nhân" : "Kho Toàn trường (Tầng 3)"));
+
       v90MatrixCounts = {};
       v90RawBankItems = [];
       v90BankTreeNodes = [];
+      v90CollapsedChaps = new Set();
       v90SelectedKuSet = new Set(["__ALL__"]);
       if (V90_SPECIAL_SUBJECTS.has(sub)) { renderMatrixTable(); return; }
+      if ($("vMatrixStatus")) $("vMatrixStatus").innerHTML = `⏳ Đang tải lại tồn kho <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr})...`;
+      if ($("vMatrixBody")) $("vMatrixBody").innerHTML = `<tr><td colspan="20" style="text-align:center;color:#64748b;padding:18px">⏳ Đang đồng bộ sạch dữ liệu từ <b>${tierLabel}</b>...</td></tr>`;
 
       const excludeClass = examKind === "SCHOOL_COMMON_EXAM" && Boolean($("vExcludeClassUsed") && $("vExcludeClassUsed").checked);
       const qTree = `grade=${encodeURIComponent(gr)}&subject_group=${encodeURIComponent(sub)}&subject_code=${encodeURIComponent(sub)}`;
@@ -1573,7 +1671,6 @@
             }
             return Array.from(byId.values());
           }
-          // Mac dinh SCHOOL: goi dung mode=matrix (0 byte noi dung de, chi lay cau da phat hanh Tang 3)
           const rs = await client.listSchoolQuestions(`mode=matrix&${qTier}${excludeClass ? "&exclude_used_in=CLASS_EXAM" : ""}`);
           return (Array.isArray(rs && rs.items) ? rs.items : []).map(normTierItem);
         };
@@ -1582,17 +1679,14 @@
         v90BankTreeNodes = Array.isArray(treeRes && treeRes.nodes) ? treeRes.nodes : [];
         v90RawBankItems = tierItems.filter(x => !String(x.scope_id || "").startsWith("direct_exam:") && x.approval_mode !== "direct_word_council");
 
-        const chapMap = buildUnifiedBankHierarchy();
-        const allLeafKus = [];
-        for (const m of chapMap.values()) for (const ku of m.keys()) allLeafKus.push(ku);
-        if (allLeafKus.length > 0) v90SelectedKuSet = new Set(allLeafKus);
+        const { allPaths } = buildUnifiedBankHierarchy();
+        if (allPaths.length > 0) v90SelectedKuSet = new Set(allPaths);
 
-        const tierLabel = tier === "GROUP" ? "Kho Tổ chuyên môn (đã đồng thuận)" : (tier === "PERSONAL" ? "Kho Cá nhân" : (tier === "MIXED_TEACHER" ? "Kho Trường + Cá nhân" : "Kho Toàn trường (Tầng 3)"));
         if ($("vMatrixStatus")) {
           if (v90RawBankItems.length === 0) {
-            $("vMatrixStatus").innerHTML = `⚠️ <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}) hiện có <b>0 câu hỏi</b>. Hãy chuyển duyệt câu hỏi qua đúng 3 tầng bên <b>tab Ngân hàng</b>, hoặc dùng tab <b>Nạp file Word</b> cô lập.`;
+            $("vMatrixStatus").innerHTML = `⚠️ <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}) hiện có <b>0 câu hỏi</b> (cây chương trình bên dưới dùng chung theo Môn/Khối). Hãy duyệt câu lên tầng này bên <b>tab Ngân hàng</b>, hoặc dùng tab <b>Nạp file Word</b>.`;
           } else {
-            $("vMatrixStatus").innerHTML = `✅ <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}): <b>${v90RawBankItems.length} câu khả dụng</b> • ${allLeafKus.length} đơn vị kiến thức (0 byte nội dung đề).`;
+            $("vMatrixStatus").innerHTML = `✅ <b>${tierLabel}</b> (${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}): <b>${v90RawBankItems.length} câu khả dụng</b> • ${allPaths.length} nút đơn vị kiến thức.`;
           }
         }
       } catch (e) {
@@ -1607,7 +1701,9 @@
     if ($("vExamKind")) $("vExamKind").onchange = () => { syncSourceTierByExamKind(); loadBankUnitsAndMeta(); };
     if ($("vSourceTier")) $("vSourceTier").onchange = () => loadBankUnitsAndMeta();
     if ($("vExcludeClassUsed")) $("vExcludeClassUsed").onchange = () => loadBankUnitsAndMeta();
+    if ($("vMatrixOnlyNonZero")) $("vMatrixOnlyNonZero").onchange = renderMatrixTable;
     if ($("vMatrixOnlyChecked")) $("vMatrixOnlyChecked").onchange = renderMatrixTable;
+    if ($("vWordShowPerFile")) $("vWordShowPerFile").onchange = renderWordMatrixTable;
     if ($("btnMatrixClearCounts")) $("btnMatrixClearCounts").onclick = () => { v90MatrixCounts = {}; renderMatrixTable(); };
     if ($("vBloomScaleMode")) $("vBloomScaleMode").onchange = () => { renderMatrixTable(); renderWordMatrixTable(); };
     if ($("vWordMode")) $("vWordMode").onchange = updateWordModeUi;
