@@ -70,6 +70,8 @@ export function sanitizeRichHtmlKeepLatex(html) {
   s = s.replace(/(?:<p[^>]*>\s*(?:<br\s*\/?>)?\s*<\/p>)+/gi, "");
   s = s.replace(/(?:<br\s*\/?>\s*){2,}/gi, "<br/>");
   s = s.replace(/(?:<br\s*\/?>\s*)+(?=<table\b)/gi, "").replace(/(<\/table>)(?:\s*<br\s*\/?>)+/gi, "$1");
+  // Chong xe doi cuoi dong voi cum dieu kien toan ngan trong ngoac nhu ($H \in BC$)
+  s = s.replace(/\(\$[^$\n]{1,22}\$\)/g, (m) => `<span class="es-nowrap">${m}</span>`);
   return s.trim();
 }
 
@@ -81,6 +83,8 @@ export function estimateOptionVisualLen(rawOpt) {
   const hasWideMath = /\\cdot|\\times|\\sum|\\int|\\begin\{/.test(html);
   const plain = html
     .replace(/<[^>]+>/g, " ")
+    .replace(/\\(?:left|right)\b/g, "")
+    .replace(/\\[{}]/g, "")
     .replace(/\\[a-zA-Z]+/g, "")
     .replace(/[{}$\s]+/g, " ")
     .trim();
@@ -165,7 +169,7 @@ function renderExamQuestionHtml(q, displayNo) {
     const opts = Array.isArray(q.options_json) ? q.options_json : [];
     const maxLen = Math.max(0, ...opts.map(estimateOptionVisualLen));
     const cls = maxLen <= 16 ? "es-opts-4" : (maxLen <= 52 ? "es-opts-2" : "es-opts-1");
-    body = `<div class="${cls}">` + opts.map((o, i) => {
+    body = `<div class="${cls} es-opts-grid" data-auto-cols="1">` + opts.map((o, i) => {
       const html = sanitizeRichHtmlKeepLatex(typeof o === "object" ? (o.html || o.text || "") : o);
       return `<div class="es-opt"><span class="es-opt-lbl">${letters[i] || (i + 1)}.</span><div class="es-opt-val">${html}</div></div>`;
     }).join("") + `</div>`;
@@ -174,10 +178,10 @@ function renderExamQuestionHtml(q, displayNo) {
     body = `<div class="es-tf-list">` + stmts.map((st, i) => {
       const k = (st && st.key) || ["a", "b", "c", "d"][i] || String(i + 1);
       const html = sanitizeRichHtmlKeepLatex(typeof st === "object" ? (st.html || st.text || "") : st);
-      return `<div class="es-tf-item"><span class="es-tf-lbl">${esc(k)})</span><div class="es-tf-val">${html}</div></div>`;
+      return `<div class="es-tf-item"><span class="es-tf-lbl">${esc(k)})</span><div class="es-tf-val">${html}</div><span class="es-tf-boxes"><span class="es-tf-chk">Đ</span><span class="es-tf-chk">S</span></span></div>`;
     }).join("") + `</div>`;
   } else if (qt === "short") {
-    body = `<div class="es-short-line"><span>Trả lời:</span><span class="es-dots"></span></div>`;
+    body = `<div class="es-short-line"><span>Trả lời:</span><span class="es-short-box"></span></div>`;
   }
   return `<div class="es-q-item"><div class="es-q-stem"><span class="es-q-no">Câu ${displayNo}.</span> ${stem}</div>${body}</div>`;
 }
@@ -238,6 +242,7 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
   const examTitle = String(exportData.title || "KỲ KIỂM TRA ĐÁNH GIÁ").trim();
   const dur = Number(exportData.duration_min || 45);
   const gradeLabel = exportData.grade ? `Khối ${exportData.grade}` : "";
+  const academicYear = String(exportData.academic_year || "").trim();
 
   const stagingExamsHtml = codes.map((c) => {
     const qs = Array.isArray(c.questions) ? c.questions : [];
@@ -274,6 +279,7 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
           </div>
           <div class="es-h-right">
             <div class="es-h-title">${esc(examTitle)}</div>
+            ${academicYear ? `<div class="es-h-year">Năm học: ${esc(academicYear)}</div>` : ""}
             <div class="es-h-meta">Môn: <b>${esc(subName)}</b>${gradeLabel ? (" — <b>" + esc(gradeLabel) + "</b>") : ""}</div>
             <div class="es-h-dur">Thời gian làm bài: <b>${dur} phút</b> <i>(không kể thời gian phát đề)</i></div>
           </div>
@@ -287,8 +293,12 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
           <div class="es-st-field" style="flex:0.8"><span>Lớp:</span><span class="es-line"></span></div>
           <div class="es-st-field" style="flex:1"><span>SBD:</span><span class="es-line"></span></div>
         </div>
+        <div class="es-direct-score-strip">
+          <div class="es-score-box">Điểm</div>
+          <div class="es-remark-box">Lời phê của giáo viên:</div>
+        </div>
       </div>
-      <div class="es-src-items">${parts.join("")}<div class="es-exam-end">——— HẾT MÃ ĐỀ ${esc(c.exam_code)} ———</div></div>
+      <div class="es-src-items">${parts.join("")}<div class="es-exam-end">——— HẾT MÃ ĐỀ ${esc(c.exam_code)} ———<div class="es-exam-note">Thí sinh không được sử dụng tài liệu. Cán bộ coi thi không giải thích gì thêm.</div></div></div>
     </div>`;
   }).join("");
 
@@ -330,8 +340,9 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
         outRoot.innerHTML = "";
 
         // Do chinh xac chieu cao vung noi dung A4 (297mm - 13mm top - 19mm bottom = 265mm)
+        const bodyMm = document.body.classList.contains("es-compact-mode") ? 270 : 265;
         const ruler = document.createElement("div");
-        ruler.style.cssText = "position:fixed;left:-9999px;top:0;height:265mm;width:1mm;";
+        ruler.style.cssText = "position:fixed;left:-9999px;top:0;height:" + bodyMm + "mm;width:1mm;";
         document.body.appendChild(ruler);
         const maxBodyPx = ruler.getBoundingClientRect().height || 1001;
         ruler.remove();
@@ -355,23 +366,77 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
           cur.body.appendChild(headerNode);
           examPages.push(cur);
 
+          // 1) Do chieu rong pixel thuc te (DOM-Measured) de chia 4/2/1 cot cho MOI mon hoc
+          function measureAndOptimizeOptionColumns(containerEl, bodyW) {
+            const grids = containerEl.querySelectorAll('.es-opts-grid[data-auto-cols="1"]');
+            if (!grids.length) return;
+            const probeWrap = document.createElement("div");
+            probeWrap.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden;font-size:" + fontSize + ";line-height:" + lineHeight + ";font-family:inherit;";
+            document.body.appendChild(probeWrap);
+            for (const g of grids) {
+              const opts = Array.from(g.querySelectorAll(".es-opt"));
+              let maxW = 0;
+              let forceOneCol = false;
+              for (const o of opts) {
+                if (o.querySelector("table, pre")) { forceOneCol = true; break; }
+                const clone = o.cloneNode(true);
+                clone.style.cssText = "display:inline-flex;white-space:nowrap;width:auto;";
+                probeWrap.innerHTML = "";
+                probeWrap.appendChild(clone);
+                const w = clone.getBoundingClientRect().width;
+                if (w > maxW) maxW = w;
+              }
+              g.classList.remove("es-opts-4", "es-opts-2", "es-opts-1");
+              if (forceOneCol || maxW > bodyW * 0.46) g.classList.add("es-opts-1");
+              else if (maxW <= bodyW * 0.225) g.classList.add("es-opts-4");
+              else g.classList.add("es-opts-2");
+            }
+            probeWrap.remove();
+          }
+
+          const bodyW = cur.body.getBoundingClientRect().width || 676;
           for (let i = 0; i < items.length; i++) {
             const node = items[i];
+            measureAndOptimizeOptionColumns(node, bodyW);
             cur.body.appendChild(node);
 
-            if (cur.body.scrollHeight > maxBodyPx + 2 && cur.body.children.length > 1) {
-              cur.body.removeChild(node);
-              // Tranh de tieu de PHAN nam bo vo o cuoi trang
-              let orphanHead = null;
-              if (cur.body.lastElementChild && cur.body.lastElementChild.classList.contains("es-part-hd")) {
-                orphanHead = cur.body.lastElementChild;
-                cur.body.removeChild(orphanHead);
+            if (cur.body.scrollHeight > maxBodyPx + 2) {
+              if (cur.body.children.length > 1) {
+                cur.body.removeChild(node);
+                let orphanHead = null;
+                if (cur.body.lastElementChild && cur.body.lastElementChild.classList.contains("es-part-hd")) {
+                  orphanHead = cur.body.lastElementChild;
+                  cur.body.removeChild(orphanHead);
+                }
+                cur = createA4Page(code, false);
+                outRoot.appendChild(cur.pg);
+                examPages.push(cur);
+                if (orphanHead) cur.body.appendChild(orphanHead);
+                cur.body.appendChild(node);
               }
-              cur = createA4Page(code, false);
-              outRoot.appendChild(cur.pg);
-              examPages.push(cur);
-              if (orphanHead) cur.body.appendChild(orphanHead);
-              cur.body.appendChild(node);
+              // Zero-Clip Safe Splitting: neu 1 cau sieu dai (doc hieu/TF nhieu y) van vuot 1 trang, tach sach theo y con
+              if (cur.body.scrollHeight > maxBodyPx + 2) {
+                const tfList = node.querySelector(".es-tf-list");
+                if (tfList && tfList.children.length > 1) {
+                  const overflowItems = [];
+                  while (cur.body.scrollHeight > maxBodyPx + 2 && tfList.children.length > 1) {
+                    overflowItems.unshift(tfList.lastElementChild);
+                    tfList.removeChild(tfList.lastElementChild);
+                  }
+                  if (overflowItems.length) {
+                    cur = createA4Page(code, false);
+                    outRoot.appendChild(cur.pg);
+                    examPages.push(cur);
+                    const contWrap = document.createElement("div");
+                    contWrap.className = "es-q-item";
+                    const contList = document.createElement("div");
+                    contList.className = "es-tf-list";
+                    overflowItems.forEach(it => contList.appendChild(it));
+                    contWrap.appendChild(contList);
+                    cur.body.appendChild(contWrap);
+                  }
+                }
+              }
             }
           }
 
@@ -416,6 +481,24 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
       if (selLead) selLead.onchange = paginateAllExams;
       if (cbDuplex) cbDuplex.onchange = paginateAllExams;
       if (inpAuth) inpAuth.oninput = paginateAllExams;
+      const selPreset = document.getElementById("esSelPreset");
+      const cbDirect = document.getElementById("esToggleDirectMode");
+      if (selPreset) {
+        selPreset.onchange = () => {
+          const v = selPreset.value;
+          document.body.classList.toggle("es-compact-mode", v === "autofit_even");
+          if (v === "autofit_even") { if (selSize) selSize.value = "11pt"; if (selLead) selLead.value = "1.32"; }
+          else if (v === "large") { if (selSize) selSize.value = "13pt"; if (selLead) selLead.value = "1.52"; }
+          else { if (selSize) selSize.value = "12pt"; if (selLead) selLead.value = "1.4"; }
+          paginateAllExams();
+        };
+      }
+      if (cbDirect) {
+        cbDirect.onchange = () => {
+          document.body.classList.toggle("es-direct-mode", cbDirect.checked);
+          paginateAllExams();
+        };
+      }
       if (inpSchool) inpSchool.oninput = paginateAllExams;
       paginateAllExams();
   `;
@@ -454,7 +537,7 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
     .es-h-left { flex: 1.1; text-align: center; display: flex; flex-direction: column; justify-content: center; }
     .es-h-auth { font-size: 9.8pt; font-weight: 600; text-transform: uppercase; letter-spacing: .15px; color: #1e293b; }
     .es-h-school { font-size: 10.5pt; font-weight: 800; text-transform: uppercase; margin-top: 1px; color: #0f172a; }
-    .es-h-rule { width: 78px; height: 1px; background: #0f172a; margin: 3px auto; }
+    .es-h-rule { width: 84px; height: 0; border-bottom: 1pt solid #0f172a; margin: 3px auto; }
     .es-h-official { font-size: 9.5pt; font-weight: 700; letter-spacing: .3px; }
     .es-h-page-hint { font-size: 9pt; font-style: italic; color: #334155; margin-top: 1px; }
 
@@ -477,12 +560,31 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
     .es-q-item { margin-bottom: 7px; }
     .es-q-stem { text-align: justify; }
     .es-q-no { font-weight: 800; }
-    .es-q-stem img, .es-opt-val img, .es-tf-val img { max-width: 100%; height: auto; display: inline-block; vertical-align: middle; margin: 3px 0; }
+    .es-q-stem img, .es-opt-val img, .es-tf-val img, .es-q-stem svg { max-width: 100%; max-height: 115mm; width: auto; height: auto; object-fit: contain; display: inline-block; vertical-align: middle; margin: 3px 0; }
+    .es-q-stem pre, .es-opt-val pre, .es-tf-val pre { font-family: "Consolas", "Courier New", monospace; font-size: 9.8pt; line-height: 1.35; background: #f8fafc; border: 0.7pt solid #cbd5e1; border-radius: 4px; padding: 5px 8px; white-space: pre-wrap; word-break: break-word; margin: 4px 0; }
+    .es-q-stem code, .es-opt-val code { font-family: "Consolas", "Courier New", monospace; font-size: 0.92em; }
     .es-q-stem p, .es-opt-val p, .es-tf-val p { margin: 2px 0; display: inline; }
 
-    .es-opts-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 10px; margin-top: 3px; padding-left: 10px; }
-    .es-opts-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 16px; margin-top: 3px; padding-left: 10px; }
-    .es-opts-1 { display: grid; grid-template-columns: 1fr; gap: 3px; margin-top: 3px; padding-left: 10px; }
+    .es-opts-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; margin-top: 4px; padding-left: 10px; }
+    .es-opts-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 4px; padding-left: 10px; }
+    .es-opts-1 { display: grid; grid-template-columns: 1fr; gap: 5px; margin-top: 4px; padding-left: 10px; }
+    .es-nowrap { white-space: nowrap; }
+    .es-h-year { font-size: 9.8pt; font-weight: 600; color: #1e293b; margin-top: 1px; }
+    .es-direct-score-strip { display: none; border: 0.9pt solid #334155; border-radius: 5px; margin: -4px 0 9px; min-height: 46px; }
+    body.es-direct-mode .es-direct-score-strip { display: flex; }
+    .es-score-box { width: 92px; border-right: 0.9pt solid #334155; padding: 4px 6px; text-align: center; font-weight: 700; font-size: 10pt; }
+    .es-remark-box { flex: 1; padding: 4px 8px; font-size: 10pt; font-style: italic; color: #334155; }
+    .es-tf-val { flex: 1; }
+    .es-tf-boxes { display: none; gap: 4px; flex-shrink: 0; margin-left: 8px; }
+    body.es-direct-mode .es-tf-boxes { display: inline-flex; }
+    .es-tf-chk { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border: 0.8pt solid #334155; border-radius: 3px; font-size: 9pt; font-weight: 700; }
+    .es-short-box { display: inline-block; width: 165px; height: 20px; border: 0.8pt solid #475569; border-radius: 3px; vertical-align: middle; background: #fff; }
+    .es-exam-note { font-weight: 400; font-style: italic; font-size: 9.5pt; color: #334155; margin-top: 3px; letter-spacing: 0; }
+    body.es-compact-mode .es-a4-page { padding: 10.5mm 13mm 16.5mm 14mm; }
+    body.es-compact-mode .es-a4-body { height: 270mm; }
+    body.es-compact-mode .es-a4-footer { left: 14mm; right: 13mm; bottom: 6.5mm; }
+    body.es-compact-mode .es-q-item { margin-bottom: 5px; }
+    body.es-compact-mode .es-part-hd { margin: 7px 0 4px; }
     .es-opt, .es-tf-item { display: flex; align-items: baseline; gap: 5px; }
     .es-opt-lbl, .es-tf-lbl { font-weight: 700; flex-shrink: 0; }
     .es-tf-list { display: flex; flex-direction: column; gap: 3px; margin-top: 3px; padding-left: 14px; }
@@ -510,11 +612,17 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
     <span id="esMathStatus" style="color:#93c5fd">⏳ Đang dựng KaTeX...</span>
     <input id="esInpAuth" type="text" value="${esc(managingAuth)}" placeholder="Cấp quản lý trực tiếp" style="width:185px" title="Cấp quản lý trực tiếp (lấy từ Quản trị hệ thống)" />
     <input id="esInpSchool" type="text" value="${esc(schoolName)}" placeholder="Tên trường đầy đủ" style="width:195px" title="Tên trường đầy đủ (lấy từ Quản trị hệ thống)" />
+    <select id="esSelPreset" title="Chọn nhanh bố cục in">
+      <option value="standard" selected>📄 Chuẩn (12pt)</option>
+      <option value="autofit_even">✨ Tự co vừa trang chẵn (in 2 mặt)</option>
+      <option value="large">🔍 To rõ (13pt)</option>
+    </select>
     <select id="esSelFontSize" title="Cỡ chữ">
       <option value="11pt">11pt</option>
       <option value="12pt" selected>12pt</option>
       <option value="13pt">13pt</option>
     </select>
+    <label title="Hiện ô Điểm/Lời phê trang 1 và ô Đ/S ở Phần II"><input id="esToggleDirectMode" type="checkbox" /> Làm trực tiếp trên đề</label>
     <select id="esSelLineHeight" title="Giãn dòng">
       <option value="1.32">Giãn 1.32</option>
       <option value="1.4" selected>Giãn 1.40</option>

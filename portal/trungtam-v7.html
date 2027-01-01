@@ -979,7 +979,7 @@
       const grades = Array.isArray(p.grades) && p.grades.length ? p.grades.map(Number).filter(n => n >= 1 && n <= 12).sort((a, b) => a - b) : [6, 7, 8, 9];
       const levels = Array.isArray(p.school_levels) && p.school_levels.length ? p.school_levels : ["LOWER_SECONDARY"];
       const campuses = Array.isArray(p.campuses) ? p.campuses : [];
-      v90SchoolProfileCache = { ...v90SchoolProfileCache, school_levels: levels, grades, campuses, school_name: p.school_name || v90SchoolProfileCache.school_name || "", managing_authority: p.managing_authority || v90SchoolProfileCache.managing_authority || "", ward_id: p.ward_id || v90SchoolProfileCache.ward_id || "", prov_id: p.prov_id || v90SchoolProfileCache.prov_id || "" };
+      v90SchoolProfileCache = { ...v90SchoolProfileCache, school_levels: levels, grades, campuses, school_name: p.school_name || v90SchoolProfileCache.school_name || "", managing_authority: p.managing_authority || v90SchoolProfileCache.managing_authority || "", ward_id: p.ward_id || v90SchoolProfileCache.ward_id || "", prov_id: p.prov_id || v90SchoolProfileCache.prov_id || "", academic_year: p.academic_year || v90SchoolProfileCache.academic_year || "" };
 
       // 1) Cap nhat #vGrade theo dung cau hinh Don cap / Lien cap cua truong
       const selGrade = $("vGrade");
@@ -1039,6 +1039,7 @@
           if (rtdbMeta.managing_authority) merged.managing_authority = rtdbMeta.managing_authority;
           if (rtdbMeta.ward_id && !merged.ward_id) merged.ward_id = rtdbMeta.ward_id;
           if (rtdbMeta.prov_id && !merged.prov_id) merged.prov_id = rtdbMeta.prov_id;
+          if (rtdbMeta.academic_year) merged.academic_year = rtdbMeta.academic_year;
         }
         if (prof && prof.ok || rtdbMeta) {
           applySchoolProfileToUi(merged);
@@ -1478,6 +1479,7 @@
         data.managing_authority = (rtdbNow && rtdbNow.managing_authority) || v90SchoolProfileCache.managing_authority || data.managing_authority || "";
         data.ward_id = (rtdbNow && rtdbNow.ward_id) || v90SchoolProfileCache.ward_id || data.ward_id || "";
         data.prov_id = (rtdbNow && rtdbNow.prov_id) || v90SchoolProfileCache.prov_id || data.prov_id || "";
+        data.academic_year = (rtdbNow && rtdbNow.academic_year) || v90SchoolProfileCache.academic_year || data.academic_year || "";
         data.school_levels = (Array.isArray(v90SchoolProfileCache.school_levels) && v90SchoolProfileCache.school_levels.length) ? v90SchoolProfileCache.school_levels : (data.school_levels || []);
         const selectedCodes = parsePaperCodeRange($("v90PaperCodeRange") && $("v90PaperCodeRange").value, data.codes);
         if (selectedCodes && !selectedCodes.length) {
