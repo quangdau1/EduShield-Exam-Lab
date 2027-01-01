@@ -23,6 +23,21 @@ function isUuidLike(s) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || "").trim());
 }
 
+export function buildFooterLeftLabel(examTitle, subName, gradeNum) {
+  const title = String(examTitle || "").trim();
+  const sub = String(subName || "").trim();
+  const gNum = Number(gradeNum || 0);
+  const tLow = title.toLowerCase();
+  const subCore = sub.toLowerCase().replace(/\s+học$/i, "").trim();
+  const hasSub = subCore && tLow.includes(subCore);
+  const hasGrade = gNum > 0 && new RegExp("\\b" + gNum + "\\b").test(tLow);
+  if (hasSub && (hasGrade || !gNum)) return title;
+  const parts = [title];
+  if (sub && !hasSub) parts.push(sub);
+  if (gNum > 0 && !hasGrade) parts.push("Khối " + gNum);
+  return parts.filter(Boolean).join(" — ");
+}
+
 export function resolveManagingAuthority(exportData) {
   const direct = String((exportData && exportData.managing_authority) || "").trim();
   if (direct) return direct;
@@ -37,30 +52,39 @@ export function resolveManagingAuthority(exportData) {
   return ward ? `UBND PHƯỜNG / XÃ ${ward}` : "UBND PHƯỜNG / XÃ";
 }
 
-function sanitizeRichHtmlKeepLatex(html) {
+export function sanitizeRichHtmlKeepLatex(html) {
   let s = String(html == null ? "" : html);
   s = s.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
   s = s.replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "");
   s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
   s = s.replace(/&nbsp;/g, " ");
-  // Chuan hoa ky tu <, > bi encode trong bieu thuc $...$
+  // Chuan hoa ky tu <, > & dau phay thap phan VN (16,58 -> 16{,}58) trong cong thuc $...$
   s = s.replace(/\$([^$\n]+)\$/g, (_, expr) => {
-    const clean = expr.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    let clean = expr.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    clean = clean.replace(/(\d),(\d)/g, "$1{,}$2");
     return "$" + clean + "$";
   });
+  // Xoa khoang trang thua ngay sau "(" hoac truoc ")" de khong ngat dong xau o cuoi dong
+  s = s.replace(/\(\s+(?=[$A-Za-z0-9\u00C0-\u1EF9])/g, "(").replace(/([$A-Za-z0-9\u00C0-\u1EF9])\s+\)/g, "$1)");
+  // Don the rong & <br> thua truoc/sau bang thong ke tu Word
+  s = s.replace(/(?:<p[^>]*>\s*(?:<br\s*\/?>)?\s*<\/p>)+/gi, "");
+  s = s.replace(/(?:<br\s*\/?>\s*){2,}/gi, "<br/>");
+  s = s.replace(/(?:<br\s*\/?>\s*)+(?=<table\b)/gi, "").replace(/(<\/table>)(?:\s*<br\s*\/?>)+/gi, "$1");
   return s.trim();
 }
 
-function estimateOptionVisualLen(rawOpt) {
+export function estimateOptionVisualLen(rawOpt) {
   const html = typeof rawOpt === "object" ? String(rawOpt.html || rawOpt.text || "") : String(rawOpt || "");
   if (/<img|<table|<svg|<br/i.test(html)) return 999;
-  const hasComplexMath = /\\frac|\\dfrac|\\sqrt|\\sum|\\int|\\cdot|\\times|\\begin\{/.test(html);
+  const fracCount = (html.match(/\\d?frac\b/g) || []).length;
+  const sqrtCount = (html.match(/\\sqrt\b/g) || []).length;
+  const hasWideMath = /\\cdot|\\times|\\sum|\\int|\\begin\{/.test(html);
   const plain = html
     .replace(/<[^>]+>/g, " ")
-    .replace(/\\[a-zA-Z]+/g, "x")
+    .replace(/\\[a-zA-Z]+/g, "")
     .replace(/[{}$\s]+/g, " ")
     .trim();
-  return plain.length + (hasComplexMath ? 16 : 0);
+  return plain.length + fracCount * 4 + sqrtCount * 3 + (hasWideMath ? 14 : 0);
 }
 
 async function ensureSheetJs() {
@@ -140,7 +164,7 @@ function renderExamQuestionHtml(q, displayNo) {
   if (qt === "mc") {
     const opts = Array.isArray(q.options_json) ? q.options_json : [];
     const maxLen = Math.max(0, ...opts.map(estimateOptionVisualLen));
-    const cls = maxLen <= 14 ? "es-opts-4" : (maxLen <= 52 ? "es-opts-2" : "es-opts-1");
+    const cls = maxLen <= 16 ? "es-opts-4" : (maxLen <= 52 ? "es-opts-2" : "es-opts-1");
     body = `<div class="${cls}">` + opts.map((o, i) => {
       const html = sanitizeRichHtmlKeepLatex(typeof o === "object" ? (o.html || o.text || "") : o);
       return `<div class="es-opt"><span class="es-opt-lbl">${letters[i] || (i + 1)}.</span><div class="es-opt-val">${html}</div></div>`;
@@ -279,7 +303,7 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
       const selLead = document.getElementById("esSelLineHeight");
       const inpAuth = document.getElementById("esInpAuth");
       const inpSchool = document.getElementById("esInpSchool");
-      const footLeftTxt = ${JSON.stringify(`${examTitle} — ${subName}${gradeLabel ? (" " + gradeLabel) : ""}`)};
+      const footLeftTxt = ${JSON.stringify(buildFooterLeftLabel(examTitle, subName, exportData.grade))};
 
       function createA4Page(examCode, isLastOverall) {
         const pg = document.createElement("section");
@@ -467,6 +491,11 @@ export function printDuplexExamPackPdf(exportData, opts = {}) {
     .es-exam-end { text-align: center; font-weight: 700; margin-top: 10px; font-size: 10.5pt; letter-spacing: .5px; color: #1e293b; }
 
     .katex { font-size: 1.02em; }
+    .katex .mfrac .sizing.reset-size6.size3 { font-size: 0.82em; }
+    .es-q-stem table, .es-essay-stem table, .es-hdg-box table { border-collapse: collapse; margin: 5px auto 6px; max-width: 100%; font-size: 11pt; }
+    .es-q-stem th, .es-q-stem td, .es-essay-stem th, .es-essay-stem td, .es-hdg-box th, .es-hdg-box td { border: 0.8pt solid #334155; padding: 3px 10px; text-align: center; vertical-align: middle; }
+    .es-q-stem th, .es-essay-stem th, .es-hdg-box th { background: #f8fafc; font-weight: 700; }
+    .es-q-stem td:first-child, .es-essay-stem td:first-child { font-weight: 600; text-align: left; }
     @media print {
       body { background: #fff; }
       .es-toolbar, #esMathRoot { display: none !important; }
@@ -577,6 +606,11 @@ export function printEssayRubricPdf(exportData, opts = {}) {
     .es-rub-tbl th { background: #f1f5f9; text-align: center; }
     .es-hdg-box { margin-top: 5px; padding: 7px 10px; background: #f8fafc; border-left: 3.5px solid #2563eb; border-radius: 4px; }
     .katex { font-size: 1.02em; }
+    .katex .mfrac .sizing.reset-size6.size3 { font-size: 0.82em; }
+    .es-q-stem table, .es-essay-stem table, .es-hdg-box table { border-collapse: collapse; margin: 5px auto 6px; max-width: 100%; font-size: 11pt; }
+    .es-q-stem th, .es-q-stem td, .es-essay-stem th, .es-essay-stem td, .es-hdg-box th, .es-hdg-box td { border: 0.8pt solid #334155; padding: 3px 10px; text-align: center; vertical-align: middle; }
+    .es-q-stem th, .es-essay-stem th, .es-hdg-box th { background: #f8fafc; font-weight: 700; }
+    .es-q-stem td:first-child, .es-essay-stem td:first-child { font-weight: 600; text-align: left; }
     @media print {
       body { background: #fff; }
       .es-toolbar { display: none !important; }
