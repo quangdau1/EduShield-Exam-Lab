@@ -409,7 +409,6 @@ export function assembleDirectWordMatrixMix({
   codesPerShift = 2,
   includeReserve = false,
   collapseAboveVd = false,
-  similarityThreshold = 0.75,
   linkSameOrderAcrossFiles = false,
   shuffleQuestions = true,
   shuffleOptions = true,
@@ -422,6 +421,16 @@ export function assembleDirectWordMatrixMix({
       const qType = String((b.meta && b.meta.q_type) || "mc").toLowerCase();
       const rawBloom = (b.meta && b.meta.taxonomy_tags && b.meta.taxonomy_tags.bloom) || "NB";
       const origQNo = Number((b.meta && b.meta.taxonomy_tags && b.meta.taxonomy_tags.orig_q_no) || 0);
+      const rawOpts = Array.isArray(b.content && b.content.options_json) ? b.content.options_json : [];
+      const simProfile = buildQuestionSimProfile({
+        id: b.meta.id,
+        type: qType,
+        stem_html: stripLeadingQuestionPrefix((b.content && b.content.stem_html) || ""),
+        options: qType === "mc" ? rawOpts.map(o => (typeof o === "string" ? o : (o && (o.html || o.text)) || "")) : [],
+        tf_statements: qType === "tf" ? rawOpts.map(st => ({ html: (st && (st.html || st.text)) || (typeof st === "string" ? st : "") })) : [],
+        variant_group_id: (b.meta && b.meta.variant_group_id) || "",
+        stem_hash: (b.meta && b.meta.stem_hash) || ""
+      });
       allEntries.push({
         file_index: fIdx,
         file_name: fg.file_name || ("De_" + (fIdx + 1)),
@@ -429,13 +438,14 @@ export function assembleDirectWordMatrixMix({
         bloom_raw: normalizeBloomTag(rawBloom, false),
         bloom_eff: normalizeBloomTag(rawBloom, collapseAboveVd),
         orig_q_no: origQNo,
+        simProfile,
         bundle: b
       });
     }
   }
-  if (!allEntries.length) return { ok: false, error: "EMPTY_WORD_QUESTIONS" };
+  if (!allEntries.length) return { ok: false, error: "EMPTY_WORD_QUESTIONS", message: "Chưa có câu hỏi hợp lệ nào trong các tệp Word." };
 
-  // Xay dung do thi xung dot cau tuong tu nhau giua cac de goc
+  // Xay dung do thi xung dot dung truc tiep loi qbank-dedup.js (Single Source of Truth voi tab Ngan hang)
   const conflictMap = new Map();
   const addConflict = (id1, id2) => {
     if (id1 === id2) return;
@@ -451,13 +461,8 @@ export function assembleDirectWordMatrixMix({
       const e2 = allEntries[j];
       const id1 = e1.bundle.meta.id;
       const id2 = e2.bundle.meta.id;
-      let isSim = false;
-      if (linkSameOrderAcrossFiles && e1.file_index !== e2.file_index && e1.orig_q_no > 0 && e1.orig_q_no === e2.orig_q_no) {
-        isSim = true;
-      } else {
-        const sim = calcStemSimilarity(e1.bundle.content.stem_html, e2.bundle.content.stem_html);
-        if (sim >= Number(similarityThreshold || 0.75)) isSim = true;
-      }
+      const sameOrd = Boolean(linkSameOrderAcrossFiles && e1.file_index !== e2.file_index && e1.q_type === e2.q_type && e1.orig_q_no > 0 && e1.orig_q_no === e2.orig_q_no);
+      const isSim = sameOrd || areVariantSiblings(e1.simProfile, e2.simProfile);
       if (isSim) {
         addConflict(id1, id2);
         similarPairsCount++;
@@ -466,13 +471,15 @@ export function assembleDirectWordMatrixMix({
   }
 
   const activeCells = (matrixCells || []).filter(c => Number(c.count || 0) > 0);
-  if (!activeCells.length) return { ok: false, error: "EMPTY_WORD_MATRIX_CELLS" };
+  if (!activeCells.length) return { ok: false, error: "EMPTY_WORD_MATRIX_CELLS", message: "Vui lòng nhập số câu cần rút trong Bảng Ma trận đề gốc Word." };
 
   const rng = mulberry32(Number(seed) >>> 0);
   const totalPacks = Math.max(1, Number(shiftCount || 1)) + (includeReserve ? 1 : 0);
   const shifts = [];
+  const qTypeLabels = { mc: "Nhiều lựa chọn", tf: "Đúng – Sai", short: "Điền đáp án", essay: "Tự luận" };
 
   function pickOneCodeQuestions(localRng) {
+    let lastFailed = null;
     for (let attempt = 0; attempt < 40; attempt++) {
       const chosen = [];
       const chosenIds = new Set();
@@ -508,13 +515,19 @@ export function assembleDirectWordMatrixMix({
           pickedForCell++;
         }
         if (pickedForCell < need) {
-          failedCell = { ...cell, available_non_similar: pickedForCell };
+          const fgName = targetFile !== null && fileGroups[targetFile] ? fileGroups[targetFile].file_name : "Tất cả đề gốc";
+          failedCell = { ...cell, file_name: fgName, needed: need, available_non_similar: pickedForCell };
           break;
         }
       }
       if (!failedCell) return { ok: true, picked: chosen };
+      lastFailed = failedCell;
     }
-    return { ok: false, error: "INSUFFICIENT_NON_SIMILAR_WORD_QUESTIONS" };
+    const qtLbl = (lastFailed && qTypeLabels[String(lastFailed.q_type || "mc").toLowerCase()]) || (lastFailed && lastFailed.q_type) || "";
+    const msg = lastFailed
+      ? `Không đủ câu độc lập (không trùng/biến thể) tại [${lastFailed.file_name} • ${qtLbl} • ${lastFailed.bloom}]: cần ${lastFailed.needed} câu nhưng chỉ còn ${lastFailed.available_non_similar} câu khả dụng sau khi loại trừ ${similarPairsCount} cặp trùng.`
+      : "Không đủ câu hỏi độc lập sau khi loại trừ các câu trùng/biến thể giữa các đề gốc.";
+    return { ok: false, error: "INSUFFICIENT_NON_SIMILAR_WORD_QUESTIONS", message: msg, failed_cell: lastFailed, similar_pairs_detected: similarPairsCount };
   }
 
   for (let s = 1; s <= totalPacks; s++) {
@@ -566,5 +579,5 @@ export function assembleDirectWordMatrixMix({
     });
   }
 
-  return { ok: true, shifts, similar_pairs_detected: similarPairsCount };
+  return { ok: true, shifts, similar_pairs_detected: similarPairsCount, dedup_engine: "qbank-dedup.js" };
 }

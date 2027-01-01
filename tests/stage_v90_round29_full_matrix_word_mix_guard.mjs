@@ -119,7 +119,7 @@ async function main() {
   const ttHtml = readRel("portal/trungtam-v7.html");
   assert.equal(ttHtml.includes('id="vKuTreeBox"') && ttHtml.includes('id="vBloomScaleMode"'), true, "R29-4a: Co Cay thu muc Don vi kien thuc & Cong tac thang nhan thuc");
   assert.equal(ttHtml.includes("Nhiều lựa chọn") && ttHtml.includes("Đúng – Sai") && ttHtml.includes("Điền đáp án") && ttHtml.includes("Tự luận"), true, "R29-4b: Hien dong thoi 4 loai cau hoi");
-  assert.equal(ttHtml.includes('value="multi_matrix_mix"') && ttHtml.includes('id="vWordLinkSameOrder"'), true, "R29-4c: Co che do Tron Ma tran da file Word & Loc cau tuong tu");
+  assert.equal(ttHtml.includes('value="multi_matrix_mix"') && ttHtml.includes('id="vWordSimDetails"'), true, "R29-4c: Co che do Tron Ma tran da file Word & Loc cau tuong tu");
   assert.equal(ttHtml, readRel("hosting_public/portal/trungtam-v7.html"), "R29-4d: Dong bo hosting_public/portal/trungtam-v7.html");
   assert.equal(readRel("portal/shared/v90-docx-vault-parser.js"), readRel("hosting_public/portal/shared/v90-docx-vault-parser.js"), "R29-4e: Dong bo hosting_public/portal/shared/v90-docx-vault-parser.js");
 
