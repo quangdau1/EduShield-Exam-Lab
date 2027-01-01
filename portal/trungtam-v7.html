@@ -45,6 +45,40 @@
     @media (max-width:640px){.v7-tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}.v7-tab{white-space:nowrap;flex-shrink:0;min-height:40px}.v7-grid2{grid-template-columns:1fr}.v7-room-code{font-size:21px}}
   </style>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    .v90-step-box { background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+    .v90-step-hdr { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+    .v90-step-title { font-size:13px; font-weight:800; color:#0f172a; display:flex; align-items:center; gap:6px; }
+    .v90-step-badge { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:999px; background:#1d4ed8; color:#fff; font-size:11.5px; font-weight:800; }
+    .v90-field { display:flex; flex-direction:column; gap:3px; flex:1; min-width:120px; }
+    .v90-field label { font-size:11.5px; font-weight:700; color:#475569; margin:0; }
+    .v90-field input, .v90-field select { font-size:12.5px; padding:6px 8px; border:1px solid #cbd5e1; border-radius:8px; }
+    .v90-src-tabs { display:flex; gap:6px; margin-bottom:10px; background:#f1f5f9; padding:4px; border-radius:10px; }
+    .v90-src-tab { flex:1; padding:7px 10px; border:none; border-radius:8px; background:transparent; color:#475569; font-weight:700; font-size:12.5px; cursor:pointer; }
+    .v90-src-tab.active { background:#fff; color:#1d4ed8; box-shadow:0 1px 3px rgba(15,23,42,.1); }
+    .v90-preset-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:8px; }
+    @media (max-width:720px){ .v90-preset-grid { grid-template-columns:1fr; } }
+    .v90-preset-card { text-align:left; padding:9px 10px; border:1.5px solid #cbd5e1; border-radius:10px; background:#f8fafc; cursor:pointer; transition:all .15s; }
+    .v90-preset-card.active { border-color:#1d4ed8; background:#eff6ff; box-shadow:0 0 0 2px rgba(29,78,216,.12); }
+    .v90-preset-card .t { font-size:12.5px; font-weight:800; color:#0f172a; margin-bottom:2px; }
+    .v90-preset-card .d { font-size:11px; color:#475569; line-height:1.35; }
+    .v90-mx-tbl { width:100%; border-collapse:collapse; font-size:12px; margin-top:6px; }
+    .v90-mx-tbl th, .v90-mx-tbl td { border:1px solid #e2e8f0; padding:5px 6px; text-align:center; }
+    .v90-mx-tbl th { background:#f8fafc; color:#334155; font-weight:700; }
+    .v90-mx-tbl td:first-child { text-align:left; font-weight:600; color:#0f172a; max-width:210px; }
+    .v90-mx-inp { width:46px !important; padding:3px 4px !important; text-align:center; font-size:12px !important; border:1px solid #cbd5e1; border-radius:6px; }
+    .v90-mx-inp.over { border-color:#dc2626 !important; background:#fef2f2 !important; color:#b91c1c !important; font-weight:700; }
+    .v90-mx-avail { display:block; font-size:10px; color:#64748b; margin-top:1px; }
+    .v90-warn-box { background:#fef2f2; border:1.5px solid #dc2626; color:#991b1b; border-radius:10px; padding:8px 10px; font-size:12.5px; margin-bottom:8px; display:none; }
+    .v90-iso-badge { background:#eff6ff; border:1px solid #93c5fd; color:#1e40af; border-radius:9px; padding:7px 10px; font-size:12px; font-weight:700; margin-bottom:8px; }
+    .v90-confirm-strip { background:#f0fdf4; border:1px solid #86efac; color:#166534; border-radius:10px; padding:8px 10px; font-size:12px; margin-bottom:8px; line-height:1.45; }
+    .v90-adv-details { background:#f8fafc; border:1px dashed #cbd5e1; border-radius:10px; padding:7px 10px; margin-top:6px; font-size:12px; }
+    .v90-adv-details summary { cursor:pointer; font-weight:700; color:#334155; }
+    .v90-danger-details { background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:8px 10px; margin-top:10px; }
+    .v90-danger-details summary { cursor:pointer; font-weight:800; font-size:12.5px; color:#b91c1c; }
+    .v90-tech-corner { margin-top:8px; opacity:.72; font-size:11px; }
+  </style>
+  <script src="./shared/v90-docx-vault-parser.js"></script>
 </head>
 <body>
   <script src="./shared/v90-portal-bar.js"></script>
@@ -118,81 +152,268 @@
     <section id="paneVault" class="v7-pane active">
       <div class="v7-grid2">
         <div class="card">
-          <h3 style="margin-top:0">Lập Két sắt Niêm phong (Tự động chấm cuốn chiếu)</h3>
-          <div class="v7-row">
-            <input id="vTitle" placeholder="Tên kỳ kiểm tra" value="Kiểm tra Giữa kì I - Toán 8" style="flex:1" />
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+            <h3 style="margin:0">1. Thiết lập & Niêm phong Két sắt Đề thi</h3>
+            <span style="font-size:11.5px;font-weight:700;color:#1d4ed8;background:#eff6ff;padding:3px 9px;border-radius:999px">Khóa 1 Môn × 1 Khối</span>
           </div>
-          <div class="v7-row">
-            <label style="margin:0;font-size:12.5px">Chế độ bảo mật:</label>
-            <select id="vVisMode" style="width:auto">
-              <option value="STRICT_BLIND">🔒 Mù tuyệt đối (Thi chung / Cuối kì)</option>
-              <option value="AUDITED_PREVIEW">👁️ Duyệt có kiểm toán (Ghi nhật ký)</option>
-              <option value="OPEN_PREVIEW">📖 Mở xem trước (Ôn tập / 15 phút)</option>
-            </select>
-          </div>
-          <div class="v7-row">
-            <label style="margin:0;font-size:12.5px">Môn:</label>
-            <input id="vSubject" value="TOAN" style="width:80px" />
-            <label style="margin:0;font-size:12.5px">Khối:</label>
-            <input id="vGrade" type="number" value="8" style="width:60px" />
-            <label style="margin:0;font-size:12.5px">Số ca:</label>
-            <input id="vShifts" type="number" value="2" min="1" max="8" style="width:55px" />
-            <label style="margin:0;font-size:12.5px">Mã/ca:</label>
-            <input id="vCodes" type="number" value="2" min="1" max="8" style="width:55px" />
-            <label style="margin:0;font-size:12.5px"><input id="vReserve" type="checkbox" checked style="width:auto" /> + Dự phòng</label>
-          </div>
-          <div class="v7-row">
-            <label style="margin:0;font-size:12.5px">MC [NB]:</label>
-            <input id="vCntMc" type="number" value="1" min="0" style="width:55px" />
-            <label style="margin:0;font-size:12.5px">Tự luận [VD]:</label>
-            <input id="vCntEssay" type="number" value="1" min="0" style="width:55px" />
-            <label style="margin:0;font-size:12.5px">Phút:</label>
-            <input id="vDur" type="number" value="45" style="width:60px" />
-            <label style="margin:0;font-size:12.5px"><input id="vAutoStream" type="checkbox" checked style="width:auto" /> ⚡ Chấm cuốn chiếu</label>
-          </div>
-          <div class="v7-row" style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:8px 10px">
-            <label style="margin:0;font-size:12.5px;color:#0369a1">⏱️ Hàng đợi chống nghẽn:</label>
-            <select id="vQueuePreset" style="width:auto;padding:5px 8px;font-size:12.5px" onchange="(function(el){const m={instant:[0,0],fast_1m:[60,60],medium_3m:[180,180],large_5m:[300,300]};if(m[el.value]){document.getElementById('vJoinWinSec').value=m[el.value][0];document.getElementById('vSubmitWinSec').value=m[el.value][1];}})(this)">
-              <option value="instant">⚡ Tức thì 0s (≤ 135 HS)</option>
-              <option value="fast_1m">🚀 1 phút / 60s (≤ 850 HS)</option>
-              <option value="medium_3m">🏫 3 phút / 180s (≤ 2.500 HS)</option>
-              <option value="large_5m">🏟️ 5 phút / 300s (≤ 4.200 HS)</option>
-              <option value="custom">🎛️ Tùy chỉnh số giây...</option>
-            </select>
-            <label style="margin:0;font-size:12px">Phát đề (s):</label>
-            <input id="vJoinWinSec" type="number" value="0" min="0" max="600" style="width:66px;padding:5px 7px" onchange="document.getElementById('vQueuePreset').value='custom'" />
-            <label style="margin:0;font-size:12px">Nộp bài (s):</label>
-            <input id="vSubmitWinSec" type="number" value="0" min="0" max="600" style="width:66px;padding:5px 7px" onchange="document.getElementById('vQueuePreset').value='custom'" />
-          </div>
-          <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;margin-bottom:8px">
-            <div style="font-size:12px;font-weight:800;color:#0f172a;margin-bottom:6px">
-              🛡️ Sàn Bất Biến v8.7 (Bắt buộc bật: Khóa rời tab • Chặn dán/AI burst • Chuỗi băm SHA-256 • Hậu kiểm 5 chỉ số)
+
+          <!-- BUOC 1: DINH DANH DOT THI & PHAM VI -->
+          <div class="v90-step-box">
+            <div class="v90-step-hdr">
+              <div class="v90-step-title"><span class="v90-step-badge">1</span> Định danh Đợt thi & Phạm vi (Khối × Môn)</div>
             </div>
-            <div class="v7-row" style="margin-bottom:6px">
-              <label style="margin:0;font-size:12.5px"><input id="vRollingBeacon" type="checkbox" style="width:auto" /> 📡 Mã điểm danh 30s (chống thi hộ từ xa)</label>
-              <label style="margin:0;font-size:12.5px"><input id="vAiHoneypot" type="checkbox" checked style="width:auto" /> 🍯 Bẫy đánh lừa AI (tự luận & trắc nghiệm, an toàn công thức)</label>
+            <div class="v7-row" style="margin-bottom:8px;gap:8px">
+              <div class="v90-field" style="flex:2;min-width:190px">
+                <label for="vCampaignName">Tên Đợt thi chung</label>
+                <input id="vCampaignName" value="Kiểm tra Giữa kì I - 2026–2027" placeholder="VD: Kiểm tra Cuối kì I - 2026–2027" />
+              </div>
+              <div class="v90-field" style="max-width:138px">
+                <label for="vCampFrom">Từ ngày</label>
+                <input id="vCampFrom" type="date" />
+              </div>
+              <div class="v90-field" style="max-width:138px">
+                <label for="vCampTo">Đến ngày</label>
+                <input id="vCampTo" type="date" />
+              </div>
             </div>
-            <div class="v7-row" style="margin-bottom:6px;gap:10px;flex-wrap:wrap">
-              <label style="margin:0;font-size:12.5px"><input id="vSpotlightMask" type="checkbox" style="width:auto" /> 🔦 Khung nhìn khe hẹp (chống chụp toàn câu)</label>
-              <label style="margin:0;font-size:12.5px"><input id="vSplitViewMask" type="checkbox" style="width:auto" /> 👁 Tách hiển thị Đề & Phương án</label>
-              <label style="margin:0;font-size:12.5px"><input id="vReverseQuery" type="checkbox" style="width:auto" /> 🔎 Truy vấn ngược tư duy (&lt;5s câu khó)</label>
+            <div class="v7-row" style="margin-bottom:8px;gap:8px">
+              <div class="v90-field" style="min-width:135px">
+                <label for="vSubject">Môn thi</label>
+                <select id="vSubject">
+                  <option value="TOAN" selected>Toán học</option>
+                  <option value="TIN">Tin học</option>
+                  <option value="KHTN">Khoa học Tự nhiên</option>
+                  <option value="LS_DL">Lịch sử & Địa lí</option>
+                  <option value="GDCD">Giáo dục công dân</option>
+                  <option value="CONGNGHE">Công nghệ</option>
+                  <option value="VAN">Ngữ văn (môn đặc thù)</option>
+                  <option value="ANH">Ngoại ngữ / Tiếng Anh (môn đặc thù)</option>
+                </select>
+              </div>
+              <div class="v90-field" style="max-width:105px">
+                <label for="vGrade">Khối lớp</label>
+                <select id="vGrade">
+                  <option value="6">Khối 6</option>
+                  <option value="7">Khối 7</option>
+                  <option value="8" selected>Khối 8</option>
+                  <option value="9">Khối 9</option>
+                </select>
+              </div>
+              <div class="v90-field" style="min-width:165px">
+                <label for="vScheduledAt">Ngày & Khung giờ thi dự kiến</label>
+                <input id="vScheduledAt" type="datetime-local" />
+              </div>
             </div>
-            <div class="v7-row" style="margin-bottom:6px;gap:6px;align-items:center;flex-wrap:wrap">
-              <span style="font-size:12px;color:#475569;font-weight:700">Chọn nhanh mức bảo vệ:</span>
-              <button type="button" id="btnSecPresetStd" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px">Chuẩn</button>
-              <button type="button" id="btnSecPresetLab" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px">Phòng máy Giám sát</button>
-              <button type="button" id="btnSecPresetHomeAi" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px;border-color:#1d4ed8;color:#1d4ed8">🛡️ Thi tại nhà Chống AI Toàn diện</button>
+            <div class="v7-row" style="margin-bottom:8px;gap:8px">
+              <div class="v90-field" style="flex:2;min-width:190px">
+                <label for="vTitle">Tên Két sắt đề thi (hiển thị cho Hội đồng)</label>
+                <input id="vTitle" placeholder="Tên kỳ kiểm tra" value="Kiểm tra Giữa kì I - Toán 8" />
+              </div>
+              <div class="v90-field" style="min-width:155px">
+                <label for="vExamKind">Loại kỳ thi</label>
+                <select id="vExamKind">
+                  <option value="SCHOOL_COMMON_EXAM" selected>🏫 Thi chung toàn trường</option>
+                  <option value="CLASS_EXAM">👩‍🏫 Kiểm tra riêng lớp</option>
+                </select>
+              </div>
+              <div class="v90-field" style="min-width:170px">
+                <label for="vVisMode">Chế độ bảo mật đề</label>
+                <select id="vVisMode">
+                  <option value="STRICT_BLIND">🔒 Mù tuyệt đối (Thi chung / Cuối kì)</option>
+                  <option value="AUDITED_PREVIEW">👁️ Duyệt có kiểm toán (Ghi nhật ký)</option>
+                  <option value="OPEN_PREVIEW">📖 Mở xem trước (Ôn tập / 15 phút)</option>
+                </select>
+              </div>
             </div>
-            <div class="v7-row" style="margin-bottom:0">
-              <input id="vSebHash" placeholder="SEB ConfigKeyHash (để trống nếu thi trình duyệt thường)" style="flex:1;min-width:190px;font-size:12px;padding:5px 8px" />
-              <input id="vSubnetList" placeholder="Dải IP trường (VD: 113.160.*, để trống nếu không giới hạn)" style="flex:1;min-width:190px;font-size:12px;padding:5px 8px" />
+            <div id="vMismatchWarn" class="v90-warn-box"></div>
+          </div>
+
+          <!-- BUOC 2: CHON NGUON DE (2 TAB DOC LAP) -->
+          <div class="v90-step-box">
+            <div class="v90-step-hdr">
+              <div class="v90-step-title"><span class="v90-step-badge">2</span> Nguồn đề & Cấu trúc Ca thi</div>
+              <button id="btnCheckMeta" type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;font-size:11.5px">🔄 Tải lại tồn kho</button>
+            </div>
+
+            <div class="v90-src-tabs" role="tablist">
+              <button type="button" id="btnSrcTabBank" class="v90-src-tab active">🏛️ Rút từ Ngân hàng 3 tầng</button>
+              <button type="button" id="btnSrcTabWord" class="v90-src-tab">📄 Nạp trực tiếp từ file Word (.docx)</button>
+            </div>
+
+            <!-- TAB A: NGAN HANG 3 TANG THEO DON VI KIEN THUC -->
+            <div id="paneSrcBank">
+              <div class="v7-row" style="margin-bottom:8px;gap:8px;align-items:flex-end">
+                <div class="v90-field" style="flex:1.4">
+                  <label for="vSourceTier">Phạm vi kho được phép rút</label>
+                  <select id="vSourceTier">
+                    <option value="SCHOOL" selected>🏛️ Kho Toàn trường (đã duyệt & phát hành)</option>
+                    <option value="GROUP">👥 Kho Tổ chuyên môn (đồng thuận 100%)</option>
+                    <option value="MIXED_TEACHER" data-class-only="1" disabled style="display:none">📚 Kho Trường + Kho Cá nhân (chỉ Kiểm tra lớp)</option>
+                    <option value="PERSONAL" data-class-only="1" disabled style="display:none">👤 Kho Cá nhân giáo viên (chỉ Kiểm tra lớp)</option>
+                  </select>
+                </div>
+                <div id="vBankPoolBadge" style="font-size:11.5px;color:#0369a1;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:7px 9px;flex:1">
+                  Thi chung toàn trường: <b>cấm tuyệt đối</b> rút từ Kho Cá nhân.
+                </div>
+              </div>
+
+              <div id="vSpecialSubNotice" style="display:none;background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#92400e;margin-bottom:8px">
+                <b>⚠️ Môn đặc thù (Ngữ văn / Ngoại ngữ):</b> Bảng ma trận theo đơn vị kiến thức cho môn đặc thù sẽ được hoàn thiện ở giai đoạn tiếp theo. Hiện tại, Hội đồng vui lòng sử dụng tab <b>Nạp trực tiếp từ file Word (.docx)</b> để tổ chức thi ngay.
+                <div style="margin-top:7px"><button type="button" id="btnJumpToWordTab" class="btn btn-primary btn-sm">📄 Chuyển sang Nạp file Word (.docx)</button></div>
+              </div>
+
+              <div id="vMatrixSection">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:12px;color:#475569;margin-bottom:4px">
+                  <span id="vMatrixStatus">Bấm <b>Tải lại tồn kho</b> để nạp Đơn vị kiến thức của Môn & Khối đang chọn.</span>
+                  <div style="display:flex;gap:4px;align-items:center">
+                    <label style="margin:0;font-size:11.5px;font-weight:700">Dạng câu:</label>
+                    <select id="vMatrixQType" style="padding:3px 7px;font-size:12px;border:1px solid #cbd5e1;border-radius:6px">
+                      <option value="mc">Trắc nghiệm 4 lựa chọn</option>
+                      <option value="tf">Đúng – Sai</option>
+                      <option value="short">Trả lời ngắn</option>
+                      <option value="essay">Tự luận</option>
+                    </select>
+                  </div>
+                </div>
+                <div style="max-height:210px;overflow:auto;border:1px solid #e2e8f0;border-radius:9px">
+                  <table class="v90-mx-tbl">
+                    <thead>
+                      <tr>
+                        <th>Đơn vị kiến thức / Thư mục</th>
+                        <th>NB</th>
+                        <th>TH</th>
+                        <th>VD</th>
+                        <th>VDC</th>
+                      </tr>
+                    </thead>
+                    <tbody id="vMatrixBody">
+                      <tr><td colspan="5" style="text-align:center;color:#64748b;padding:10px">Chưa tải tồn kho — bấm <b>Tải lại tồn kho</b> ở góc trên.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div id="vMatrixTotals" style="font-size:12px;color:#0f172a;font-weight:700;margin-top:6px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+                  <span>Tổng đã chọn: 0 câu</span>
+                  <span style="color:#475569">Tỉ lệ: NB 0% • TH 0% • VD 0% • VDC 0%</span>
+                </div>
+                <!-- Fallback tuong thich nguoc cho test tu dong / dien tap nhanh -->
+                <div style="display:none">
+                  <input id="vCntMc" type="number" value="1" min="0" />
+                  <input id="vCntEssay" type="number" value="1" min="0" />
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB B: NAP TRUC TIEP TU 1 HOAC NHIEU FILE WORD (CO LAP 100%) -->
+            <div id="paneSrcWord" style="display:none">
+              <div class="v90-iso-badge">
+                🔒 Cô lập tuyệt đối trong Két sắt — chỉ phục vụ duy nhất kỳ thi này, tuyệt đối không ghi vào Ngân hàng câu hỏi 3 tầng.
+              </div>
+              <div class="v7-row" style="margin-bottom:8px;gap:8px">
+                <div class="v90-field" style="flex:1.4">
+                  <label for="vWordMode">Chế độ nạp file Word (.docx)</label>
+                  <select id="vWordMode">
+                    <option value="single_shuffle">📄 1 file Word gốc → Tự trộn thành nhiều mã đề</option>
+                    <option value="multi_shifts">📚 Nhiều file Word → Mỗi file là 1 Ca thi / Đề Dự phòng độc lập</option>
+                    <option value="multi_merge">🔀 Nhiều file Word → Gộp thành kho tạm riêng kỳ thi rồi trộn</option>
+                  </select>
+                </div>
+                <div class="v90-field" style="flex:1">
+                  <label for="vWordFiles">Chọn 1 hoặc nhiều file .docx</label>
+                  <input id="vWordFiles" type="file" accept=".docx" multiple />
+                </div>
+              </div>
+              <div class="v7-row" style="margin-bottom:6px;gap:12px">
+                <label style="margin:0;font-size:12px"><input id="vWordShuffleQ" type="checkbox" checked style="width:auto" /> Trộn thứ tự câu hỏi</label>
+                <label style="margin:0;font-size:12px"><input id="vWordShuffleOpt" type="checkbox" checked style="width:auto" /> Trộn thứ tự phương án A–D</label>
+              </div>
+              <div id="vWordPreviewBox" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:8px 10px;font-size:12px;color:#475569">
+                Chưa chọn file Word nào. Hỗ trợ đáp án gạch chân, thẻ <code>[NB] [TH] [VD] [VDC] [HDG]</code> và cả 4 dạng câu hỏi.
+              </div>
+            </div>
+
+            <!-- CAU HINH CA THI & THOI LUONG -->
+            <div class="v7-row" style="margin-top:10px;padding-top:8px;border-top:1px solid #e2e8f0;gap:8px;align-items:flex-end">
+              <div class="v90-field" style="max-width:92px">
+                <label for="vDur">Thời gian (phút)</label>
+                <input id="vDur" type="number" value="45" min="5" max="180" />
+              </div>
+              <div class="v90-field" style="max-width:85px">
+                <label for="vShifts">Số ca thi</label>
+                <input id="vShifts" type="number" value="2" min="1" max="8" />
+              </div>
+              <div class="v90-field" style="max-width:98px">
+                <label for="vCodes">Số mã đề / ca</label>
+                <input id="vCodes" type="number" value="2" min="1" max="8" />
+              </div>
+              <label style="margin:0 0 6px 0;font-size:12.5px;font-weight:700;color:#0f172a"><input id="vReserve" type="checkbox" checked style="width:auto" /> + Bộ đề Dự phòng</label>
             </div>
           </div>
-          <div class="v7-row">
-            <button id="btnAssembleVault" class="btn btn-primary btn-sm">🔐 Lập & Niêm phong Két sắt</button>
-            <button id="btnCheckMeta" class="btn btn-outline btn-sm">📋 Kiểm tra kho câu hỏi</button>
+
+          <!-- BUOC 3: QUY MO PHONG THI & MUC DO BAO VE -->
+          <div class="v90-step-box">
+            <div class="v90-step-hdr">
+              <div class="v90-step-title"><span class="v90-step-badge">3</span> Quy mô phòng thi & Mức độ chống gian lận</div>
+            </div>
+            <div class="v7-row" style="margin-bottom:8px;gap:8px;align-items:center">
+              <label style="margin:0;font-size:12px;font-weight:700;color:#0369a1">⏱️ Quy mô phòng thi:</label>
+              <select id="vQueuePreset" style="width:auto;padding:5px 8px;font-size:12.5px;border:1px solid #bae6fd;border-radius:8px;background:#f0f9ff" onchange="(function(el){const m={instant:[0,0],fast_1m:[60,60],medium_3m:[180,180],large_5m:[300,300]};if(m[el.value]){document.getElementById('vJoinWinSec').value=m[el.value][0];document.getElementById('vSubmitWinSec').value=m[el.value][1];}const cw=document.getElementById('vQueueCustomWrap');if(cw)cw.style.display=(el.value==='custom'?'inline-flex':'none');})(this)">
+                <option value="instant">⚡ Tức thì 0s (≤ 135 HS)</option>
+                <option value="fast_1m">🚀 Giãn 1 phút (≤ 850 HS)</option>
+                <option value="medium_3m">🏫 Giãn 3 phút (≤ 2.500 HS)</option>
+                <option value="large_5m">🏟️ Giãn 5 phút (≤ 4.200 HS)</option>
+                <option value="custom">🎛️ Tùy chỉnh số giây...</option>
+              </select>
+              <span id="vQueueCustomWrap" style="display:none;gap:6px;align-items:center">
+                <label style="margin:0;font-size:11.5px">Phát đề (s):</label>
+                <input id="vJoinWinSec" type="number" value="0" min="0" max="600" style="width:62px;padding:4px 6px" onchange="document.getElementById('vQueuePreset').value='custom'" />
+                <label style="margin:0;font-size:11.5px">Nộp bài (s):</label>
+                <input id="vSubmitWinSec" type="number" value="0" min="0" max="600" style="width:62px;padding:4px 6px" onchange="document.getElementById('vQueuePreset').value='custom'" />
+              </span>
+            </div>
+
+            <div style="font-size:11.5px;color:#334155;margin-bottom:6px">
+              🛡️ <b>Bảo vệ mặc định (luôn bật):</b> Khóa rời tab • Chặn dán/AI burst • Chuỗi băm SHA-256 • Hậu kiểm 5 chỉ số
+            </div>
+            <div class="v90-preset-grid">
+              <button type="button" id="btnSecPresetStd" class="v90-preset-card active">
+                <div class="t">✅ Thi Chuẩn</div>
+                <div class="d">Bảo vệ mặc định + Bẫy đánh lừa AI (thi trên lớp).</div>
+              </button>
+              <button type="button" id="btnSecPresetLab" class="v90-preset-card">
+                <div class="t">🖥️ Phòng máy Giám sát</div>
+                <div class="d">Thêm Mã điểm danh 30s chống thi hộ từ xa.</div>
+              </button>
+              <button type="button" id="btnSecPresetHomeAi" class="v90-preset-card">
+                <div class="t">🛡️ Thi tại nhà Chống AI</div>
+                <div class="d">Khung nhìn khe hẹp + Tách Đề/Phương án + Truy vấn ngược + Bẫy AI.</div>
+              </button>
+            </div>
+
+            <details class="v90-adv-details">
+              <summary>⚙️ Cấu hình kỹ thuật nâng cao (tùy chỉnh lẻ 5 lớp, SEB, dải IP trường)</summary>
+              <div class="v7-row" style="margin:8px 0 6px;gap:10px;flex-wrap:wrap">
+                <label style="margin:0;font-size:12px"><input id="vRollingBeacon" type="checkbox" style="width:auto" /> 📡 Mã điểm danh 30s</label>
+                <label style="margin:0;font-size:12px"><input id="vAiHoneypot" type="checkbox" checked style="width:auto" /> 🍯 Bẫy đánh lừa AI</label>
+                <label style="margin:0;font-size:12px"><input id="vSpotlightMask" type="checkbox" style="width:auto" /> 🔦 Khung nhìn khe hẹp</label>
+                <label style="margin:0;font-size:12px"><input id="vSplitViewMask" type="checkbox" style="width:auto" /> 👁 Tách Đề & Phương án</label>
+                <label style="margin:0;font-size:12px"><input id="vReverseQuery" type="checkbox" style="width:auto" /> 🔎 Truy vấn ngược (&lt;5s câu khó)</label>
+                <label style="margin:0;font-size:12px"><input id="vAutoStream" type="checkbox" checked style="width:auto" /> ⚡ Chấm cuốn chiếu</label>
+              </div>
+              <div class="v7-row" style="margin-bottom:0;gap:6px">
+                <input id="vSebHash" placeholder="SEB ConfigKeyHash (để trống nếu thi trình duyệt thường)" style="flex:1;min-width:170px;font-size:12px;padding:5px 8px" />
+                <input id="vSubnetList" placeholder="Dải IP trường (VD: 113.160.*, để trống nếu không giới hạn)" style="flex:1;min-width:170px;font-size:12px;padding:5px 8px" />
+              </div>
+            </details>
           </div>
-          <div id="vaultFriendlySummary" class="v7-glass-card">Chọn ma trận rồi bấm <b>Lập & Niêm phong Két sắt</b> — hệ thống sẽ sinh Mã phòng 6 ký tự và Mã QR chiếu lên bảng.</div>
+
+          <!-- TOM TAT XAC NHAN 5 GIAY & NUT NIEM PHONG CHINH -->
+          <div id="vPreSealSummary" class="v90-confirm-strip">
+            📋 <b>Soát nhanh trước khi niêm phong:</b> Toán học Khối 8 • Thi chung toàn trường • 2 ca × 2 mã (+ Dự phòng) • 45 phút.
+          </div>
+          <div class="v7-row" style="margin-bottom:8px">
+            <button id="btnAssembleVault" class="btn btn-primary" style="flex:1;padding:10px 14px;font-size:13.5px">🔐 Xác nhận & Niêm phong Két sắt</button>
+          </div>
+          <div id="vaultFriendlySummary" class="v7-glass-card">Kiểm tra thông tin ở trên rồi bấm <b>Xác nhận & Niêm phong Két sắt</b> — hệ thống sẽ sinh Mã phòng 6 ký tự và Mã QR chiếu lên bảng.</div>
           <div id="roomQrWrap" style="display:none" class="v7-qr-box">
             <div id="roomQrSvg"></div>
             <div style="flex:1;min-width:180px">
@@ -202,35 +423,38 @@
               <button id="btnCopyRoomLink" type="button" class="btn btn-outline btn-sm">📋 Chép link Phòng thi</button>
             </div>
           </div>
-          <details class="v7-tech-raw">
-            <summary>🔍 Xem dữ liệu kiểm toán kỹ thuật (JSON)</summary>
+          <details class="v7-tech-raw v90-tech-corner">
+            <summary>Kỹ thuật: Xem biên lai kiểm toán (JSON)</summary>
             <div id="vaultReceiptBox" class="v7-out">Chưa lập Két sắt nào.</div>
           </details>
         </div>
 
         <div class="card">
-          <h3 style="margin-top:0">Mở đề theo Ca • Đập kính 2 chìa • Dòng thời gian Minh bạch</h3>
+          <h3 style="margin-top:0">2. Điều hành Phát đề & Dòng thời gian Minh bạch</h3>
           <div class="v7-row">
-            <label style="margin:0;font-size:12.5px">Mã Ca thi:</label>
+            <label style="margin:0;font-size:12.5px;font-weight:700">Ca thi:</label>
             <input id="actShiftNo" type="number" value="1" min="0" style="width:65px" />
             <button id="btnReleaseShift" class="btn btn-ok btn-sm">🚀 Phát đề Ca này</button>
-            <button id="btnPreviewVault" class="btn btn-outline btn-sm">👁️ Thử Xem trước</button>
+            <button id="btnPreviewVault" class="btn btn-outline btn-sm">🔒 Kiểm tra khóa đề</button>
             <button id="btnReloadTimeline" type="button" class="btn btn-outline btn-sm">🕒 Nhật ký</button>
           </div>
           <input id="actVaultId" type="hidden" />
           <div id="vaultActionFriendly" class="v7-glass-card">Trạng thái phát đề sẽ hiện trực quan tại đây.</div>
-          <div style="font-weight:700;font-size:12.5px;color:#b91c1c;margin:8px 0 6px">🚨 Đập kính 2 chìa khẩn cấp (chỉ hiệu lực sau khi đã phát đề)</div>
-          <div class="v7-row">
-            <input id="bgReason" placeholder="Lý do mở khẩn cấp (vd: Học sinh báo lỗi câu 2)" style="flex:1" />
-            <button id="btnBreakGlass" class="btn btn-outline btn-sm" style="border-color:#dc2626;color:#dc2626">🔑 Ký mở Đập kính</button>
-          </div>
           <div style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:8px">
             <div style="font-weight:700;font-size:13px;margin-bottom:4px">📜 Dòng thời gian Minh bạch (Kính trong suốt)</div>
             <div id="integrityStrip" style="font-size:12px;color:#166534;font-weight:700;margin-bottom:6px">0 lượt xem trước • 0 lượt Đập kính</div>
-            <div id="glassTimelineBox" style="max-height:190px;overflow:auto;font-size:12.5px;color:#334155">Chưa có sự kiện nào.</div>
+            <div id="glassTimelineBox" style="max-height:240px;overflow:auto;font-size:12.5px;color:#334155">Chưa có sự kiện nào.</div>
           </div>
-          <details class="v7-tech-raw">
-            <summary>🔍 Xem phản hồi API thô</summary>
+          <details class="v90-danger-details">
+            <summary>🚨 Đập kính 2 chìa khẩn cấp (chỉ dùng khi có sự cố đề sau khi đã phát)</summary>
+            <div style="font-size:11.5px;color:#7f1d1d;margin:6px 0">Thao tác này ghi dấu đỏ vĩnh viễn vào nhật ký kiểm toán Hội đồng thi.</div>
+            <div class="v7-row" style="margin-bottom:0">
+              <input id="bgReason" placeholder="Nhập lý do mở khẩn cấp (vd: Học sinh báo lỗi câu 2)" style="flex:1" />
+              <button id="btnBreakGlass" class="btn btn-outline btn-sm" style="border-color:#dc2626;color:#dc2626">🔑 Ký mở Đập kính</button>
+            </div>
+          </details>
+          <details class="v7-tech-raw v90-tech-corner">
+            <summary>Kỹ thuật: Xem phản hồi máy chủ (JSON)</summary>
             <div id="vaultActionOut" class="v7-out">Nhật ký thao tác Két sắt sẽ hiển thị tại đây.</div>
           </details>
         </div>
@@ -665,51 +889,390 @@
       } catch (e) { showAlert("Lỗi dọn diễn tập: " + e.message, "err"); }
     };
 
-    $("btnCheckMeta").onclick = async () => {
+    const V90_SUBJECT_LABELS = {
+      TOAN: "Toán học", TIN: "Tin học", KHTN: "Khoa học Tự nhiên",
+      LS_DL: "Lịch sử & Địa lí", GDCD: "Giáo dục công dân", CONGNGHE: "Công nghệ",
+      VAN: "Ngữ văn", ANH: "Ngoại ngữ"
+    };
+    const V90_SPECIAL_SUBJECTS = new Set(["VAN", "ANH"]);
+    let v90SourceTab = "bank";
+    let v90MatrixCounts = {}; // key: "ku||qtype||bloom" -> number
+    let v90MatrixAvail = {};  // key: "ku||qtype||bloom" -> number
+    let v90KnowledgeUnits = ["__ALL__"];
+    let v90ParsedWordFiles = [];
+
+    function syncSourceTierByExamKind() {
+      const kind = ($("vExamKind") && $("vExamKind").value) || "SCHOOL_COMMON_EXAM";
+      const sel = $("vSourceTier");
+      const badge = $("vBankPoolBadge");
+      if (!sel) return;
+      const isSchool = kind === "SCHOOL_COMMON_EXAM";
+      Array.from(sel.options).forEach(opt => {
+        if (opt.dataset && opt.dataset.classOnly === "1") {
+          opt.disabled = isSchool;
+          opt.style.display = isSchool ? "none" : "";
+        }
+      });
+      if (isSchool && (sel.value === "PERSONAL" || sel.value === "MIXED_TEACHER")) {
+        sel.value = "SCHOOL";
+      }
+      if (badge) {
+        badge.innerHTML = isSchool
+          ? 'Thi chung toàn trường: <b>cấm tuyệt đối</b> rút từ Kho Cá nhân.'
+          : 'Kiểm tra riêng lớp: được phép dùng thêm Kho Cá nhân của giáo viên.';
+      }
+      updatePreSealSummary();
+    }
+
+    function switchSourceTab(tab) {
+      v90SourceTab = tab === "word" ? "word" : "bank";
+      if ($("paneSrcBank")) $("paneSrcBank").style.display = v90SourceTab === "bank" ? "" : "none";
+      if ($("paneSrcWord")) $("paneSrcWord").style.display = v90SourceTab === "word" ? "" : "none";
+      if ($("btnSrcTabBank")) $("btnSrcTabBank").classList.toggle("active", v90SourceTab === "bank");
+      if ($("btnSrcTabWord")) $("btnSrcTabWord").classList.toggle("active", v90SourceTab === "word");
+      updatePreSealSummary();
+    }
+
+    function checkTitleSubjectGradeMismatch() {
+      const warnEl = $("vMismatchWarn");
+      const btn = $("btnAssembleVault");
+      if (!warnEl) return false;
+      const title = String(($("vTitle") && $("vTitle").value) || "").toLowerCase();
+      const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
+      const gr = Number(($("vGrade") && $("vGrade").value) || 8);
+      const subKeywords = {
+        TOAN: /\btoán\b|\btoan\b/,
+        TIN: /\btin\s*học\b|\btin\s*[6-9]\b/,
+        KHTN: /\bkhtn\b|khoa học tự nhiên/,
+        LS_DL: /lịch sử|địa lí|sử\s*-\s*địa/,
+        GDCD: /\bgdcd\b|giáo dục công dân/,
+        CONGNGHE: /công nghệ/,
+        VAN: /ngữ văn|\bvăn\s*[6-9]\b/,
+        ANH: /tiếng anh|ngoại ngữ|\banh\s*[6-9]\b/
+      };
+      let mismatchMsg = "";
+      for (const [k, re] of Object.entries(subKeywords)) {
+        if (k !== sub && re.test(title)) {
+          mismatchMsg = `Tên Két sắt đang nhắc tới môn <b>${V90_SUBJECT_LABELS[k]}</b> nhưng Môn bốc đề lại chọn <b>${V90_SUBJECT_LABELS[sub] || sub}</b>!`;
+          break;
+        }
+      }
+      if (!mismatchMsg) {
+        const grMatch = title.match(/(?:khối|lớp|toán|tin|văn|anh|khtn|sử|địa|gdcd)\s*([6-9])\b/i);
+        if (grMatch && Number(grMatch[1]) !== gr) {
+          mismatchMsg = `Tên Két sắt đang ghi <b>Khối ${grMatch[1]}</b> nhưng Khối bốc đề lại chọn <b>Khối ${gr}</b>!`;
+        }
+      }
+      if (mismatchMsg) {
+        warnEl.style.display = "block";
+        warnEl.innerHTML = `⛔ <b>Cảnh báo lệch Môn / Khối:</b> ${mismatchMsg} <button type="button" id="btnAutoFixTitle" class="btn btn-outline btn-sm" style="margin-left:6px;padding:2px 8px;font-size:11.5px;border-color:#dc2626;color:#b91c1c">Sửa tên khớp ngay</button>`;
+        if ($("btnAutoFixTitle")) {
+          $("btnAutoFixTitle").onclick = () => {
+            const camp = String(($("vCampaignName") && $("vCampaignName").value) || "Kỳ kiểm tra").trim();
+            $("vTitle").value = `${camp} - ${V90_SUBJECT_LABELS[sub] || sub} ${gr}`;
+            checkTitleSubjectGradeMismatch();
+            updatePreSealSummary();
+          };
+        }
+        if (btn) btn.disabled = true;
+        return true;
+      }
+      warnEl.style.display = "none";
+      if (btn) btn.disabled = false;
+      return false;
+    }
+
+    function renderMatrixTable() {
+      const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
+      const gr = Number(($("vGrade") && $("vGrade").value) || 8);
+      const isSpecial = V90_SPECIAL_SUBJECTS.has(sub);
+      if ($("vSpecialSubNotice")) $("vSpecialSubNotice").style.display = isSpecial ? "block" : "none";
+      if ($("vMatrixSection")) $("vMatrixSection").style.display = isSpecial ? "none" : "block";
+      if (isSpecial) { updatePreSealSummary(); return; }
+
+      const tbody = $("vMatrixBody");
+      if (!tbody) return;
+      const qt = ($("vMatrixQType") && $("vMatrixQType").value) || "mc";
+      const blooms = ["NB", "TH", "VD", "VDC"];
+      tbody.innerHTML = v90KnowledgeUnits.map(ku => {
+        const label = ku === "__ALL__" ? `Toàn bộ kho ${V90_SUBJECT_LABELS[sub] || sub} ${gr}` : ku;
+        const tds = blooms.map(bl => {
+          const key = `${ku}||${qt}||${bl}`;
+          const val = Number(v90MatrixCounts[key] || 0);
+          const av = Number(v90MatrixAvail[key] || 0);
+          const overCls = val > av && av >= 0 ? " over" : "";
+          return `<td><input type="number" min="0" max="99" class="v90-mx-inp${overCls}" data-mx-key="${escHtml(key)}" value="${val}" /><span class="v90-mx-avail">tồn: ${av}</span></td>`;
+        }).join("");
+        return `<tr><td>${escHtml(label)}</td>${tds}</tr>`;
+      }).join("");
+
+      tbody.querySelectorAll(".v90-mx-inp").forEach(inp => {
+        inp.oninput = () => {
+          const key = inp.dataset.mxKey;
+          const v = Math.max(0, Number(inp.value || 0));
+          v90MatrixCounts[key] = v;
+          const av = Number(v90MatrixAvail[key] || 0);
+          inp.classList.toggle("over", v > av);
+          updateMatrixTotals();
+          updatePreSealSummary();
+        };
+      });
+      updateMatrixTotals();
+      updatePreSealSummary();
+    }
+
+    function collectMatrixCells() {
+      const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
+      const gr = Number(($("vGrade") && $("vGrade").value) || 8);
+      const cells = [];
+      for (const [key, cnt] of Object.entries(v90MatrixCounts)) {
+        const n = Number(cnt || 0);
+        if (n <= 0) continue;
+        const [ku, q_type, bloom] = key.split("||");
+        const cell = { grade: gr, subject_code: sub, q_type, bloom, count: n };
+        if (ku && ku !== "__ALL__") cell.knowledge_unit = ku;
+        cells.push(cell);
+      }
+      return cells;
+    }
+
+    function updateMatrixTotals() {
+      const el = $("vMatrixTotals");
+      if (!el) return;
+      const sums = { NB: 0, TH: 0, VD: 0, VDC: 0 };
+      let total = 0;
+      for (const [key, cnt] of Object.entries(v90MatrixCounts)) {
+        const n = Number(cnt || 0);
+        if (n <= 0) continue;
+        const bl = key.split("||")[2];
+        if (sums[bl] !== undefined) sums[bl] += n;
+        total += n;
+      }
+      const pct = (k) => total ? Math.round((sums[k] * 100) / total) : 0;
+      el.innerHTML = `<span>Tổng đã chọn: <b>${total} câu</b></span><span style="color:#475569">Tỉ lệ: NB ${pct("NB")}% • TH ${pct("TH")}% • VD ${pct("VD")}% • VDC ${pct("VDC")}%</span>`;
+    }
+
+    function updatePreSealSummary() {
+      const el = $("vPreSealSummary");
+      if (!el) return;
+      const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
+      const gr = Number(($("vGrade") && $("vGrade").value) || 8);
+      const kindTxt = (($("vExamKind") && $("vExamKind").value) === "CLASS_EXAM") ? "Kiểm tra lớp" : "Thi chung toàn trường";
+      const dur = Number(($("vDur") && $("vDur").value) || 45);
+      const shifts = Number(($("vShifts") && $("vShifts").value) || 1);
+      const codes = Number(($("vCodes") && $("vCodes").value) || 2);
+      const resTxt = ($("vReserve") && $("vReserve").checked) ? " + Dự phòng" : "";
+      const sched = ($("vScheduledAt") && $("vScheduledAt").value) ? (" • Lịch: " + $("vScheduledAt").value.replace("T", " ")) : "";
+      let srcTxt = "";
+      if (v90SourceTab === "word") {
+        const totalQ = v90ParsedWordFiles.reduce((s, f) => s + (f.items ? f.items.length : 0), 0);
+        srcTxt = `Word cô lập (${v90ParsedWordFiles.length} file / ${totalQ} câu)`;
+      } else {
+        const mxCells = collectMatrixCells();
+        const mxTot = mxCells.reduce((s, c) => s + c.count, 0);
+        srcTxt = mxTot > 0 ? `Ngân hàng (${mxTot} câu / ${mxCells.length} ô ma trận)` : "Ngân hàng (dùng cấu trúc nhanh)";
+      }
+      el.innerHTML = `📋 <b>Soát nhanh trước khi niêm phong:</b> <b>${V90_SUBJECT_LABELS[sub] || sub} Khối ${gr}</b> • ${kindTxt}${sched} • Nguồn: ${srcTxt} • ${shifts} ca × ${codes} mã${resTxt} • ${dur} phút.`;
+    }
+
+    async function loadBankUnitsAndMeta() {
+      const sub = String(($("vSubject") && $("vSubject").value) || "TOAN").toUpperCase();
+      const gr = Number(($("vGrade") && $("vGrade").value) || 8);
+      v90MatrixCounts = {};
+      v90MatrixAvail = {};
+      v90KnowledgeUnits = ["__ALL__"];
+      if (V90_SPECIAL_SUBJECTS.has(sub)) { renderMatrixTable(); return; }
       try {
-        const r = await client.listMeta(`grade=${encodeURIComponent($("vGrade").value)}&subject_code=${encodeURIComponent($("vSubject").value)}`);
+        const r = await client.listMeta(`grade=${encodeURIComponent(gr)}&subject_code=${encodeURIComponent(sub)}`);
+        const items = Array.isArray(r && r.items) ? r.items : [];
+        const kuSet = new Set();
+        for (const it of items) {
+          const qt = String(it.q_type || "mc").toLowerCase();
+          const bl = String((it.taxonomy_tags && it.taxonomy_tags.bloom) || "NB").toUpperCase();
+          const allKey = `__ALL__||${qt}||${bl}`;
+          v90MatrixAvail[allKey] = (v90MatrixAvail[allKey] || 0) + 1;
+          const fp = Array.isArray(it.folder_path) ? it.folder_path.map(s => String(s || "").trim()).filter(Boolean) : [];
+          if (fp.length) {
+            const kuName = fp.join(" / ");
+            kuSet.add(kuName);
+            const kuKey = `${kuName}||${qt}||${bl}`;
+            v90MatrixAvail[kuKey] = (v90MatrixAvail[kuKey] || 0) + 1;
+          }
+        }
+        v90KnowledgeUnits = ["__ALL__", ...Array.from(kuSet).sort()];
+        if ($("vMatrixStatus")) {
+          $("vMatrixStatus").innerHTML = `✅ Kho khả dụng <b>${V90_SUBJECT_LABELS[sub] || sub} ${gr}</b>: <b>${items.length} câu</b> (${kuSet.size} đơn vị kiến thức, 0 byte nội dung đề).`;
+        }
         $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
         $("vaultFriendlySummary").className = "v7-glass-card ok";
-        $("vaultFriendlySummary").innerHTML = `✅ Kho câu hỏi khả dụng: <b>${r.count || (r.items && r.items.length) || 0} câu</b> (chỉ tải siêu dữ liệu, 0 byte nội dung đề/đáp án).`;
+        $("vaultFriendlySummary").innerHTML = `✅ Kho câu hỏi khả dụng: <b>${r.count || items.length} câu</b> (chỉ tải siêu dữ liệu, 0 byte nội dung đề/đáp án).`;
       } catch (e) {
+        if ($("vMatrixStatus")) $("vMatrixStatus").textContent = "Chưa tải được tồn kho: " + e.message;
         $("vaultReceiptBox").textContent = "LỖI: " + e.message;
         $("vaultFriendlySummary").textContent = "Lỗi kiểm tra kho: " + e.message;
       }
+      renderMatrixTable();
+    }
+
+    if ($("btnSrcTabBank")) $("btnSrcTabBank").onclick = () => switchSourceTab("bank");
+    if ($("btnSrcTabWord")) $("btnSrcTabWord").onclick = () => switchSourceTab("word");
+    if ($("btnJumpToWordTab")) $("btnJumpToWordTab").onclick = () => switchSourceTab("word");
+    if ($("vExamKind")) $("vExamKind").onchange = syncSourceTierByExamKind;
+    if ($("vMatrixQType")) $("vMatrixQType").onchange = renderMatrixTable;
+    if ($("vSubject")) $("vSubject").onchange = () => {
+      const sub = $("vSubject").value;
+      const gr = $("vGrade").value;
+      const camp = String(($("vCampaignName") && $("vCampaignName").value) || "Kỳ kiểm tra").trim();
+      $("vTitle").value = `${camp} - ${V90_SUBJECT_LABELS[sub] || sub} ${gr}`;
+      checkTitleSubjectGradeMismatch();
+      loadBankUnitsAndMeta();
     };
+    if ($("vGrade")) $("vGrade").onchange = () => {
+      const sub = $("vSubject").value;
+      const gr = $("vGrade").value;
+      const camp = String(($("vCampaignName") && $("vCampaignName").value) || "Kỳ kiểm tra").trim();
+      $("vTitle").value = `${camp} - ${V90_SUBJECT_LABELS[sub] || sub} ${gr}`;
+      checkTitleSubjectGradeMismatch();
+      loadBankUnitsAndMeta();
+    };
+    ["vTitle", "vCampaignName", "vScheduledAt", "vDur", "vShifts", "vCodes", "vReserve"].forEach(id => {
+      if ($(id)) $(id).addEventListener("input", () => { checkTitleSubjectGradeMismatch(); updatePreSealSummary(); });
+      if ($(id)) $(id).addEventListener("change", () => { checkTitleSubjectGradeMismatch(); updatePreSealSummary(); });
+    });
+
+    if ($("vWordFiles")) $("vWordFiles").onchange = async (ev) => {
+      const files = Array.from(ev.target.files || []);
+      v90ParsedWordFiles = [];
+      const box = $("vWordPreviewBox");
+      if (!files.length) {
+        if (box) box.textContent = "Chưa chọn file Word nào.";
+        updatePreSealSummary();
+        return;
+      }
+      if (box) box.textContent = "⏳ Đang phân tích " + files.length + " file Word (.docx)...";
+      try {
+        for (const f of files) {
+          const parsed = await window.EduShieldDocxVaultParser.parseDocxFileForVault(f);
+          v90ParsedWordFiles.push(parsed);
+        }
+        const rows = v90ParsedWordFiles.map((pf, idx) => {
+          const warnTxt = pf.warnings.length ? ` • <span style="color:#b45309">⚠️ ${pf.warnings.length} lưu ý</span>` : ` • <span style="color:#15803d">✓ Hợp lệ</span>`;
+          return `<div><b>${idx + 1}. ${escHtml(pf.fileName)}</b>: ${pf.items.length} câu${warnTxt}</div>`;
+        }).join("");
+        if (box) box.innerHTML = rows + `<div style="margin-top:4px;font-size:11px;color:#1e40af">🔒 Toàn bộ câu hỏi trên chỉ mã hóa vào Két sắt kỳ thi này (0 câu ghi vào Ngân hàng).</div>`;
+      } catch (e) {
+        if (box) box.innerHTML = `<span style="color:#b91c1c">Lỗi đọc file Word: ${escHtml(e.message)}</span>`;
+      }
+      updatePreSealSummary();
+    };
+
+    syncSourceTierByExamKind();
+    updatePreSealSummary();
+
+    $("btnCheckMeta").onclick = () => loadBankUnitsAndMeta();
 
     $("btnAssembleVault").onclick = async () => {
       try {
-        const cells = [];
-        const mcCnt = Number($("vCntMc").value || 0);
-        const esCnt = Number($("vCntEssay").value || 0);
-        if (mcCnt > 0) cells.push({ grade: Number($("vGrade").value), subject_code: $("vSubject").value.trim().toUpperCase(), q_type: "mc", bloom: "NB", count: mcCnt });
-        if (esCnt > 0) cells.push({ grade: Number($("vGrade").value), subject_code: $("vSubject").value.trim().toUpperCase(), q_type: "essay", bloom: "VD", count: esCnt });
-
-        const r = await client.assembleVault({
-          title: $("vTitle").value.trim(),
-          scope_id: "school",
-          visibility_mode: $("vVisMode").value,
-          shift_count: Number($("vShifts").value || 1),
-          codes_per_shift: Number($("vCodes").value || 1),
-          include_reserve: $("vReserve").checked,
-          duration_min: Number($("vDur").value || 45),
-          auto_stream_grading: $("vAutoStream").checked,
-          is_drill: nextAssembleIsDrill,
+        if (checkTitleSubjectGradeMismatch()) {
+          showAlert("Tên Két sắt đang lệch với Môn hoặc Khối bốc đề. Vui lòng sửa khớp trước khi niêm phong!", "err");
+          return;
+        }
+        const sub = $("vSubject").value.trim().toUpperCase();
+        const gr = Number($("vGrade").value);
+        const examKind = ($("vExamKind") && $("vExamKind").value) || "SCHOOL_COMMON_EXAM";
+        const sourceTier = ($("vSourceTier") && $("vSourceTier").value) || "SCHOOL";
+        const examCampaign = {
+          title: String(($("vCampaignName") && $("vCampaignName").value) || "").trim(),
+          date_from: ($("vCampFrom") && $("vCampFrom").value) || null,
+          date_to: ($("vCampTo") && $("vCampTo").value) || null
+        };
+        const scheduledAt = ($("vScheduledAt") && $("vScheduledAt").value) || null;
+        const secPolicyPayload = {
           exam_mode_type: "assessment",
-          security_policy: {
+          additive_enhancements: {
+            rolling_beacon_30s: Boolean($("vRollingBeacon") && $("vRollingBeacon").checked),
+            ai_dom_honeypot: Boolean(!$("vAiHoneypot") || $("vAiHoneypot").checked),
+            spotlight_mask: Boolean($("vSpotlightMask") && $("vSpotlightMask").checked),
+            progressive_section_lock: Boolean($("vSplitViewMask") && $("vSplitViewMask").checked),
+            adaptive_reverse_query: Boolean($("vReverseQuery") && $("vReverseQuery").checked),
+            require_seb_config_key_hash: ($("vSebHash") ? $("vSebHash").value.trim() : ""),
+            subnet_allowlist: ($("vSubnetList") ? $("vSubnetList").value.split(",").map(s => s.trim()).filter(Boolean) : [])
+          }
+        };
+
+        let r;
+        if (v90SourceTab === "word") {
+          if (!v90ParsedWordFiles.length) {
+            showAlert("Vui lòng chọn ít nhất 1 file Word (.docx) ở Bước 2 trước khi niêm phong.", "err");
+            return;
+          }
+          const wMode = ($("vWordMode") && $("vWordMode").value) || "single_shuffle";
+          const dwPayload = {
+            title: $("vTitle").value.trim(),
+            subject_code: sub,
+            grade: gr,
+            visibility_mode: $("vVisMode").value,
+            codes_per_shift: Number($("vCodes").value || 2),
+            duration_min: Number($("vDur").value || 45),
+            shuffle_questions: Boolean(!$("vWordShuffleQ") || $("vWordShuffleQ").checked),
+            shuffle_options: Boolean(!$("vWordShuffleOpt") || $("vWordShuffleOpt").checked),
+            exam_campaign: examCampaign,
+            scheduled_at: scheduledAt,
             exam_mode_type: "assessment",
-            additive_enhancements: {
-              rolling_beacon_30s: Boolean($("vRollingBeacon") && $("vRollingBeacon").checked),
-              ai_dom_honeypot: Boolean(!$("vAiHoneypot") || $("vAiHoneypot").checked),
-              spotlight_mask: Boolean($("vSpotlightMask") && $("vSpotlightMask").checked),
-              progressive_section_lock: Boolean($("vSplitViewMask") && $("vSplitViewMask").checked),
-              adaptive_reverse_query: Boolean($("vReverseQuery") && $("vReverseQuery").checked),
-              require_seb_config_key_hash: ($("vSebHash") ? $("vSebHash").value.trim() : ""),
-              subnet_allowlist: ($("vSubnetList") ? $("vSubnetList").value.split(",").map(s => s.trim()).filter(Boolean) : [])
+            security_policy: secPolicyPayload,
+            queue_policy: {
+              preset: ($("vQueuePreset") && $("vQueuePreset").value) || "instant",
+              join_window_sec: Number(($("vJoinWinSec") && $("vJoinWinSec").value) || 0),
+              submit_window_sec: Number(($("vSubmitWinSec") && $("vSubmitWinSec").value) || 0)
             }
-          },
-          cells
-        });
+          };
+          if (wMode === "multi_shifts" && v90ParsedWordFiles.length > 1) {
+            dwPayload.shift_groups = v90ParsedWordFiles.map((pf, idx) => ({
+              label: pf.fileName,
+              is_reserve: /du[_s-]?phong|reserve/i.test(pf.fileName) || ($("vReserve").checked && idx === v90ParsedWordFiles.length - 1 && v90ParsedWordFiles.length >= 2),
+              items: pf.items
+            }));
+          } else {
+            dwPayload.items = v90ParsedWordFiles.flatMap(pf => pf.items);
+          }
+          r = await client.req("POST", "/v1/vaults/assemble-direct-word", dwPayload);
+        } else {
+          if (V90_SPECIAL_SUBJECTS.has(sub)) {
+            showAlert("Ngữ văn / Ngoại ngữ chưa dùng bảng ma trận chung — vui lòng chuyển sang tab Nạp trực tiếp file Word (.docx).", "err");
+            return;
+          }
+          let cells = collectMatrixCells();
+          if (!cells.length) {
+            const mcCnt = Number($("vCntMc").value || 0);
+            const esCnt = Number($("vCntEssay").value || 0);
+            if (mcCnt > 0) cells.push({ grade: gr, subject_code: sub, q_type: "mc", bloom: "NB", count: mcCnt });
+            if (esCnt > 0) cells.push({ grade: gr, subject_code: sub, q_type: "essay", bloom: "VD", count: esCnt });
+          }
+          r = await client.assembleVault({
+            title: $("vTitle").value.trim(),
+            subject_code: sub,
+            grade: gr,
+            exam_kind: examKind,
+            source_tier: sourceTier,
+            exam_campaign: examCampaign,
+            scheduled_at: scheduledAt,
+            visibility_mode: $("vVisMode").value,
+            shift_count: Number($("vShifts").value || 1),
+            codes_per_shift: Number($("vCodes").value || 1),
+            include_reserve: $("vReserve").checked,
+            duration_min: Number($("vDur").value || 45),
+            auto_stream_grading: $("vAutoStream").checked,
+            is_drill: nextAssembleIsDrill,
+            exam_mode_type: "assessment",
+            security_policy: secPolicyPayload,
+            queue_policy: {
+              preset: ($("vQueuePreset") && $("vQueuePreset").value) || "instant",
+              join_window_sec: Number(($("vJoinWinSec") && $("vJoinWinSec").value) || 0),
+              submit_window_sec: Number(($("vSubmitWinSec") && $("vSubmitWinSec").value) || 0)
+            },
+            cells
+          });
+        }
         currentSchoolId = r.school_id || currentSchoolId;
         syncVaultIdInputs(r.vault_id, r.room_code, r.visual_seal);
         $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
@@ -726,6 +1289,9 @@
 
     function applySecurityPreset(mode) {
       const setChk = (id, val) => { const el = $(id); if (el) el.checked = Boolean(val); };
+      ["btnSecPresetStd", "btnSecPresetLab", "btnSecPresetHomeAi"].forEach(id => { const el = $(id); if (el) el.classList.remove("active"); });
+      const activeId = mode === "lab" ? "btnSecPresetLab" : (mode === "home_anti_ai" ? "btnSecPresetHomeAi" : "btnSecPresetStd");
+      if ($(activeId)) $(activeId).classList.add("active");
       if (mode === "standard") {
         setChk("vRollingBeacon", false);
         setChk("vAiHoneypot", true);

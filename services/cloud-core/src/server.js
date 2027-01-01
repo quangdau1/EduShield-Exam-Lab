@@ -863,7 +863,9 @@ export function createCloudCoreServer({
           status: isHomeroomOnly ? "approved" : (url.searchParams.get("status") || undefined),
           only_auto_gradable: isHomeroomOnly
         };
-        const items = await store.listQbankMeta(ctx, filters);
+        const rawItems = await store.listQbankMeta(ctx, filters);
+        const isDirectWordIsolatedMeta = (x) => String((x && x.scope_id) || "").startsWith("direct_exam:") || (x && x.approval_mode === "direct_word_council");
+        const items = rawItems.filter(x => !isDirectWordIsolatedMeta(x));
         return sendJson(200, { ok: true, blind_filtered: isHomeroomOnly, count: items.length, items });
       }
 
@@ -1749,8 +1751,9 @@ export function createCloudCoreServer({
           return sendJson(403, { error: "FORBIDDEN_DIRECT_WORD_VAULT" });
         }
         const body = await readJsonBody(req);
+        const shiftGroupsIn = Array.isArray(body.shift_groups) && body.shift_groups.length ? body.shift_groups : null;
         const itemsIn = Array.isArray(body.items) ? body.items : [];
-        if (!itemsIn.length) return sendJson(400, { error: "EMPTY_WORD_QUESTIONS" });
+        if (!itemsIn.length && !shiftGroupsIn) return sendJson(400, { error: "EMPTY_WORD_QUESTIONS" });
 
         const vaultId = crypto.randomUUID();
         const subjectCode = String(body.subject_code || "TOAN").trim().toUpperCase();
@@ -1805,14 +1808,86 @@ export function createCloudCoreServer({
           if (b) bundles.push(b);
         }
 
-        const assembled = assembleDirectWordPacks({
-          bundles,
-          codesPerShift: Number(body.codes_per_shift || 2),
-          shuffleQuestions: body.shuffle_questions !== false,
-          shuffleOptions: body.shuffle_options !== false,
-          seed: body.seed || Date.now()
-        });
-        if (!assembled.ok) return sendJson(400, assembled);
+        let shiftPacksRaw = [];
+        if (shiftGroupsIn) {
+          let shiftIdx = 0;
+          for (const grp of shiftGroupsIn) {
+            const gItems = Array.isArray(grp && grp.items) ? grp.items : [];
+            if (!gItems.length) continue;
+            const gBundles = [];
+            for (const it of gItems) {
+              const qType = String(it.type || it.q_type || "mc").toLowerCase();
+              const rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : [];
+              const rawOpts = Array.isArray(it.options) ? it.options : (Array.isArray(it.options_json) ? it.options_json : []);
+              const tfAns = qType === "tf"
+                ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : []))
+                : undefined;
+              const hdg = it.hdg || it.hdg_html || "";
+              const meta = await store.insertSplitQuestion(ctx, {
+                meta: {
+                  scope_id: "direct_exam:" + vaultId,
+                  pool_visibility: "exam_restricted",
+                  grade,
+                  subject_code: subjectCode,
+                  sub_subject: it.sub_subject || body.sub_subject || null,
+                  folder_path: ["Đề Word trực tiếp", body.title || vaultId.slice(0, 8)],
+                  q_type: qType,
+                  taxonomy_tags: { bloom: it.level || "NB" },
+                  stimulus_id: it.stimulus_id || null,
+                  stimulus_order: Number(it.stimulus_order || 0),
+                  estimated_sec: Number(it.estimated_sec || 90),
+                  precheck_sha256: sha256Hex(canonicalJson({ stem: it.stem_html || it.stem || "", vaultId, g: grp.label || shiftIdx })),
+                  status: "approved",
+                  approval_mode: "direct_word_council",
+                  author_uid: ctx.uid,
+                  reviewer_uid: ctx.uid
+                },
+                content: {
+                  stem_html: it.stem_html || it.stem || "",
+                  options_json: qType === "tf" ? stripOptionSecrets("tf", rawTf) : rawOpts,
+                  asset_hashes: it.asset_hashes || [],
+                  essay_input_modes: it.essay_input_modes || ["typed", "direct_photo", "paper_scan"],
+                  autofix_log: it.autofix_log || []
+                },
+                keys: {
+                  answer_payload: it.answer_payload || {
+                    correct_index: it.correct_index,
+                    tf_answers: tfAns,
+                    short_answer: it.short_answer,
+                    accepted: it.accepted || (it.short_answer != null ? [it.short_answer] : [])
+                  },
+                  structured_rubric: it.structured_rubric || (qType === "essay" ? parseStructuredRubricFromHdg(hdg || it.essay_rubric || "", it.max_pts || 1.0) : null),
+                  hdg_html: hdg
+                }
+              });
+              const b = await store.getInternalQuestionBundle(ctx, meta.id);
+              if (b) gBundles.push(b);
+            }
+            const gAsm = assembleDirectWordPacks({
+              bundles: gBundles,
+              codesPerShift: Number(body.codes_per_shift || 2),
+              shuffleQuestions: body.shuffle_questions !== false,
+              shuffleOptions: body.shuffle_options !== false,
+              seed: Number(body.seed || Date.now()) + shiftIdx * 97
+            });
+            if (!gAsm.ok) return sendJson(400, gAsm);
+            const isRes = Boolean(grp && grp.is_reserve);
+            shiftIdx += 1;
+            const sObj = { ...gAsm.shifts[0], shift_no: isRes ? 0 : shiftIdx, is_reserve: isRes };
+            shiftPacksRaw.push(sObj);
+          }
+          if (!shiftPacksRaw.length) return sendJson(400, { error: "EMPTY_WORD_QUESTIONS" });
+        } else {
+          const assembled = assembleDirectWordPacks({
+            bundles,
+            codesPerShift: Number(body.codes_per_shift || 2),
+            shuffleQuestions: body.shuffle_questions !== false,
+            shuffleOptions: body.shuffle_options !== false,
+            seed: body.seed || Date.now()
+          });
+          if (!assembled.ok) return sendJson(400, assembled);
+          shiftPacksRaw = assembled.shifts;
+        }
 
         let visMode = String(body.visibility_mode || "STRICT_BLIND").toUpperCase();
         if (!["OPEN_PREVIEW", "AUDITED_PREVIEW", "STRICT_BLIND"].includes(visMode)) visMode = "STRICT_BLIND";
@@ -1826,12 +1901,17 @@ export function createCloudCoreServer({
           strict_exam_no_phone: body.strict_exam_no_phone !== false,
           essay_grading_mode: body.essay_grading_mode || "AI_DRAFT_HUMAN_APPROVE",
           grace_sync_sec: Number(body.grace_sync_sec ?? 120),
-          security_policy: buildSecurityPolicy(body)
+          security_policy: buildSecurityPolicy(body),
+          subject_code: subjectCode,
+          grade,
+          source_mode: "DIRECT_WORD_ISOLATED",
+          exam_campaign: body.exam_campaign || null,
+          scheduled_at: body.scheduled_at || null
         };
 
-        const shift_packs = assembled.shifts.map(s => ({
+        const shift_packs = shiftPacksRaw.map(s => ({
           shift_no: s.shift_no,
-          is_reserve: false,
+          is_reserve: Boolean(s.is_reserve),
           state: "SEALED",
           exam_codes: s.codes.map(c => c.exam_code),
           question_count: s.question_ids.length,
@@ -1924,6 +2004,22 @@ export function createCloudCoreServer({
         const tierById = new Map(tierStatesAll.map(t => [t.question_id, t]));
         const examKind = body.exam_kind === "CLASS_EXAM" ? "CLASS_EXAM" : "SCHOOL_COMMON_EXAM";
         const sourceTier = String(body.source_tier || "").toUpperCase();
+        if (examKind === "SCHOOL_COMMON_EXAM" && (sourceTier === "PERSONAL" || sourceTier === "MIXED_TEACHER")) {
+          return sendJson(403, { error: "FORBIDDEN_PERSONAL_POOL_IN_SCHOOL_EXAM", message: "Thi chung toàn trường chỉ được rút từ Kho Toàn trường hoặc Kho Tổ chuyên môn đã đồng thuận 100%." });
+        }
+        const expectedSubject = String(body.subject_code || "").trim().toUpperCase();
+        const expectedGrade = Number(body.grade || 0);
+        const allowCrossGrade = body.allow_cross_grade === true;
+        for (const c of (body.cells || [])) {
+          const cSub = String((c && c.subject_code) || "").trim().toUpperCase();
+          const cGr = Number((c && c.grade) || 0);
+          if (expectedSubject && cSub && cSub !== expectedSubject) {
+            return sendJson(400, { error: "SUBJECT_OR_GRADE_MISMATCH", detail: { expected_subject: expectedSubject, cell_subject: cSub } });
+          }
+          if (expectedGrade > 0 && cGr > 0 && cGr !== expectedGrade && !allowCrossGrade) {
+            return sendJson(400, { error: "SUBJECT_OR_GRADE_MISMATCH", detail: { expected_grade: expectedGrade, cell_grade: cGr } });
+          }
+        }
         let excludedUsageSet = new Set();
         if (body.exclude_used_in_class_exams || body.exclude_used_in_school_exams || body.exclude_used_in_class_id) {
           const allUsages = await store.listQuestionUsages(ctx, {});
@@ -1938,6 +2034,7 @@ export function createCloudCoreServer({
           }
         }
         const metaList = rawMetaList.filter(mItem => {
+          if (String(mItem.scope_id || "").startsWith("direct_exam:") || mItem.approval_mode === "direct_word_council") return false;
           if (excludedUsageSet.has(mItem.id)) return false;
           const ts = tierById.get(mItem.id);
           if (!ts) return !sourceTier; // Tuong thich nguoc 100% voi du lieu cu khi khong bat source_tier
@@ -1980,7 +2077,13 @@ export function createCloudCoreServer({
           strict_exam_no_phone: body.strict_exam_no_phone !== false,
           essay_grading_mode: body.essay_grading_mode || "AI_DRAFT_HUMAN_APPROVE",
           grace_sync_sec: Number(body.grace_sync_sec ?? 120),
-          security_policy: buildSecurityPolicy(body)
+          security_policy: buildSecurityPolicy(body),
+          subject_code: expectedSubject || subjectsInCells[0] || null,
+          grade: expectedGrade || Number((body.cells && body.cells[0] && body.cells[0].grade) || 0) || null,
+          exam_kind: examKind,
+          source_tier: sourceTier || null,
+          exam_campaign: body.exam_campaign || null,
+          scheduled_at: body.scheduled_at || null
         };
 
         const vaultId = crypto.randomUUID();

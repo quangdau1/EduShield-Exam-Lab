@@ -1,0 +1,177 @@
+// EduShield v9.0 — Offline Browser .docx Parser for Isolated Direct-Word Exam Vaults
+// Ho tro doc dap an gach chan (<w:u>), the [NB]/[TH]/[VD]/[VDC]/[HDG], 4 dang mc/tf/short/essay
+(function (global) {
+  async function inflateRawBytes(u8) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("Trình duyệt không hỗ trợ giải nén .docx (cần Chrome/Edge mới).");
+    }
+    const ds = new DecompressionStream("deflate-raw");
+    const writer = ds.writable.getWriter();
+    writer.write(u8);
+    writer.close();
+    const out = await new Response(ds.readable).arrayBuffer();
+    return new Uint8Array(out);
+  }
+
+  async function extractDocxXml(file) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let eocd = -1;
+    for (let i = Math.max(0, buf.length - 65557); i <= buf.length - 22; i++) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error("Tệp không đúng định dạng .docx hợp lệ.");
+    const cdSize = dv.getUint32(eocd + 12, true);
+    const cdOffset = dv.getUint32(eocd + 16, true);
+    const dec = new TextDecoder("utf-8");
+    let ptr = cdOffset;
+    const end = cdOffset + cdSize;
+    while (ptr < end && ptr + 46 <= buf.length) {
+      if (dv.getUint32(ptr, true) !== 0x02014b50) break;
+      const compMethod = dv.getUint16(ptr + 10, true);
+      const compSize = dv.getUint32(ptr + 20, true);
+      const nameLen = dv.getUint16(ptr + 28, true);
+      const extraLen = dv.getUint16(ptr + 30, true);
+      const commentLen = dv.getUint16(ptr + 32, true);
+      const localOff = dv.getUint32(ptr + 42, true);
+      const name = dec.decode(buf.subarray(ptr + 46, ptr + 46 + nameLen));
+      if (name === "word/document.xml") {
+        const lNameLen = dv.getUint16(localOff + 26, true);
+        const lExtraLen = dv.getUint16(localOff + 28, true);
+        const dataStart = localOff + 30 + lNameLen + lExtraLen;
+        const slice = buf.subarray(dataStart, dataStart + compSize);
+        const rawBytes = compMethod === 0 ? slice : (compMethod === 8 ? await inflateRawBytes(slice) : null);
+        if (!rawBytes) throw new Error("Phương thức nén .docx không được hỗ trợ.");
+        return dec.decode(rawBytes);
+      }
+      ptr += 46 + nameLen + extraLen + commentLen;
+    }
+    throw new Error("Không tìm thấy nội dung word/document.xml trong tệp .docx.");
+  }
+
+  function parseXmlToParagraphs(xmlText) {
+    const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+    const pNodes = Array.from(doc.getElementsByTagNameNS("*", "p"));
+    const paras = [];
+    for (const p of pNodes) {
+      const runs = Array.from(p.getElementsByTagNameNS("*", "r"));
+      let fullText = "";
+      let hasUnderline = false;
+      const underlinedParts = [];
+      for (const r of runs) {
+        const tNodes = Array.from(r.getElementsByTagNameNS("*", "t"));
+        const rTxt = tNodes.map(t => t.textContent || "").join("");
+        if (!rTxt) continue;
+        const uNode = r.getElementsByTagNameNS("*", "u")[0];
+        const isU = Boolean(uNode && uNode.getAttribute("w:val") !== "none" && uNode.getAttribute("val") !== "none");
+        if (isU && rTxt.trim()) {
+          hasUnderline = true;
+          underlinedParts.push(rTxt.trim());
+        }
+        fullText += rTxt;
+      }
+      const trimmed = fullText.replace(/\s+/g, " ").trim();
+      if (trimmed) paras.push({ text: trimmed, hasUnderline, underlinedParts });
+    }
+    return paras;
+  }
+
+  function detectLevel(text) {
+    const m = String(text || "").match(/\[(NB|TH|VD|VDC)\]/i);
+    return m ? m[1].toUpperCase() : "NB";
+  }
+
+  function stripLevelTag(text) {
+    return String(text || "").replace(/\[(NB|TH|VD|VDC)\]/gi, "").replace(/\s+/g, " ").trim();
+  }
+
+  function parseParagraphsToQuestions(paras) {
+    const items = [];
+    const warnings = [];
+    let cur = null;
+
+    const flush = () => {
+      if (!cur) return;
+      const opts = cur.options;
+      const tfStmts = cur.tf_statements;
+      if (tfStmts.length >= 2) {
+        cur.type = "tf";
+        if (!tfStmts.some(s => s.is_true)) warnings.push(`Câu ${items.length + 1}: chưa gạch chân mệnh đề Đúng`);
+      } else if (opts.length >= 2) {
+        cur.type = "mc";
+        if (cur.correct_index == null) {
+          cur.correct_index = 0;
+          warnings.push(`Câu ${items.length + 1}: chưa gạch chân đáp án đúng (tạm lấy A)`);
+        }
+      } else if (cur.short_answer != null) {
+        cur.type = "short";
+      } else {
+        cur.type = "essay";
+      }
+      items.push({
+        type: cur.type,
+        level: cur.level,
+        stem_html: cur.stemLines.join("<br>"),
+        options: cur.type === "mc" ? opts : [],
+        correct_index: cur.type === "mc" ? cur.correct_index : undefined,
+        tf_statements: cur.type === "tf" ? tfStmts : [],
+        short_answer: cur.type === "short" ? cur.short_answer : undefined,
+        hdg_html: cur.hdgLines.join("<br>")
+      });
+      cur = null;
+    };
+
+    for (const p of paras) {
+      const txt = p.text;
+      if (/^(Câu|Bài)\s*\d+\s*[:.]/i.test(txt)) {
+        flush();
+        const level = detectLevel(txt);
+        const body = stripLevelTag(txt.replace(/^(Câu|Bài)\s*\d+\s*[:.]\s*/i, ""));
+        cur = { type: "essay", level, stemLines: body ? [body] : [], options: [], correct_index: null, tf_statements: [], short_answer: null, hdgLines: [], inHdg: false };
+        continue;
+      }
+      if (!cur) continue;
+      if (/^(\[HDG\]|Hướng dẫn giải\s*:|Lời giải\s*:)/i.test(txt)) {
+        cur.inHdg = true;
+        const rest = txt.replace(/^(\[HDG\]|Hướng dẫn giải\s*:|Lời giải\s*:)/i, "").trim();
+        if (rest) cur.hdgLines.push(rest);
+        continue;
+      }
+      if (cur.inHdg) {
+        cur.hdgLines.push(txt);
+        continue;
+      }
+      const shortM = txt.match(/^(Đáp số|Đáp án ngắn|Trả lời ngắn)\s*[:.]\s*(.+)$/i);
+      if (shortM) {
+        cur.short_answer = shortM[2].trim();
+        continue;
+      }
+      const mcM = txt.match(/^([A-D])\s*[.)]\s*(.+)$/);
+      if (mcM) {
+        const idx = cur.options.length;
+        const optText = mcM[2].trim();
+        const isCorrect = p.hasUnderline && p.underlinedParts.some(u => u.includes(mcM[1]) || optText.includes(u));
+        if (isCorrect && cur.correct_index == null) cur.correct_index = idx;
+        cur.options.push(optText);
+        continue;
+      }
+      const tfM = txt.match(/^([a-d])\s*[.)]\s*(.+)$/);
+      if (tfM) {
+        cur.tf_statements.push({ text: tfM[2].trim(), is_true: Boolean(p.hasUnderline) });
+        continue;
+      }
+      cur.stemLines.push(stripLevelTag(txt));
+    }
+    flush();
+    return { items, warnings };
+  }
+
+  async function parseDocxFileForVault(file) {
+    const xml = await extractDocxXml(file);
+    const paras = parseXmlToParagraphs(xml);
+    const parsed = parseParagraphsToQuestions(paras);
+    return { fileName: file.name, ...parsed };
+  }
+
+  global.EduShieldDocxVaultParser = { parseDocxFileForVault, parseParagraphsToQuestions };
+})(typeof window !== "undefined" ? window : globalThis);

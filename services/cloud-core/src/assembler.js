@@ -57,6 +57,13 @@ function cellMatches(bundle, cell) {
   if (cell.bloom && String((m.taxonomy_tags && m.taxonomy_tags.bloom) || "").toUpperCase() !== String(cell.bloom).toUpperCase()) return false;
   if (cell.lesson && !(m.folder_path || []).includes(cell.lesson)) return false;
   if (cell.stimulus_only && !m.stimulus_id) return false;
+    if (cell.knowledge_unit && cell.knowledge_unit !== "__ALL__") {
+    const fp = Array.isArray(bundle.meta && bundle.meta.folder_path) ? bundle.meta.folder_path.map(x => String(x || "").trim()).filter(Boolean) : [];
+    const targetKu = String(cell.knowledge_unit).trim().toLowerCase();
+    const joined = fp.join(" / ").toLowerCase();
+    const hit = joined === targetKu || joined.startsWith(targetKu + " /") || fp.some(seg => seg.toLowerCase() === targetKu);
+    if (!hit) return false;
+  }
   return true;
 }
 
