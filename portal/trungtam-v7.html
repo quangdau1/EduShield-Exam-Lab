@@ -151,22 +151,28 @@
     .v90-handoff-tile { border:1.5px solid #e2e8f0; border-radius:11px; padding:12px; background:#f8fafc; display:flex; flex-direction:column; gap:6px; }
     .v90-handoff-tile b { color:#0f172a; font-size:13px; }
     .v90-handoff-tile span { font-size:12px; color:#475569; line-height:1.4; }
+    body.v90-on-vault-tab #autopilotStepper { display:none !important; }
     #paneVault[data-wf-stage="stage1"] #v90StageOperateCard,
     #paneVault[data-wf-stage="stage1"] #v90StageRoomsWrap,
-    #paneVault[data-wf-stage="stage1"] #v90StageFinishWrap { display:none; }
+    #paneVault[data-wf-stage="stage1"] #v90StageFinishWrap,
+    #paneVault[data-wf-stage="stage1"] #roomQrWrap { display:none !important; }
     #paneVault[data-wf-stage="stage2"] #v90StageCreateWrap,
     #paneVault[data-wf-stage="stage2"] #v90StageOperateCard,
-    #paneVault[data-wf-stage="stage2"] #v90StageFinishWrap { display:none; }
+    #paneVault[data-wf-stage="stage2"] #v90StageFinishWrap { display:none !important; }
     #paneVault[data-wf-stage="stage3"] #v90StageCreateWrap,
     #paneVault[data-wf-stage="stage3"] #v90StageRoomsWrap,
     #paneVault[data-wf-stage="stage3"] #v90StageFinishWrap,
-    #paneVault[data-wf-stage="stage3"] .v90-live-only { display:none; }
+    #paneVault[data-wf-stage="stage3"] .v90-live-only,
+    #paneVault[data-wf-stage="stage3"] .v90-stage4-only { display:none !important; }
     #paneVault[data-wf-stage="stage4"] #v90StageCreateWrap,
     #paneVault[data-wf-stage="stage4"] #v90StageRoomsWrap,
-    #paneVault[data-wf-stage="stage4"] #v90StageFinishWrap { display:none; }
+    #paneVault[data-wf-stage="stage4"] #v90StageFinishWrap,
+    #paneVault[data-wf-stage="stage4"] .v90-stage3-only,
+    #paneVault[data-wf-stage="stage4"] #v90PaperExportBar,
+    #paneVault[data-wf-stage="stage4"] #v90BankPaperLockBadge { display:none !important; }
     #paneVault[data-wf-stage="stage5"] #v90StageCreateWrap,
     #paneVault[data-wf-stage="stage5"] #v90StageRoomsWrap,
-    #paneVault[data-wf-stage="stage5"] #v90StageOperateCard { display:none; }
+    #paneVault[data-wf-stage="stage5"] #v90StageOperateCard { display:none !important; }
     .v90-qr-modal { position:fixed; inset:0; background:rgba(15,23,42,.82); z-index:9999; display:none; align-items:center; justify-content:center; padding:20px; }
     .v90-qr-modal.open { display:flex; }
     .v90-qr-modal-box { background:#fff; border-radius:18px; padding:24px 28px; max-width:520px; width:100%; text-align:center; box-shadow:0 24px 60px rgba(0,0,0,.35); }
@@ -348,7 +354,7 @@
 
         <div class="card" style="margin-bottom:0">
           <div class="v90-step-hdr">
-            <div class="v90-step-title"><span class="v90-step-badge">3</span> Quy mô phòng thi & Mức độ chống gian lận</div>
+            <div class="v90-step-title"><span class="v90-step-badge">2</span> Quy mô phòng thi & Mức độ chống gian lận</div>
           </div>
           <div class="v7-row" style="margin-bottom:8px;gap:8px;align-items:center">
             <label style="margin:0;font-size:12px;font-weight:700;color:#0369a1">⏱️ Quy mô phòng thi:</label>
@@ -404,7 +410,7 @@
       <!-- HANG 2 (FULL-WIDTH 100%): BUOC 2 NGUON DE & MA TRAN TONG QUAT + NIEM PHONG -->
       <div class="card" style="margin-bottom:12px">
         <div class="v90-step-hdr" style="flex-wrap:wrap">
-          <div class="v90-step-title"><span class="v90-step-badge">2</span> Nguồn đề, Ma trận Tổng quát (4 loại câu) & Niêm phong Két sắt</div>
+          <div class="v90-step-title"><span class="v90-step-badge">3</span> Nguồn đề, Ma trận Tổng quát (4 loại câu) & Niêm phong Két sắt</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <label for="vBloomScaleMode" style="margin:0;font-size:12px;font-weight:700;color:#334155">Thang nhận thức:</label>
             <select id="vBloomScaleMode" style="padding:4px 8px;font-size:12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;font-weight:700;color:#0f172a">
@@ -602,10 +608,7 @@
             <div style="font-size:12.5px;color:#475569;margin-top:2px">Kỳ thi đang làm việc: <b id="v90Stage2VaultName">Chưa chọn kỳ thi chính thức</b></div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" id="btnS2PrintDoor" class="btn btn-outline btn-sm">🚪 In DS Dán cửa</button>
-            <button type="button" id="btnS2PrintSignin" class="btn btn-outline btn-sm">✍️ In DS Ký nộp bài</button>
-            <button type="button" id="btnS2PrintProctors" class="btn btn-ok btn-sm">📋 In DS &amp; Phiếu Giám thị</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="window.v90SetWorkflowStage('stage3')">Sang Chặng 3: In sao &amp; QR →</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.v90SetWorkflowStage('stage3')">Sang Chặng 3: In sao &amp; Chuẩn bị →</button>
           </div>
         </div>
 
@@ -679,6 +682,7 @@
       <div id="v90StageOperateCard" class="card">
         <h3 style="margin-top:0">2. Điều hành Phát đề & Dòng thời gian Minh bạch</h3>
         <div id="v90DispatchGridWrap" style="margin-bottom:12px">
+          <div id="v90Stage4GridOnly" class="v90-stage4-only">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
             <div style="font-weight:800;font-size:13.5px;color:#0f172a">🗺️ Lưới Điều hành Phát đề Toàn trường (Đa Khối × Đa Môn × Điểm trường)</div>
             <div id="v90GridStats" style="font-size:12px;color:#475569;font-weight:700">Đang tải...</div>
@@ -729,6 +733,8 @@
             </table>
           </div>
 
+          </div>
+          <div id="v90Stage3EmptyHint" class="v90-stage3-only" style="display:none;padding:12px;border:1px dashed #cbd5e1;border-radius:10px;background:#f8fafc;color:#475569;font-size:12.5px;margin-bottom:10px">Chưa chọn Két sắt chính thức nào. Hãy chọn kỳ thi ở thanh <b>📋 Kỳ thi đang làm việc</b> trên cùng (hoặc lập Két sắt mới ở Chặng 1).</div>
           <div id="v90SelectedVaultBanner" style="display:none;background:#eff6ff;border:1px solid #93c5fd;border-radius:10px;padding:10px 12px;gap:12px;align-items:center;flex-wrap:wrap">
             <div id="v90GridMiniQr" style="width:82px;height:82px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0"></div>
             <div style="flex:1;min-width:200px">
@@ -753,6 +759,20 @@
               🔒 Két sắt từ Ngân hàng câu hỏi — Khóa cứng 100% tính năng xuất đề/đáp án in giấy.
             </div>
           </div>
+
+          <div id="v90Stage3DocsHub" class="v90-stage3-only" style="margin-top:12px;border:1px solid #cbd5e1;border-radius:11px;padding:12px;background:#f8fafc">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <b style="font-size:13.5px;color:#0f172a">📋 Trọn bộ In Hồ sơ Phòng thi &amp; Giám thị (PDF A4 — dữ liệu từ Chặng 2)</b>
+              <button type="button" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px" onclick="window.v90SetWorkflowStage('stage2')">← Chỉnh lại Phòng &amp; Giám thị</button>
+            </div>
+            <div style="font-size:12px;color:#475569;margin-bottom:8px">In sẵn trước giờ G: danh sách thí sinh theo từng phòng/ca, phiếu nhiệm vụ ghi rõ phòng học thực tế + mã phòng số cho từng giám thị và biên bản thu bài.</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" id="btnS2PrintDoor" class="btn btn-outline btn-sm">🚪 In DS Thí sinh dán cửa</button>
+              <button type="button" id="btnS2PrintSignin" class="btn btn-outline btn-sm">✍️ In DS Ký nộp bài</button>
+              <button type="button" id="btnS2PrintProctors" class="btn btn-ok btn-sm">📋 In Bảng &amp; Phiếu Giám thị</button>
+              <button type="button" id="btnS5PrintMinutes" class="btn btn-outline btn-sm">📄 In Biên bản thu bài</button>
+            </div>
+          </div>
         </div>
         <div class="v90-live-only">
         <div style="font-weight:700;font-size:12.5px;color:#334155;margin-bottom:6px">🎛️ Thao tác nhanh Két sắt đang chọn:</div>
@@ -761,14 +781,10 @@
           <input id="actShiftNo" type="number" value="1" min="0" style="width:65px" />
           <button id="btnReleaseShift" class="btn btn-ok btn-sm">🚀 Phát đề Ca này</button>
           <button id="btnPreviewVault" class="btn btn-outline btn-sm">🔒 Kiểm tra khóa đề</button>
-          <button id="btnReloadTimeline" type="button" class="btn btn-outline btn-sm">🕒 Nhật ký</button>
         </div>
         <input id="actVaultId" type="hidden" />
         <div id="vaultActionFriendly" class="v7-glass-card">Trạng thái phát đề sẽ hiện trực quan tại đây.</div>
-        <details style="margin-top:10px;border-top:1px solid #e2e8f0;padding-top:8px">
-          <summary style="cursor:pointer;font-weight:700;font-size:12.5px;color:#0f172a">📜 Dòng thời gian Minh bạch (Kính trong suốt) — <span id="integrityStrip" style="color:#166534">0 lượt xem trước • 0 lượt Đập kính</span></summary>
-          <div id="glassTimelineBox" style="max-height:200px;overflow:auto;font-size:12px;color:#334155;margin-top:6px">Chưa có sự kiện nào.</div>
-        </details>
+
         <details class="v90-danger-details">
           <summary>🚨 Đập kính 2 chìa khẩn cấp (chỉ dùng khi có sự cố đề sau khi đã phát)</summary>
           <div style="font-size:11.5px;color:#7f1d1d;margin:6px 0">Thao tác này ghi dấu đỏ vĩnh viễn vào nhật ký kiểm toán Hội đồng thi.</div>
@@ -778,10 +794,7 @@
           </div>
         </details>
         </div>
-        <details class="v7-tech-raw v90-tech-corner">
-          <summary>Kỹ thuật: Xem phản hồi máy chủ (JSON)</summary>
-          <div id="vaultActionOut" class="v7-out">Nhật ký thao tác Két sắt sẽ hiển thị tại đây.</div>
-        </details>
+
       </div>
 
       <!-- CHANG 5: THU BAI, TONG KET & CHUYEN CHAM 1 CHAM -->
@@ -789,7 +802,14 @@
         <h3 style="margin:0 0 4px 0;font-size:15px">✅ Chặng 5: Thu bài, Hậu kiểm &amp; Chuyển tiếp 1 chạm</h3>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <div style="font-size:12.5px;color:#475569">Kỳ thi đang làm việc: <b id="v90Stage5VaultName">Chưa chọn kỳ thi chính thức</b></div>
-          <button type="button" id="btnS5PrintMinutes" class="btn btn-outline btn-sm">📄 In Biên bản thu bài phòng thi (PDF)</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="btnReloadTimeline" type="button" class="btn btn-outline btn-sm">🕒 Làm mới Nhật ký Minh bạch</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.v90SetWorkflowStage('stage3')">🖨️ Về Chặng 3 in bổ sung</button>
+          </div>
+        </div>
+        <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#f8fafc;margin-bottom:12px">
+          <div style="font-weight:700;font-size:12.5px;color:#0f172a;margin-bottom:5px">📜 Dòng thời gian Minh bạch (Kính trong suốt) — <span id="integrityStrip" style="color:#166534">0 lượt xem trước • 0 lượt Đập kính</span></div>
+          <div id="glassTimelineBox" style="max-height:190px;overflow:auto;font-size:12px;color:#334155">Chưa có sự kiện nào.</div>
         </div>
         <div class="v90-handoff-grid">
           <div class="v90-handoff-tile">
@@ -813,6 +833,10 @@
             <button type="button" class="btn btn-outline btn-sm" style="margin-top:auto" onclick="document.querySelector('.v7-tab[data-pane=paneProctor]')?.click()">Mở Tab Giám thị &amp; LAN →</button>
           </div>
         </div>
+        <details class="v7-tech-raw v90-tech-corner" style="margin-top:12px">
+          <summary>Kỹ thuật: Xem phản hồi máy chủ (JSON)</summary>
+          <div id="vaultActionOut" class="v7-out">Nhật ký thao tác Két sắt sẽ hiển thị tại đây.</div>
+        </details>
       </div>
 
       <!-- MODAL CHIEU QR TOAN MAN HINH -->
