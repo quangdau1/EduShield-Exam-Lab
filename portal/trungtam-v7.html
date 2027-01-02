@@ -262,15 +262,15 @@
         </button>
         <button type="button" class="v90-wf-btn" data-wf="stage3">
           <span class="v90-wf-top"><span class="v90-wf-num">3</span> In sao &amp; Chuẩn bị</span>
-          <span class="v90-wf-sub">Trước giờ G • In PDF/Excel &amp; QR</span>
+          <span class="v90-wf-sub">Trước giờ G • In đề PDF &amp; Hồ sơ</span>
         </button>
         <button type="button" class="v90-wf-btn" data-wf="stage4">
-          <span class="v90-wf-top"><span class="v90-wf-num">4</span> Phát đề &amp; Điều hành</span>
-          <span class="v90-wf-sub">Trong giờ G • Phát ca &amp; Giám sát</span>
+          <span class="v90-wf-top"><span class="v90-wf-num">4</span> Coi thi &amp; Thu bài</span>
+          <span class="v90-wf-sub">Giờ G → Hết giờ • Ban Coi thi</span>
         </button>
         <button type="button" class="v90-wf-btn" data-wf="stage5">
-          <span class="v90-wf-top"><span class="v90-wf-num">5</span> Thu bài &amp; Chuyển chấm</span>
-          <span class="v90-wf-sub">Sau giờ thi • Rọc phách &amp; VnEdu</span>
+          <span class="v90-wf-top"><span class="v90-wf-num">5</span> Đáp án, Chấm &amp; Điểm</span>
+          <span class="v90-wf-sub">Sau khi khóa ca • Ban Chấm thi</span>
         </button>
       </nav>
 
@@ -748,12 +748,11 @@
               <button id="btnGridProjectQr" type="button" class="btn btn-primary btn-sm">📺 Chiếu QR lên bảng</button>
             </div>
             <div id="v90PaperExportBar" style="display:none;width:100%;border-top:1px dashed #93c5fd;padding-top:8px;margin-top:4px;gap:6px;flex-wrap:wrap;align-items:center">
-              <span style="font-size:11.5px;font-weight:800;color:#1e40af">🖨️ In giấy song song (chỉ đề Word • có ghi kiểm toán):</span>
+              <span style="font-size:11.5px;font-weight:800;color:#1e40af">🖨️ In đề giấy song song (Ban In sao • chỉ đề Word • có ghi kiểm toán):</span>
               <input id="v90PaperCodeRange" placeholder="Dải mã (để trống = tất cả, vd: 101-120)" style="width:210px;padding:4px 8px;font-size:11.5px" />
               <label style="margin:0;font-size:11.5px;font-weight:700;color:#334155;cursor:pointer"><input id="v90PaperDuplexPad" type="checkbox" checked style="width:auto;margin:0 4px 0 0" />Đệm trang in 2 mặt</label>
               <button id="btnExportWordPdf" type="button" class="btn btn-primary btn-sm" style="padding:4px 10px;font-size:11.5px">🖨️ Bộ mã đề PDF (A4)</button>
-              <button id="btnExportWordXlsx" type="button" class="btn btn-ok btn-sm" style="padding:4px 10px;font-size:11.5px">📊 Đáp án TN (.xlsx)</button>
-              <button id="btnExportWordEssayPdf" type="button" class="btn btn-outline btn-sm" style="padding:4px 10px;font-size:11.5px">📝 HDG Tự luận (PDF)</button>
+              <span style="font-size:11px;color:#0f766e;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;padding:3px 7px;font-weight:700">🔒 Đáp án &amp; HDG niêm phong riêng tại Chặng 5</span>
             </div>
             <div id="v90BankPaperLockBadge" style="display:none;width:100%;border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:2px;font-size:11.5px;color:#475569;font-weight:600">
               🔒 Két sắt từ Ngân hàng câu hỏi — Khóa cứng 100% tính năng xuất đề/đáp án in giấy.
@@ -785,6 +784,38 @@
         <input id="actVaultId" type="hidden" />
         <div id="vaultActionFriendly" class="v7-glass-card">Trạng thái phát đề sẽ hiện trực quan tại đây.</div>
 
+        <div id="v90Stage4CollectionBox" style="margin-top:12px;border:1.5px solid #cbd5e1;border-radius:11px;padding:12px;background:#f8fafc">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <b style="font-size:13.5px;color:#0f172a">📦 Kiểm đếm Thu bài &amp; Chốt khóa ca thi (Bàn giao Ban Chấm thi)</b>
+            <span id="s4CollectionBadge" class="v7-pill warn">⏳ Chưa chốt thu bài</span>
+          </div>
+          <div style="font-size:12px;color:#475569;margin-bottom:8px">Hết giờ làm bài, Giám thị &amp; Thư ký đối soát <b>Số bài đã thu + Số thí sinh vắng = Tổng sĩ số</b> rồi Chủ tịch HĐ bấm <b>Chốt khóa ca</b> để mở khóa Đáp án ở Chặng 5.</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px">
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:3px">Tổng sĩ số DS</label>
+              <input id="s4TotalStudents" type="number" min="0" value="0" style="width:92px;padding:5px 7px;font-size:12.5px" />
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:3px">Số bài đã thu</label>
+              <input id="s4CollectedCount" type="number" min="0" value="0" style="width:92px;padding:5px 7px;font-size:12.5px" />
+            </div>
+            <div>
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:3px">Số HS vắng</label>
+              <input id="s4AbsentCount" type="number" min="0" value="0" style="width:82px;padding:5px 7px;font-size:12.5px" />
+            </div>
+            <div style="flex:1;min-width:190px">
+              <label style="display:block;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:3px">SBD thí sinh vắng (chuyển Ca Dự phòng nếu có)</label>
+              <input id="s4AbsentSbds" placeholder="VD: 012, 045 (để trống nếu đủ 100%)" style="width:100%;padding:5px 8px;font-size:12px" />
+            </div>
+          </div>
+          <div id="s4EquationHint" style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px">Đối soát: Nhập sĩ số / bài thu (hoặc bấm Lấy sĩ số từ Chặng 2) trước khi chốt khóa ca.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button type="button" id="btnStage4SyncPlanCount" class="btn btn-outline btn-sm">🔄 Lấy sĩ số từ Chặng 2</button>
+            <button type="button" id="btnStage4LockCollection" class="btn btn-primary btn-sm">🔒 Chốt khóa ca thi (Đã thu đủ bài)</button>
+            <button type="button" id="btnStage4UnlockCollection" class="btn btn-outline btn-sm" style="display:none;color:#b45309;border-color:#f59e0b">🔓 Mở chỉnh sửa số liệu thu bài</button>
+            <button type="button" id="btnStage4GoStage5" class="btn btn-ok btn-sm" style="display:none;margin-left:auto" onclick="window.v90SetWorkflowStage('stage5')">Sang Chặng 5: Mở Đáp án &amp; Chấm thi →</button>
+          </div>
+        </div>
         <details class="v90-danger-details">
           <summary>🚨 Đập kính 2 chìa khẩn cấp (chỉ dùng khi có sự cố đề sau khi đã phát)</summary>
           <div style="font-size:11.5px;color:#7f1d1d;margin:6px 0">Thao tác này ghi dấu đỏ vĩnh viễn vào nhật ký kiểm toán Hội đồng thi.</div>
@@ -799,7 +830,7 @@
 
       <!-- CHANG 5: THU BAI, TONG KET & CHUYEN CHAM 1 CHAM -->
       <div id="v90StageFinishWrap" class="v90-stage-card">
-        <h3 style="margin:0 0 4px 0;font-size:15px">✅ Chặng 5: Thu bài, Hậu kiểm &amp; Chuyển tiếp 1 chạm</h3>
+        <h3 style="margin:0 0 4px 0;font-size:15px">🔓 Chặng 5: Mở Đáp án, Chấm thi &amp; Hậu kiểm (Ban Chấm thi)</h3>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
           <div style="font-size:12.5px;color:#475569">Kỳ thi đang làm việc: <b id="v90Stage5VaultName">Chưa chọn kỳ thi chính thức</b></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -807,6 +838,22 @@
             <button type="button" class="btn btn-outline btn-sm" onclick="window.v90SetWorkflowStage('stage3')">🖨️ Về Chặng 3 in bổ sung</button>
           </div>
         </div>
+        <div id="v90Stage5AnswerKeyBox" style="border:1.5px solid #93c5fd;border-radius:11px;padding:12px;background:#eff6ff;margin-bottom:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <b style="font-size:13.5px;color:#1e3a8a">🔑 Mở khóa Đáp án &amp; Hướng dẫn chấm (Chỉ sau khi Chốt thu bài)</b>
+            <span id="s5AnswerKeyLockPill" class="v7-pill warn">🔒 Đang niêm phong đáp án</span>
+          </div>
+          <div id="s5AnswerKeyHint" style="font-size:12px;color:#334155;margin-bottom:8px">Đáp án TN (.xlsx) và HDG Tự luận (PDF) đang được khóa an toàn. Hãy hoàn tất <b>Chốt khóa ca thi (Đã thu đủ bài)</b> ở Chặng 4 để mở khóa.</div>
+          <div id="s5WordKeyButtons" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button id="btnExportWordXlsx" type="button" class="btn btn-ok btn-sm" disabled style="padding:5px 12px;font-size:12px">📊 Xuất Đáp án TN (.xlsx)</button>
+            <button id="btnExportWordEssayPdf" type="button" class="btn btn-outline btn-sm" disabled style="padding:5px 12px;font-size:12px">📝 Xuất HDG Tự luận (PDF)</button>
+            <button id="btnS5BackToStage4" type="button" class="btn btn-primary btn-sm" style="padding:5px 11px;font-size:12px" onclick="window.v90SetWorkflowStage('stage4')">← Về Chặng 4 chốt thu bài</button>
+          </div>
+          <div id="v90Stage5BankKeyLock" style="display:none;margin-top:6px;font-size:12px;color:#475569;font-weight:700">
+            🔒 Két sắt từ Ngân hàng câu hỏi — Khóa cứng 100% tính năng xuất đáp án/HDG ra tệp ngoài (hệ thống tự chấm trực tuyến).
+          </div>
+        </div>
+
         <div style="border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#f8fafc;margin-bottom:12px">
           <div style="font-weight:700;font-size:12.5px;color:#0f172a;margin-bottom:5px">📜 Dòng thời gian Minh bạch (Kính trong suốt) — <span id="integrityStrip" style="color:#166534">0 lượt xem trước • 0 lượt Đập kính</span></div>
           <div id="glassTimelineBox" style="max-height:190px;overflow:auto;font-size:12px;color:#334155">Chưa có sự kiện nào.</div>
@@ -2050,6 +2097,211 @@
     if ($("btnS2PrintSignin")) $("btnS2PrintSignin").onclick = () => runS2Print("signin");
     if ($("btnS2PrintProctors")) $("btnS2PrintProctors").onclick = () => runS2Print("proctors");
     if ($("btnS5PrintMinutes")) $("btnS5PrintMinutes").onclick = () => runS2Print("minutes");
+
+    // ROUND 49 + 50: AN THANH BUOC CU KHI O TAB 1 + KHOA THU BAI CHANG 4 <-> MO DAP AN CHANG 5
+    const syncVaultTabStepperVisibility = () => {
+      const onVault = Boolean($("paneVault") && $("paneVault").classList.contains("active"));
+      document.body.classList.toggle("v90-on-vault-tab", onVault);
+    };
+    syncVaultTabStepperVisibility();
+    document.querySelectorAll(".v7-tab").forEach(tb => {
+      tb.addEventListener("click", () => setTimeout(syncVaultTabStepperVisibility, 0));
+    });
+
+    const v90CollectionLocks = {};
+    function getCollectionLockKey(vid) {
+      return "es_v90_collock_" + String(vid || "");
+    }
+
+    async function loadCollectionLockForVault(vid) {
+      if (!vid) return null;
+      if (v90CollectionLocks[vid] !== undefined) return v90CollectionLocks[vid];
+      let rec = null;
+      try {
+        const raw = localStorage.getItem(getCollectionLockKey(vid));
+        if (raw) rec = JSON.parse(raw);
+      } catch (_) {}
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (fc && fc.db && fc.ref && fc.get) {
+          const snap = await fc.get(fc.ref(fc.db, "mobile_school/vault_collection_locks/" + vid));
+          if (snap && snap.exists()) rec = snap.val();
+        }
+      } catch (_) {}
+      v90CollectionLocks[vid] = rec;
+      return rec;
+    }
+
+    async function saveCollectionLockForVault(vid, rec) {
+      if (!vid) return;
+      v90CollectionLocks[vid] = rec;
+      try {
+        if (rec) localStorage.setItem(getCollectionLockKey(vid), JSON.stringify(rec));
+        else localStorage.removeItem(getCollectionLockKey(vid));
+      } catch (_) {}
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (fc && fc.db && fc.ref && fc.set) {
+          await fc.set(fc.ref(fc.db, "mobile_school/vault_collection_locks/" + vid), rec || null);
+        }
+      } catch (_) {}
+    }
+
+    function updateS4EquationHint() {
+      const tot = Math.max(0, Number(($("s4TotalStudents") && $("s4TotalStudents").value) || 0));
+      const col = Math.max(0, Number(($("s4CollectedCount") && $("s4CollectedCount").value) || 0));
+      const abs = Math.max(0, Number(($("s4AbsentCount") && $("s4AbsentCount").value) || 0));
+      const el = $("s4EquationHint");
+      if (!el) return;
+      const sum = col + abs;
+      if (tot === 0 && sum === 0) {
+        el.style.color = "#475569";
+        el.textContent = "Đối soát: Nhập sĩ số / bài thu (hoặc bấm Lấy sĩ số từ Chặng 2) trước khi chốt khóa ca.";
+      } else if (sum === tot) {
+        el.style.color = "#15803d";
+        el.textContent = `✅ Khớp chuẩn: ${col} bài đã thu + ${abs} vắng = ${tot} / ${tot} tổng sĩ số.`;
+      } else {
+        el.style.color = "#b45309";
+        el.textContent = `⚠️ Chưa khớp: ${col} bài đã thu + ${abs} vắng = ${sum} (lệch ${Math.abs(sum - tot)} so với tổng sĩ số ${tot}).`;
+      }
+    }
+
+    async function v90SyncCollectionLockUi(vid) {
+      const v = v90AllVaultsCache.find(x => x.vault_id === vid) || null;
+      const isWordVault = Boolean(v && String(v.source_type || v.source || "").toLowerCase().includes("word")) || Boolean($("v90PaperExportBar") && $("v90PaperExportBar").style.display !== "none");
+      const rec = vid ? await loadCollectionLockForVault(vid) : null;
+      const isLocked = Boolean(rec && rec.locked);
+
+      if (rec) {
+        if ($("s4TotalStudents")) $("s4TotalStudents").value = String(rec.total || 0);
+        if ($("s4CollectedCount")) $("s4CollectedCount").value = String(rec.collected || 0);
+        if ($("s4AbsentCount")) $("s4AbsentCount").value = String(rec.absent || 0);
+        if ($("s4AbsentSbds")) $("s4AbsentSbds").value = String(rec.absent_sbds || "");
+      }
+      ["s4TotalStudents", "s4CollectedCount", "s4AbsentCount", "s4AbsentSbds"].forEach(id => {
+        if ($(id)) $(id).disabled = isLocked;
+      });
+      if ($("s4CollectionBadge")) {
+        $("s4CollectionBadge").className = isLocked ? "v7-pill ok" : "v7-pill warn";
+        $("s4CollectionBadge").textContent = isLocked ? `🔒 Đã khóa ca (${rec.locked_at || "đã chốt"})` : "⏳ Chưa chốt thu bài";
+      }
+      if ($("btnStage4LockCollection")) $("btnStage4LockCollection").style.display = isLocked ? "none" : "";
+      if ($("btnStage4UnlockCollection")) $("btnStage4UnlockCollection").style.display = isLocked ? "" : "none";
+      if ($("btnStage4GoStage5")) $("btnStage4GoStage5").style.display = isLocked ? "" : "none";
+      updateS4EquationHint();
+
+      const btnXlsx = $("btnExportWordXlsx");
+      const btnEssay = $("btnExportWordEssayPdf");
+      const btnBack4 = $("btnS5BackToStage4");
+      const wordBtnWrap = $("s5WordKeyButtons");
+      const bankLock = $("v90Stage5BankKeyLock");
+      const pill5 = $("s5AnswerKeyLockPill");
+      const hint5 = $("s5AnswerKeyHint");
+
+      if (!v) {
+        if (pill5) { pill5.className = "v7-pill warn"; pill5.textContent = "Chưa chọn kỳ thi"; }
+        if (hint5) hint5.textContent = "Hãy chọn 1 kỳ thi chính thức ở thanh trên cùng.";
+        if (btnXlsx) btnXlsx.disabled = true;
+        if (btnEssay) btnEssay.disabled = true;
+        if (bankLock) bankLock.style.display = "none";
+        if (wordBtnWrap) wordBtnWrap.style.display = "flex";
+        return;
+      }
+
+      if (!isWordVault) {
+        if (pill5) { pill5.className = "v7-pill blue"; pill5.textContent = "🔒 Đề Ngân hàng (Chấm tự động)"; }
+        if (hint5) hint5.textContent = "Kỳ thi rút từ Ngân hàng câu hỏi được hệ thống chấm tự động, không xuất tệp đáp án ra ngoài.";
+        if (wordBtnWrap) wordBtnWrap.style.display = "none";
+        if (bankLock) bankLock.style.display = "block";
+        return;
+      }
+
+      if (wordBtnWrap) wordBtnWrap.style.display = "flex";
+      if (bankLock) bankLock.style.display = "none";
+
+      if (isLocked) {
+        if (pill5) { pill5.className = "v7-pill ok"; pill5.textContent = "🔓 Đã mở khóa đáp án sau thu bài"; }
+        const absNote = rec.absent > 0 ? ` • Vắng: ${rec.absent} (${rec.absent_sbds || "chưa ghi SBD"})` : " • Đủ 100% thí sinh";
+        if (hint5) hint5.innerHTML = `✅ Đã chốt thu bài lúc <b>${v90DgEsc(rec.locked_at || "--")}</b> (Thu ${rec.collected}/${rec.total}${v90DgEsc(absNote)}). Ban Chấm thi được phép xuất Đáp án TN &amp; HDG Tự luận:`;
+        if (btnXlsx) btnXlsx.disabled = false;
+        if (btnEssay) btnEssay.disabled = false;
+        if (btnBack4) btnBack4.style.display = "none";
+      } else {
+        if (pill5) { pill5.className = "v7-pill warn"; pill5.textContent = "🔒 Đang niêm phong đáp án"; }
+        if (hint5) hint5.innerHTML = "Đáp án TN (.xlsx) và HDG Tự luận (PDF) đang bị khóa bảo mật. Vui lòng hoàn tất <b>Chốt khóa ca thi (Đã thu đủ bài)</b> ở Chặng 4 trước khi mở khóa.";
+        if (btnXlsx) btnXlsx.disabled = true;
+        if (btnEssay) btnEssay.disabled = true;
+        if (btnBack4) btnBack4.style.display = "";
+      }
+    }
+
+    ["s4TotalStudents", "s4CollectedCount", "s4AbsentCount"].forEach(id => {
+      if ($(id)) $(id).addEventListener("input", updateS4EquationHint);
+    });
+    if ($("btnStage4SyncPlanCount")) $("btnStage4SyncPlanCount").onclick = () => {
+      const tot = (s2Plan && Number(s2Plan.total_students || 0)) || 0;
+      if (!tot) return showAlert("Chưa có số liệu chia phòng ở Chặng 2. Thầy có thể nhập trực tiếp tổng sĩ số vào ô bên trên.", "warn");
+      if ($("s4TotalStudents")) $("s4TotalStudents").value = String(tot);
+      if ($("s4CollectedCount")) $("s4CollectedCount").value = String(tot);
+      if ($("s4AbsentCount")) $("s4AbsentCount").value = "0";
+      updateS4EquationHint();
+      showAlert(`Đã nạp tổng sĩ số ${tot} học sinh từ Chặng 2.`, "ok");
+    };
+    if ($("btnStage4LockCollection")) $("btnStage4LockCollection").onclick = async () => {
+      if (!currentVaultId) return showAlert("Hãy chọn 1 Két sắt chính thức trước khi chốt thu bài.", "warn");
+      const tot = Math.max(0, Number(($("s4TotalStudents") && $("s4TotalStudents").value) || 0));
+      const col = Math.max(0, Number(($("s4CollectedCount") && $("s4CollectedCount").value) || 0));
+      const abs = Math.max(0, Number(($("s4AbsentCount") && $("s4AbsentCount").value) || 0));
+      const sbds = String(($("s4AbsentSbds") && $("s4AbsentSbds").value) || "").trim();
+      if (tot > 0 && (col + abs !== tot)) {
+        return showAlert(`Số liệu thu bài chưa khớp (${col} đã thu + ${abs} vắng ≠ ${tot} tổng sĩ số). Vui lòng kiểm đếm lại trước khi khóa ca!`, "err");
+      }
+      const nowStr = new Date().toLocaleString("vi-VN", { hour12: false });
+      const rec = { locked: true, locked_at: nowStr, total: tot, collected: col, absent: abs, absent_sbds: sbds };
+      await saveCollectionLockForVault(currentVaultId, rec);
+      await v90SyncCollectionLockUi(currentVaultId);
+      showAlert("🔒 Đã chốt khóa ca thi (Đã thu đủ bài)! Đáp án & HDG Tự luận tại Chặng 5 đã được mở khóa cho Ban Chấm thi.", "ok");
+    };
+    if ($("btnStage4UnlockCollection")) $("btnStage4UnlockCollection").onclick = async () => {
+      if (!currentVaultId) return;
+      if (!confirm("Mở lại để chỉnh sửa số liệu thu bài? Đáp án tại Chặng 5 sẽ tạm niêm phong lại cho đến khi chốt xong.")) return;
+      const prev = v90CollectionLocks[currentVaultId] || {};
+      await saveCollectionLockForVault(currentVaultId, { ...prev, locked: false });
+      await v90SyncCollectionLockUi(currentVaultId);
+      showAlert("Đã mở lại số liệu thu bài để chỉnh sửa (Đáp án Chặng 5 tạm khóa).", "warn");
+    };
+
+    // Chan cung (capture phase) neu co gang bam Xuat Dap an khi chua chot thu bai
+    ["btnExportWordXlsx", "btnExportWordEssayPdf"].forEach(btnId => {
+      const el = $(btnId);
+      if (!el) return;
+      el.addEventListener("click", (ev) => {
+        const rec = currentVaultId ? v90CollectionLocks[currentVaultId] : null;
+        if (!rec || !rec.locked) {
+          ev.stopImmediatePropagation();
+          ev.preventDefault();
+          showAlert("🔒 Đáp án đang được niêm phong! Vui lòng hoàn tất Chốt khóa ca thi (Đã thu đủ bài) ở Chặng 4 trước.", "err");
+        }
+      }, true);
+    });
+
+    const __r50OrigRenderBanner = renderSelectedVaultBanner;
+    renderSelectedVaultBanner = (vid) => {
+      __r50OrigRenderBanner(vid);
+      const hint = $("v90Stage3EmptyHint");
+      if (hint) {
+        const hasV = Boolean(vid && v90AllVaultsCache.some(x => x.vault_id === vid));
+        hint.style.display = hasV ? "none" : "block";
+      }
+      v90SyncCollectionLockUi(vid);
+    };
+    document.querySelectorAll("#v90WorkflowBar .v90-wf-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.wf === "stage4" || btn.dataset.wf === "stage5") {
+          v90SyncCollectionLockUi(currentVaultId);
+        }
+      });
+    });
     document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(btn => {
       btn.onclick = () => {
         document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(b => b.classList.remove("active"));
