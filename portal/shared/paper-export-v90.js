@@ -783,3 +783,129 @@ export function printEssayRubricPdf(exportData, opts = {}) {
   win.document.close();
   return { ok: true, essays: essayMap.size };
 }
+
+// =========================================================================
+// KIEM TRA CAU TRA LOI NGAN CHO PHIEU TO TRAC NGHIEM (OMR <= 4 KI TU)
+// Hop le: <= 4 ki tu (tinh ca dau am "-", dau phay ",", dau cham ".")
+// Khong hop le: > 4 ki tu (VD: -1233, -1,23, 123,5, 16,58)
+// =========================================================================
+export function validateOmrShortAnswer(rawAnswer, maxLen = 4) {
+  const raw = String(rawAnswer == null ? "" : rawAnswer);
+  const parts = raw.split("|").map(part =>
+    part
+      .replace(/<[^>]+>/g, "")
+      .replace(/\$/g, "")
+      .replace(/[\u2212\u2013\u2014]/g, "-")
+      .replace(/\s+/g, "")
+      .trim()
+  ).filter(Boolean);
+  if (!parts.length) return { valid: true, normalized: "", length: 0 };
+  let best = parts[0];
+  for (const p of parts) {
+    if (Array.from(p).length < Array.from(best).length) best = p;
+  }
+  const len = Array.from(best).length;
+  return { valid: len <= maxLen, normalized: best, length: len };
+}
+
+function normOmrLevel(lv, collapseAboveVd) {
+  const u = String(lv || "NB").trim().toUpperCase();
+  if (collapseAboveVd && (u === "VDC" || u === "PT" || u === "TOH" || u === "DG" || u === "ST")) return "VD";
+  return u;
+}
+
+export function evaluateWordFilesForOmr(fileGroups, opts = {}) {
+  const mode = String(opts.mode || "single_shuffle");
+  const maxLen = Number(opts.maxLen || 4);
+  const matrixCells = Array.isArray(opts.matrixCells) ? opts.matrixCells : [];
+  const collapseAboveVd = Boolean(opts.collapseAboveVd);
+  const groups = Array.isArray(fileGroups) ? fileGroups : [];
+
+  const rejected = [];
+  const filteredFileGroups = groups.map((fg, fIdx) => {
+    const fileName = fg.file_name || fg.fileName || fg.label || ("File " + (fIdx + 1));
+    const kept = [];
+    const items = Array.isArray(fg.items) ? fg.items : [];
+    items.forEach((it, idx) => {
+      const qt = String(it && (it.type || it.q_type) || "").toLowerCase();
+      if (qt === "short") {
+        const chk = validateOmrShortAnswer(it.short_answer ?? it.answer ?? "", maxLen);
+        if (!chk.valid) {
+          rejected.push({
+            file_index: fg.file_index !== undefined ? fg.file_index : fIdx,
+            file_name: fileName,
+            q_no: Number(it.orig_q_no || (idx + 1)),
+            answer: chk.normalized,
+            length: chk.length
+          });
+          return;
+        }
+      }
+      kept.push(it);
+    });
+    return { ...fg, items: kept };
+  });
+
+  if (!rejected.length) {
+    return { ok: true, rejected: [], filteredFileGroups, skippedCount: 0, errorMessage: "" };
+  }
+
+  const listTxt = rejected.slice(0, 8).map(r =>
+    `• ${r.file_name} — Câu ${r.q_no}: đáp án "${r.answer}" (${r.length} kí tự > ${maxLen})`
+  ).join("\n") + (rejected.length > 8 ? `\n… và ${rejected.length - 8} câu khác.` : "");
+
+  // Che do 1 file goc hoac moi file 1 ca: chan ngay de tranh de bi hut cau
+  if (mode !== "multi_matrix_mix") {
+    return {
+      ok: false,
+      rejected,
+      filteredFileGroups,
+      skippedCount: rejected.length,
+      errorMessage: `Không thể niêm phong đề làm trên phiếu trả lời trắc nghiệm vì có ${rejected.length} câu Trả lời ngắn vượt quá ${maxLen} kí tự (tính cả dấu âm, dấu phẩy):\n${listTxt}\nVui lòng sửa lại đáp án trong file Word rồi nạp lại (hoặc bỏ tích "Phiếu tô TN" nếu thi trên máy / làm trực tiếp trên đề).`
+    };
+  }
+
+  // Che do nhieu file Word + Ma tran: kiem tra nguon hop le con lai co du theo Ma tran khong
+  const shortages = [];
+  for (const cell of matrixCells) {
+    const req = Number(cell.count || cell.qty || 0);
+    if (req <= 0) continue;
+    const cType = String(cell.q_type || cell.type || "").toLowerCase();
+    const cLv = normOmrLevel(cell.level, collapseAboveVd);
+    const hasFileIdx = cell.file_index !== undefined && cell.file_index !== null && cell.file_index !== "";
+    const pool = hasFileIdx
+      ? filteredFileGroups.filter((fg, idx) => Number(fg.file_index !== undefined ? fg.file_index : idx) === Number(cell.file_index))
+      : filteredFileGroups;
+
+    let avail = 0;
+    for (const fg of pool) {
+      for (const it of (fg.items || [])) {
+        const qt = String(it && (it.type || it.q_type) || "").toLowerCase();
+        const lv = normOmrLevel(it && it.level, collapseAboveVd);
+        if (qt === cType && (!cell.level || lv === cLv)) avail++;
+      }
+    }
+    if (avail < req) {
+      const fLbl = hasFileIdx ? ((pool[0] && (pool[0].file_name || pool[0].fileName)) || ("File #" + (Number(cell.file_index) + 1))) : "Tổng nguồn";
+      shortages.push(`${fLbl} [${cType.toUpperCase()} - ${cLv}]: còn ${avail}/${req} câu hợp lệ`);
+    }
+  }
+
+  if (shortages.length) {
+    return {
+      ok: false,
+      rejected,
+      filteredFileGroups,
+      skippedCount: rejected.length,
+      errorMessage: `Đã loại ${rejected.length} câu Trả lời ngắn > ${maxLen} kí tự nên KHÔNG ĐỦ câu theo Ma trận (thiếu: ${shortages.join("; ")}).\nCác câu bị loại:\n${listTxt}\nVui lòng sửa lại các câu trên trong file Word cho phù hợp phiếu tô (≤ ${maxLen} kí tự) rồi nạp lại.`
+    };
+  }
+
+  return {
+    ok: true,
+    rejected,
+    filteredFileGroups,
+    skippedCount: rejected.length,
+    errorMessage: ""
+  };
+}

@@ -433,6 +433,7 @@
             <div style="display:flex;gap:12px;padding-bottom:6px;flex-wrap:wrap">
               <label style="margin:0;font-size:12px"><input id="vWordShuffleQ" type="checkbox" checked style="width:auto" /> Trộn thứ tự câu</label>
               <label style="margin:0;font-size:12px"><input id="vWordShuffleOpt" type="checkbox" checked style="width:auto" /> Trộn phương án A–D</label>
+              <label style="margin:0;font-size:12px" title="Theo chuẩn phiếu tô trắc nghiệm 4 ô: loại hoặc báo sửa các câu Trả lời ngắn có đáp án > 4 kí tự (kể cả dấu âm, dấu phẩy)"><input id="vWordOmrSheet" type="checkbox" checked style="width:auto" /> Phiếu tô TN (TLN ≤ 4 kí tự)</label>
             </div>
           </div>
 
@@ -2623,7 +2624,26 @@
           <button type="button" class="btn btn-outline btn-sm v90-rm-wfile" data-widx="${idx}" style="padding:1px 7px;font-size:11px;color:#b91c1c;border-color:#fca5a5">✕ Gỡ</button>
         </div>`;
       }).join("");
-      box.innerHTML = rows + `<div style="margin-top:5px;font-size:11.5px;color:#1e40af">🔒 Đã nạp <b>${v90ParsedWordFiles.length} file</b> (chỉ mã hóa vào Két sắt kỳ thi này, 0 câu ghi vào Ngân hàng). Bạn có thể bấm nút Chọn tệp lần nữa để <b>cộng dồn thêm file</b>.</div>`;
+            const omrOn = Boolean(!$("vWordOmrSheet") || $("vWordOmrSheet").checked);
+      const v90OmrWarnList = [];
+      if (omrOn) {
+        v90ParsedWordFiles.forEach((pf) => {
+          (pf.items || []).forEach((it, qIdx) => {
+            if (String(it && (it.type || it.q_type) || "").toLowerCase() !== "short") return;
+            const raw = String(it.short_answer ?? "").split("|").map(s => s.replace(/<[^>]+>/g, "").replace(/\$/g, "").replace(/[\u2212\u2013\u2014]/g, "-").replace(/\s+/g, "").trim()).filter(Boolean);
+            if (!raw.length) return;
+            const shortest = raw.reduce((a, b) => Array.from(b).length < Array.from(a).length ? b : a, raw[0]);
+            const len = Array.from(shortest).length;
+            if (len > 4) {
+              v90OmrWarnList.push(`<b>${escHtml(pf.fileName)}</b> — Câu ${Number(it.orig_q_no || (qIdx + 1))}: đáp án <code>${escHtml(shortest)}</code> (${len} kí tự &gt; 4)`);
+            }
+          });
+        });
+      }
+      const omrWarnHtml = v90OmrWarnList.length
+        ? `<div style="margin-top:6px;padding:7px 9px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;font-size:11.5px;color:#991b1b"><b>⚠️ Phát hiện ${v90OmrWarnList.length} câu Trả lời ngắn vượt quá 4 kí tự (không hợp lệ cho phiếu tô TN):</b><div style="margin-top:3px">${v90OmrWarnList.slice(0, 6).join("<br/>")}${v90OmrWarnList.length > 6 ? `<br/>… và ${v90OmrWarnList.length - 6} câu khác` : ""}</div><div style="margin-top:3px;color:#7f1d1d">Hệ thống sẽ loại các câu này (nếu thiếu câu sẽ báo dừng để sửa file Word nạp lại). Bỏ tích <b>Phiếu tô TN</b> nếu thi trên máy / làm trực tiếp trên đề.</div></div>`
+        : "";
+      box.innerHTML = rows + `<div style="margin-top:5px;font-size:11.5px;color:#1e40af">🔒 Đã nạp <b>${v90ParsedWordFiles.length} file</b> (chỉ mã hóa vào Két sắt kỳ thi này, 0 câu ghi vào Ngân hàng). Bạn có thể bấm nút Chọn tệp lần nữa để <b>cộng dồn thêm file</b>.</div>${omrWarnHtml}`;
       box.querySelectorAll(".v90-rm-wfile").forEach(btn => {
         btn.onclick = () => {
           const i = Number(btn.dataset.widx);
@@ -2635,6 +2655,7 @@
       });
     }
 
+    if ($("vWordOmrSheet")) $("vWordOmrSheet").onchange = () => { renderWordFileListPreview(); };
     if ($("btnClearWordFiles")) $("btnClearWordFiles").onclick = () => {
       v90ParsedWordFiles = [];
       v90WordMatrixCounts = {};
@@ -2731,24 +2752,54 @@
               submit_window_sec: Number(($("vSubmitWinSec") && $("vSubmitWinSec").value) || 0)
             }
           };
+          const omrCheckOn = Boolean(!$("vWordOmrSheet") || $("vWordOmrSheet").checked);
+          let omrMod = null;
+          if (omrCheckOn) {
+            omrMod = await import("./shared/paper-export-v90.js");
+          }
           if (wMode === "multi_matrix_mix") {
             const wCells = collectWordMatrixCells();
             if (!wCells.length) {
               showAlert("Vui lòng nhập số lượng câu cần rút trong Bảng Ma trận đề gốc Word trước khi niêm phong.", "err");
               return;
             }
+            let fGroups = v90ParsedWordFiles.map((pf, idx) => ({ file_index: idx, file_name: pf.fileName, items: pf.items }));
+            if (omrCheckOn && omrMod && typeof omrMod.evaluateWordFilesForOmr === "function") {
+              const omrRes = omrMod.evaluateWordFilesForOmr(fGroups, { mode: "multi_matrix_mix", matrixCells: wCells, collapseAboveVd: collapse, maxLen: 4 });
+              if (!omrRes.ok) {
+                showAlert(omrRes.errorMessage, "err");
+                return;
+              }
+              fGroups = omrRes.filteredFileGroups;
+            }
             dwPayload.word_matrix_mix = {
-              file_groups: v90ParsedWordFiles.map((pf, idx) => ({ file_index: idx, file_name: pf.fileName, items: pf.items })),
+              file_groups: fGroups,
               matrix_cells: wCells,
               collapse_above_vd: collapse
             };
           } else if (wMode === "multi_shifts" && activeFiles.length > 1) {
-            dwPayload.shift_groups = activeFiles.map((pf, idx) => ({
+            const sGroups = activeFiles.map((pf, idx) => ({
               label: pf.fileName,
+              file_name: pf.fileName,
               is_reserve: /du[_s-]?phong|reserve/i.test(pf.fileName) || ($("vReserve").checked && idx === activeFiles.length - 1 && activeFiles.length >= 2),
               items: pf.items
             }));
+            if (omrCheckOn && omrMod && typeof omrMod.evaluateWordFilesForOmr === "function") {
+              const omrRes = omrMod.evaluateWordFilesForOmr(sGroups, { mode: "multi_shifts", maxLen: 4 });
+              if (!omrRes.ok) {
+                showAlert(omrRes.errorMessage, "err");
+                return;
+              }
+            }
+            dwPayload.shift_groups = sGroups;
           } else {
+            if (omrCheckOn && omrMod && typeof omrMod.evaluateWordFilesForOmr === "function") {
+              const omrRes = omrMod.evaluateWordFilesForOmr(activeFiles.map((pf, idx) => ({ file_index: idx, file_name: pf.fileName, items: pf.items })), { mode: "single_shuffle", maxLen: 4 });
+              if (!omrRes.ok) {
+                showAlert(omrRes.errorMessage, "err");
+                return;
+              }
+            }
             dwPayload.items = activeFiles.flatMap(pf => pf.items);
           }
           r = await client.assembleDirectWordVault(dwPayload);
