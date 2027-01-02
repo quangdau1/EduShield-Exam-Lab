@@ -810,7 +810,7 @@ export function validateOmrShortAnswer(rawAnswer, maxLen = 4) {
 
 function normOmrLevel(lv, collapseAboveVd) {
   const u = String(lv || "NB").trim().toUpperCase();
-  if (collapseAboveVd && (u === "VDC" || u === "PT" || u === "TOH" || u === "DG" || u === "ST")) return "VD";
+  if (collapseAboveVd && (u === "VDC" || u === "PT" || u === "TOH" || u === "DG" || u === "ĐG" || u === "ST")) return "VD";
   return u;
 }
 
@@ -871,23 +871,28 @@ export function evaluateWordFilesForOmr(fileGroups, opts = {}) {
     const req = Number(cell.count || cell.qty || 0);
     if (req <= 0) continue;
     const cType = String(cell.q_type || cell.type || "").toLowerCase();
-    const cLv = normOmrLevel(cell.level, collapseAboveVd);
-    const hasFileIdx = cell.file_index !== undefined && cell.file_index !== null && cell.file_index !== "";
+    const cellCollapse = cell.collapse_above_vd !== undefined ? Boolean(cell.collapse_above_vd) : collapseAboveVd;
+    const rawCellLv = cell.bloom !== undefined ? cell.bloom : cell.level;
+    const hasCellLv = rawCellLv !== undefined && rawCellLv !== null && String(rawCellLv).trim() !== "";
+    const cLv = hasCellLv ? normOmrLevel(rawCellLv, cellCollapse) : "";
+    const rawFIdx = cell.file_index;
+    const hasFileIdx = rawFIdx !== undefined && rawFIdx !== null && rawFIdx !== "" && rawFIdx !== "__ALL__" && Number.isFinite(Number(rawFIdx));
     const pool = hasFileIdx
-      ? filteredFileGroups.filter((fg, idx) => Number(fg.file_index !== undefined ? fg.file_index : idx) === Number(cell.file_index))
+      ? filteredFileGroups.filter((fg, idx) => Number(fg.file_index !== undefined ? fg.file_index : idx) === Number(rawFIdx))
       : filteredFileGroups;
 
     let avail = 0;
     for (const fg of pool) {
       for (const it of (fg.items || [])) {
         const qt = String(it && (it.type || it.q_type) || "").toLowerCase();
-        const lv = normOmrLevel(it && it.level, collapseAboveVd);
-        if (qt === cType && (!cell.level || lv === cLv)) avail++;
+        const lv = normOmrLevel(it && (it.level || it.bloom), cellCollapse);
+        if (qt === cType && (!hasCellLv || lv === cLv)) avail++;
       }
     }
     if (avail < req) {
-      const fLbl = hasFileIdx ? ((pool[0] && (pool[0].file_name || pool[0].fileName)) || ("File #" + (Number(cell.file_index) + 1))) : "Tổng nguồn";
-      shortages.push(`${fLbl} [${cType.toUpperCase()} - ${cLv}]: còn ${avail}/${req} câu hợp lệ`);
+      const fLbl = hasFileIdx ? ((pool[0] && (pool[0].file_name || pool[0].fileName)) || ("File #" + (Number(rawFIdx) + 1))) : "Tổng nguồn";
+      const lvTag = hasCellLv ? (" - " + cLv) : "";
+      shortages.push(`${fLbl} [${cType.toUpperCase()}${lvTag}]: còn ${avail}/${req} câu hợp lệ`);
     }
   }
 
