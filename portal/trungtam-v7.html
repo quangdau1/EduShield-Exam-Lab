@@ -132,6 +132,45 @@
     .v90-ku-cell { display:flex; align-items:center; gap:5px; }
     .v90-ku-indent { padding-left:20px; }
     .v90-ku-pill { margin-left:auto; font-size:10.5px; background:#e2e8f0; color:#334155; padding:1px 6px; border-radius:999px; font-weight:700; }
+    /* Round 47: 5-Stage Timeline Workspace + Multi-Level Pills + Fullscreen QR */
+    .v90-wf-bar { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:8px; margin-bottom:14px; }
+    @media (max-width: 980px) { .v90-wf-bar { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+    .v90-wf-btn { text-align:left; background:#fff; border:1.5px solid #e2e8f0; border-radius:12px; padding:10px 12px; cursor:pointer; transition:all .16s ease; display:flex; flex-direction:column; gap:3px; box-shadow:0 1px 2px rgba(15,23,42,.04); }
+    .v90-wf-btn:hover { border-color:#93c5fd; background:#f8fafc; transform:translateY(-1px); }
+    .v90-wf-btn.active { border-color:#2563eb; background:linear-gradient(135deg, #eff6ff 0%, #ffffff 100%); box-shadow:0 4px 12px rgba(37,99,235,.14); }
+    .v90-wf-top { display:flex; align-items:center; gap:6px; font-size:12.5px; font-weight:800; color:#0f172a; }
+    .v90-wf-btn.active .v90-wf-top { color:#1d4ed8; }
+    .v90-wf-num { width:20px; height:20px; border-radius:999px; background:#e2e8f0; color:#334155; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; flex-shrink:0; }
+    .v90-wf-btn.active .v90-wf-num { background:#2563eb; color:#fff; }
+    .v90-wf-sub { font-size:11px; color:#64748b; line-height:1.3; }
+    .v90-level-bar { display:none; gap:6px; flex-wrap:wrap; margin-bottom:8px; padding:6px 8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; align-items:center; }
+    .v90-level-pill { border:1px solid #cbd5e1; background:#fff; color:#334155; border-radius:999px; padding:4px 11px; font-size:12px; font-weight:700; cursor:pointer; transition:all .15s; }
+    .v90-level-pill.active { background:#1d4ed8; color:#fff; border-color:#1d4ed8; box-shadow:0 2px 6px rgba(29,78,216,.22); }
+    .v90-stage-card { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:16px; margin-bottom:14px; box-shadow:0 2px 8px rgba(15,23,42,.04); }
+    .v90-handoff-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-top:10px; }
+    .v90-handoff-tile { border:1.5px solid #e2e8f0; border-radius:11px; padding:12px; background:#f8fafc; display:flex; flex-direction:column; gap:6px; }
+    .v90-handoff-tile b { color:#0f172a; font-size:13px; }
+    .v90-handoff-tile span { font-size:12px; color:#475569; line-height:1.4; }
+    #paneVault[data-wf-stage="stage1"] #v90StageOperateCard,
+    #paneVault[data-wf-stage="stage1"] #v90StageRoomsWrap,
+    #paneVault[data-wf-stage="stage1"] #v90StageFinishWrap { display:none; }
+    #paneVault[data-wf-stage="stage2"] #v90StageCreateWrap,
+    #paneVault[data-wf-stage="stage2"] #v90StageOperateCard,
+    #paneVault[data-wf-stage="stage2"] #v90StageFinishWrap { display:none; }
+    #paneVault[data-wf-stage="stage3"] #v90StageCreateWrap,
+    #paneVault[data-wf-stage="stage3"] #v90StageRoomsWrap,
+    #paneVault[data-wf-stage="stage3"] #v90StageFinishWrap,
+    #paneVault[data-wf-stage="stage3"] .v90-live-only { display:none; }
+    #paneVault[data-wf-stage="stage4"] #v90StageCreateWrap,
+    #paneVault[data-wf-stage="stage4"] #v90StageRoomsWrap,
+    #paneVault[data-wf-stage="stage4"] #v90StageFinishWrap { display:none; }
+    #paneVault[data-wf-stage="stage5"] #v90StageCreateWrap,
+    #paneVault[data-wf-stage="stage5"] #v90StageRoomsWrap,
+    #paneVault[data-wf-stage="stage5"] #v90StageOperateCard { display:none; }
+    .v90-qr-modal { position:fixed; inset:0; background:rgba(15,23,42,.82); z-index:9999; display:none; align-items:center; justify-content:center; padding:20px; }
+    .v90-qr-modal.open { display:flex; }
+    .v90-qr-modal-box { background:#fff; border-radius:18px; padding:24px 28px; max-width:520px; width:100%; text-align:center; box-shadow:0 24px 60px rgba(0,0,0,.35); }
+    .v90-qr-modal-svg svg { width:260px; height:260px; max-width:100%; }
   </style>
   <script src="./shared/v90-docx-vault-parser.js"></script>
 </head>
@@ -182,6 +221,7 @@
             <option value="">-- Chưa có kỳ thi nào (Hãy lập Két sắt bên dưới) --</option>
           </select>
           <button id="btnRefreshVaults" type="button" class="btn btn-outline btn-sm">🔄 Làm mới</button>
+          <button id="btnQuickCleanDrills" type="button" class="btn btn-outline btn-sm" style="display:none;border-color:#f59e0b;color:#b45309;background:#fffbeb" title="Xóa các kỳ thi diễn tập 60 giây để danh sách gọn sạch">🧹 Dọn bản diễn tập</button>
         </div>
         <div id="activeSealBadges" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span id="badgeRoomCode" class="v7-pill blue">Mã phòng: --</span>
@@ -204,7 +244,31 @@
       <button class="v7-tab" data-pane="paneAnalytics">5. 📊 VnEdu–SMAS & Phân tích câu</button>
     </div>
 
-    <section id="paneVault" class="v7-pane active">
+    <section id="paneVault" class="v7-pane active" data-wf-stage="stage1">
+      <nav id="v90WorkflowBar" class="v90-wf-bar" aria-label="Tiến trình tổ chức thi 5 chặng">
+        <button type="button" class="v90-wf-btn active" data-wf="stage1">
+          <span class="v90-wf-top"><span class="v90-wf-num">1</span> Soạn &amp; Niêm phong</span>
+          <span class="v90-wf-sub">Trước thi 3–7 ngày • GV ra đề &amp; BGH</span>
+        </button>
+        <button type="button" class="v90-wf-btn" data-wf="stage2">
+          <span class="v90-wf-top"><span class="v90-wf-num">2</span> Phòng thi &amp; Giám thị</span>
+          <span class="v90-wf-sub">Trước thi 1–3 ngày • Hội đồng thi</span>
+        </button>
+        <button type="button" class="v90-wf-btn" data-wf="stage3">
+          <span class="v90-wf-top"><span class="v90-wf-num">3</span> In sao &amp; Chuẩn bị</span>
+          <span class="v90-wf-sub">Trước giờ G • In PDF/Excel &amp; QR</span>
+        </button>
+        <button type="button" class="v90-wf-btn" data-wf="stage4">
+          <span class="v90-wf-top"><span class="v90-wf-num">4</span> Phát đề &amp; Điều hành</span>
+          <span class="v90-wf-sub">Trong giờ G • Phát ca &amp; Giám sát</span>
+        </button>
+        <button type="button" class="v90-wf-btn" data-wf="stage5">
+          <span class="v90-wf-top"><span class="v90-wf-num">5</span> Thu bài &amp; Chuyển chấm</span>
+          <span class="v90-wf-sub">Sau giờ thi • Rọc phách &amp; VnEdu</span>
+        </button>
+      </nav>
+
+      <div id="v90StageCreateWrap">
       <!-- HANG 1: BUOC 1 (DINH DANH) & BUOC 3 (QUY MO - CHONG GIAN LAN) -->
       <div class="v7-grid2" style="margin-bottom:12px">
         <div class="card" style="margin-bottom:0">
@@ -212,6 +276,7 @@
             <div class="v90-step-title"><span class="v90-step-badge">1</span> Định danh Đợt thi & Phạm vi (Khối × Môn)</div>
             <span style="font-size:11px;font-weight:700;color:#1d4ed8;background:#eff6ff;padding:2px 8px;border-radius:999px">Khóa 1 Môn × 1 Khối</span>
           </div>
+          <div id="v90LevelQuickBar" class="v90-level-bar"></div>
           <div class="v7-row" style="margin-bottom:7px;gap:8px">
             <div class="v90-field" style="flex:2;min-width:170px">
               <label for="vCampaignName">Tên Đợt thi chung</label>
@@ -527,8 +592,37 @@
         </details>
       </div>
 
-      <!-- HANG 3: DIEU HANH PHAT DE & DONG THOI GIAN MINH BACH -->
-      <div class="card">
+      </div>
+
+      <!-- CHANG 2: PHONG THI THUC TE & PHAN CONG GIAM THI -->
+      <div id="v90StageRoomsWrap" class="v90-stage-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0;font-size:15px">🏫 Chặng 2: Sắp Phòng thi thực tế &amp; Phân công Giám thị</h3>
+            <div style="font-size:12.5px;color:#475569;margin-top:2px">Kỳ thi đang làm việc: <b id="v90Stage2VaultName">Chưa chọn kỳ thi chính thức</b></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary btn-sm" onclick="window.v90SetWorkflowStage('stage3')">Sang Chặng 3: In sao &amp; QR →</button>
+          </div>
+        </div>
+        <div class="v90-handoff-grid">
+          <div class="v90-handoff-tile">
+            <b>📋 Danh sách Phòng học × Ca thi</b>
+            <span>Chia học sinh theo lớp hoặc trộn SBD toàn khối vào phòng học thực tế (Tòa/Tầng/Số phòng) và tự phân Ca theo sức chứa.</span>
+          </div>
+          <div class="v90-handoff-tile">
+            <b>👩‍🏫 Phân công Giám thị tùy biến (1 / 2 / 3 GT)</b>
+            <span>Tùy chọn số lượng giám thị riêng cho từng phòng + Giám thị hành lang, chống trùng ca và tránh trùng giáo viên bộ môn.</span>
+          </div>
+          <div class="v90-handoff-tile">
+            <b>🖨️ In Hồ sơ Phòng thi &amp; Phiếu Giám thị</b>
+            <span>Xuất PDF Danh sách thí sinh dán cửa / ký nộp bài và Phiếu nhiệm vụ Giám thị kèm Phòng thực tế + Mã phòng <code>ES-XXXX</code>.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- HANG 3: DIEU HANH PHAT DE & DONG THOI GIAN MINH BACH (CHANG 3 & 4) -->
+      <div id="v90StageOperateCard" class="card">
         <h3 style="margin-top:0">2. Điều hành Phát đề & Dòng thời gian Minh bạch</h3>
         <div id="v90DispatchGridWrap" style="margin-bottom:12px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
@@ -591,6 +685,7 @@
             </div>
             <div style="display:flex;flex-direction:column;gap:5px">
               <button id="btnGridCopyRoomLink" type="button" class="btn btn-outline btn-sm">📋 Chép link Phòng thi</button>
+              <button id="btnGridProjectQr" type="button" class="btn btn-primary btn-sm">📺 Chiếu QR lên bảng</button>
             </div>
             <div id="v90PaperExportBar" style="display:none;width:100%;border-top:1px dashed #93c5fd;padding-top:8px;margin-top:4px;gap:6px;flex-wrap:wrap;align-items:center">
               <span style="font-size:11.5px;font-weight:800;color:#1e40af">🖨️ In giấy song song (chỉ đề Word • có ghi kiểm toán):</span>
@@ -605,6 +700,7 @@
             </div>
           </div>
         </div>
+        <div class="v90-live-only">
         <div style="font-weight:700;font-size:12.5px;color:#334155;margin-bottom:6px">🎛️ Thao tác nhanh Két sắt đang chọn:</div>
         <div class="v7-row">
           <label style="margin:0;font-size:12.5px;font-weight:700">Ca thi:</label>
@@ -627,10 +723,51 @@
             <button id="btnBreakGlass" class="btn btn-outline btn-sm" style="border-color:#dc2626;color:#dc2626">🔑 Ký mở Đập kính</button>
           </div>
         </details>
+        </div>
         <details class="v7-tech-raw v90-tech-corner">
           <summary>Kỹ thuật: Xem phản hồi máy chủ (JSON)</summary>
           <div id="vaultActionOut" class="v7-out">Nhật ký thao tác Két sắt sẽ hiển thị tại đây.</div>
         </details>
+      </div>
+
+      <!-- CHANG 5: THU BAI, TONG KET & CHUYEN CHAM 1 CHAM -->
+      <div id="v90StageFinishWrap" class="v90-stage-card">
+        <h3 style="margin:0 0 4px 0;font-size:15px">✅ Chặng 5: Thu bài, Hậu kiểm &amp; Chuyển tiếp 1 chạm</h3>
+        <div style="font-size:12.5px;color:#475569;margin-bottom:10px">Kỳ thi đang làm việc: <b id="v90Stage5VaultName">Chưa chọn kỳ thi chính thức</b></div>
+        <div class="v90-handoff-grid">
+          <div class="v90-handoff-tile">
+            <b>✍️ Rọc phách &amp; Chấm Tự luận</b>
+            <span>Chấm bài Tự luận ẩn danh (0 PII), scan QR phách hàng loạt và tự học chuẩn chấm từ 3 bài đầu.</span>
+            <button type="button" class="btn btn-primary btn-sm" style="margin-top:auto" onclick="document.querySelector('.v7-tab[data-pane=paneEssay]')?.click()">Mở Tab Chấm Tự luận →</button>
+          </div>
+          <div class="v90-handoff-tile">
+            <b>📊 Xuất điểm VnEdu / SMAS / CSDL Ngành</b>
+            <span>Tải bảng điểm chuẩn liên thông, chép cột điểm dán thẳng và xem phân tích độ khó (p), độ phân biệt (D).</span>
+            <button type="button" class="btn btn-ok btn-sm" style="margin-top:auto" onclick="document.querySelector('.v7-tab[data-pane=paneAnalytics]')?.click()">Mở Tab VnEdu &amp; Phân tích →</button>
+          </div>
+          <div class="v90-handoff-tile">
+            <b>🏫 Báo cáo Lớp Chủ nhiệm</b>
+            <span>Tổng hợp kết quả đa môn theo lớp (tuyệt đối 0 byte đề mật lộ sang giáo viên chủ nhiệm).</span>
+            <button type="button" class="btn btn-outline btn-sm" style="margin-top:auto" onclick="document.querySelector('.v7-tab[data-pane=paneHomeroom]')?.click()">Mở Tab Lớp Chủ nhiệm →</button>
+          </div>
+          <div class="v90-handoff-tile">
+            <b>🛡️ Giám thị QR Cứu hộ &amp; Hậu kiểm</b>
+            <span>Xem mã Beacon 30s, xử lý đổi máy sự cố, Trạm đệm LAN và Hậu kiểm tâm trắc 5 chỉ số.</span>
+            <button type="button" class="btn btn-outline btn-sm" style="margin-top:auto" onclick="document.querySelector('.v7-tab[data-pane=paneProctor]')?.click()">Mở Tab Giám thị &amp; LAN →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODAL CHIEU QR TOAN MAN HINH -->
+      <div id="v90QrProjectModal" class="v90-qr-modal" role="dialog" aria-modal="true">
+        <div class="v90-qr-modal-box">
+          <div style="font-size:12px;font-weight:800;color:#1d4ed8;text-transform:uppercase;letter-spacing:.5px">MÃ PHÒNG THI CHÍNH THỨC</div>
+          <div id="v90QrModalTitle" style="font-size:16px;font-weight:800;color:#0f172a;margin:4px 0 8px">--</div>
+          <div id="v90QrModalCode" style="font-size:38px;font-weight:900;letter-spacing:4px;color:#0f172a;margin-bottom:10px">ES-XXXX</div>
+          <div id="v90QrModalSvg" class="v90-qr-modal-svg"></div>
+          <div style="font-size:12.5px;color:#475569;margin:10px 0 14px">Học sinh quét mã QR hoặc nhập Mã phòng ở trên để vào phòng thi.</div>
+          <button type="button" id="btnCloseQrModal" class="btn btn-primary">Đóng màn chiếu</button>
+        </div>
       </div>
     </section>
 
@@ -975,6 +1112,17 @@
       else selSub.value = list[0][0];
     }
 
+    function v90MapSchoolLevelCode(code) {
+      const c = String(code || "").trim().toUpperCase();
+      if (c === "TH" || c === "TIEU_HOC" || c === "PRIMARY") return { school_levels: ["PRIMARY"], grades: [1, 2, 3, 4, 5] };
+      if (c === "TH_THCS" || c === "TIEU_HOC_THCS") return { school_levels: ["PRIMARY", "LOWER_SECONDARY"], grades: [1, 2, 3, 4, 5, 6, 7, 8, 9] };
+      if (c === "THCS" || c === "LOWER_SECONDARY") return { school_levels: ["LOWER_SECONDARY"], grades: [6, 7, 8, 9] };
+      if (c === "THCS_THPT") return { school_levels: ["LOWER_SECONDARY", "UPPER_SECONDARY"], grades: [6, 7, 8, 9, 10, 11, 12] };
+      if (c === "THPT" || c === "UPPER_SECONDARY") return { school_levels: ["UPPER_SECONDARY"], grades: [10, 11, 12] };
+      if (c === "LIEN_CAP" || c === "TH_THCS_THPT" || c === "ALL") return { school_levels: ["PRIMARY", "LOWER_SECONDARY", "UPPER_SECONDARY"], grades: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] };
+      return null;
+    }
+
     function applySchoolProfileToUi(profile) {
       const p = profile || {};
       const grades = Array.isArray(p.grades) && p.grades.length ? p.grades.map(Number).filter(n => n >= 1 && n <= 12).sort((a, b) => a - b) : [6, 7, 8, 9];
@@ -982,13 +1130,50 @@
       const campuses = Array.isArray(p.campuses) ? p.campuses : [];
       v90SchoolProfileCache = { ...v90SchoolProfileCache, school_levels: levels, grades, campuses, school_name: p.school_name || v90SchoolProfileCache.school_name || "", managing_authority: p.managing_authority || v90SchoolProfileCache.managing_authority || "", ward_id: p.ward_id || v90SchoolProfileCache.ward_id || "", prov_id: p.prov_id || v90SchoolProfileCache.prov_id || "", academic_year: p.academic_year || v90SchoolProfileCache.academic_year || "" };
 
-      // 1) Cap nhat #vGrade theo dung cau hinh Don cap / Lien cap cua truong
+      // 1) Cap nhat #vGrade theo dung cau hinh Don cap / Lien cap cua truong (co phan nhom Tieu hoc / THCS / THPT)
       const selGrade = $("vGrade");
       if (selGrade) {
         const prevG = Number(selGrade.value || 8);
-        selGrade.innerHTML = grades.map(g => `<option value="${g}">Khối ${g}</option>`).join("");
+        const gPrim = grades.filter(g => g >= 1 && g <= 5);
+        const gLow = grades.filter(g => g >= 6 && g <= 9);
+        const gUp = grades.filter(g => g >= 10 && g <= 12);
+        const multiGroup = [gPrim, gLow, gUp].filter(a => a.length > 0).length > 1;
+        if (multiGroup) {
+          const parts = [];
+          if (gPrim.length) parts.push(`<optgroup label="Tiểu học (Khối 1–5)">${gPrim.map(g => `<option value="${g}">Khối ${g}</option>`).join("")}</optgroup>`);
+          if (gLow.length) parts.push(`<optgroup label="THCS (Khối 6–9)">${gLow.map(g => `<option value="${g}">Khối ${g}</option>`).join("")}</optgroup>`);
+          if (gUp.length) parts.push(`<optgroup label="THPT (Khối 10–12)">${gUp.map(g => `<option value="${g}">Khối ${g}</option>`).join("")}</optgroup>`);
+          selGrade.innerHTML = parts.join("");
+        } else {
+          selGrade.innerHTML = grades.map(g => `<option value="${g}">Khối ${g}</option>`).join("");
+        }
         selGrade.value = grades.includes(prevG) ? String(prevG) : String(grades[0]);
         syncSubjectOptionsForGrade(Number(selGrade.value));
+
+        // Hien thanh chuyen nhanh Cap hoc cho truong lien cap (VD: TH & THCS)
+        const lvlBar = $("v90LevelQuickBar");
+        if (lvlBar) {
+          const v90RenderLevelQuickBar = () => {
+            if (!multiGroup) { lvlBar.style.display = "none"; return; }
+            const curLvl = v90LevelForGrade(Number(selGrade.value));
+            const btns = [];
+            if (gPrim.length) btns.push(`<button type="button" class="v90-level-pill ${curLvl === "PRIMARY" ? "active" : ""}" data-qlevel="PRIMARY" data-first-g="${gPrim[0]}">🎒 Tiểu học (Khối 1–5)</button>`);
+            if (gLow.length) btns.push(`<button type="button" class="v90-level-pill ${curLvl === "LOWER_SECONDARY" ? "active" : ""}" data-qlevel="LOWER_SECONDARY" data-first-g="${gLow[0]}">🏫 THCS (Khối 6–9)</button>`);
+            if (gUp.length) btns.push(`<button type="button" class="v90-level-pill ${curLvl === "UPPER_SECONDARY" ? "active" : ""}" data-qlevel="UPPER_SECONDARY" data-first-g="${gUp[0]}">🎓 THPT (Khối 10–12)</button>`);
+            lvlBar.innerHTML = '<span style="font-size:11.5px;font-weight:700;color:#475569">Cấp học:</span>' + btns.join("");
+            lvlBar.style.display = "flex";
+            lvlBar.querySelectorAll(".v90-level-pill").forEach(b => {
+              b.onclick = () => {
+                const fg = Number(b.dataset.firstG || grades[0]);
+                selGrade.value = String(fg);
+                selGrade.dispatchEvent(new Event("change"));
+                v90RenderLevelQuickBar();
+              };
+            });
+          };
+          v90RenderLevelQuickBar();
+          selGrade.addEventListener("change", v90RenderLevelQuickBar);
+        }
       }
 
 
@@ -1022,7 +1207,8 @@
           managing_authority: String(val.managing_authority || info.managing_authority || "").trim(),
           ward_id: String(info.ward_id || val.ward_id || "").trim(),
           prov_id: String(info.prov_id || val.prov_id || "").trim(),
-          academic_year: String(val.academic_year || "").trim()
+          academic_year: String(val.academic_year || "").trim(),
+          school_level: String(info.school_level || val.school_level || "").trim().toUpperCase()
         };
       } catch (_) { return null; }
     }
@@ -1041,6 +1227,15 @@
           if (rtdbMeta.ward_id && !merged.ward_id) merged.ward_id = rtdbMeta.ward_id;
           if (rtdbMeta.prov_id && !merged.prov_id) merged.prov_id = rtdbMeta.prov_id;
           if (rtdbMeta.academic_year) merged.academic_year = rtdbMeta.academic_year;
+          if (rtdbMeta.school_level) {
+            const mapped = v90MapSchoolLevelCode(rtdbMeta.school_level);
+            if (mapped) {
+              const lvlSet = new Set([...(Array.isArray(merged.school_levels) ? merged.school_levels : []), ...mapped.school_levels]);
+              const grSet = new Set([...(Array.isArray(merged.grades) ? merged.grades.map(Number) : []), ...mapped.grades]);
+              merged.school_levels = Array.from(lvlSet);
+              merged.grades = Array.from(grSet).filter(n => n >= 1 && n <= 12).sort((a, b) => a - b);
+            }
+          }
         }
         if (prof && prof.ok || rtdbMeta) {
           applySchoolProfileToUi(merged);
@@ -1369,27 +1564,67 @@
         sel.innerHTML = "";
         v90AllVaultsCache = Array.isArray(r.items) ? r.items : [];
         populateGridSlotFilter();
+        const isDrillVaultItem = (it) => Boolean(it && (it.is_drill || /^\[DIỄN TẬP\]/i.test(String(it.title || "").trim()) || /diễn tập|kiểm tra thử 60 giây/i.test(String(it.title || ""))));
+        const officialItems = v90AllVaultsCache.filter(it => !isDrillVaultItem(it));
+        const drillItems = v90AllVaultsCache.filter(isDrillVaultItem);
+
+        const btnQuickClean = $("btnQuickCleanDrills");
+        if (btnQuickClean) {
+          btnQuickClean.style.display = drillItems.length ? "" : "none";
+          btnQuickClean.textContent = `🧹 Dọn ${drillItems.length} bản diễn tập`;
+        }
+
         if (!v90AllVaultsCache.length) {
-          sel.innerHTML = '<option value="">-- Chưa có kỳ thi nào (Hãy lập Két sắt bên dưới) --</option>';
+          sel.innerHTML = '<option value="">-- Chưa có kỳ thi nào (Hãy lập Két sắt ở Chặng 1) --</option>';
+          if (typeof window.v90SyncStageVaultLabels === "function") window.v90SyncStageVaultLabels(null);
           renderMultiGradeDispatchGrid();
           return;
         }
-        for (const it of r.items) {
+
+        if (!officialItems.length) {
+          const emptyOpt = document.createElement("option");
+          emptyOpt.value = "";
+          emptyOpt.textContent = "-- Chưa có kỳ thi chính thức (Hãy lập Két sắt mới ở Chặng 1) --";
+          sel.appendChild(emptyOpt);
+        }
+
+        const appendOpt = (parent, it) => {
           const opt = document.createElement("option");
           opt.value = it.vault_id;
           opt.textContent = `[${it.room_code}] ${it.title} (${it.visibility_mode === "STRICT_BLIND" ? "Mù tuyệt đối" : it.visibility_mode})`;
           opt.dataset.roomCode = it.room_code || "";
           opt.dataset.seal = it.visual_seal || "";
           opt.dataset.schoolId = it.school_id || "";
-          sel.appendChild(opt);
+          parent.appendChild(opt);
+        };
+
+        officialItems.forEach(it => appendOpt(sel, it));
+        if (drillItems.length) {
+          const og = document.createElement("optgroup");
+          og.label = "🧪 Dữ liệu Diễn tập (không tự chọn mặc định)";
+          drillItems.forEach(it => appendOpt(og, it));
+          sel.appendChild(og);
         }
-        const pick = selectVid || currentVaultId || r.items[0].vault_id;
+
+        const keepCurrentOfficial = officialItems.some(x => x.vault_id === currentVaultId) ? currentVaultId : "";
+        const pick = selectVid || keepCurrentOfficial || (officialItems[0] ? officialItems[0].vault_id : "");
         sel.value = pick;
-        const chosen = r.items.find(x => x.vault_id === pick) || r.items[0];
+        const chosen = pick ? v90AllVaultsCache.find(x => x.vault_id === pick) : null;
         if (chosen) {
           currentSchoolId = chosen.school_id || currentSchoolId;
           syncVaultIdInputs(chosen.vault_id, chosen.room_code, chosen.visual_seal);
           refreshTimeline(chosen.vault_id);
+        } else {
+          currentVaultId = "";
+          if ($("badgeRoomCode")) $("badgeRoomCode").textContent = "Mã phòng: --";
+          if ($("badgeVisualSeal")) $("badgeVisualSeal").textContent = "Dấu niêm phong: --";
+        }
+        if (typeof window.v90SyncStageVaultLabels === "function") window.v90SyncStageVaultLabels(chosen);
+        if (!window.__v90InitialStagePicked) {
+          window.__v90InitialStagePicked = true;
+          if (typeof window.v90SetWorkflowStage === "function") {
+            window.v90SetWorkflowStage(officialItems.length ? "stage4" : "stage1");
+          }
         }
         renderMultiGradeDispatchGrid();
       } catch (e) { if ($("v90GridStats")) $("v90GridStats").innerHTML = `<span style="color:#b91c1c">⚠️ Không tải được danh sách Két sắt: ${v90DgEsc(e && e.message || e)}</span>`; }
