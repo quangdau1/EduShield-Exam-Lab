@@ -183,9 +183,15 @@ export function createCloudCoreServer({
 }
 
 function parseTfFromHdgFallback(hdgHtml, expectedLen = 4) {
-  const plain = String(hdgHtml || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const plain = String(hdgHtml || "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .trim();
   if (!plain) return null;
-  const mSeq = plain.match(/(?:đáp án|dap an|kq|kết quả)\s*[:.]?\s*([đdsĐDS]{2,6})\b/i);
+  const mSeq = plain.match(/(?:đáp án|dap an|kq|kết quả)\s*[:.]?\s*([đdsĐDS]{2,6})(?=$|[\s.,;)\]])/i);
   if (mSeq) {
     return mSeq[1].split("").map(ch => ch.toUpperCase() === "D" || ch.toUpperCase() === "Đ");
   }
@@ -193,7 +199,7 @@ function parseTfFromHdgFallback(hdgHtml, expectedLen = 4) {
   const out = [];
   let hits = 0;
   for (const k of letters) {
-    const re = new RegExp("(?:^|[\\s.;,(])" + k + "[)\\.:\\-]\\s*[^.;\\n]{0,120}?\\b(đúng|dung|sai)\\b", "i");
+    const re = new RegExp("(?:^|[\\n\\s.;,(])" + k + "[)\\.:\\-]+\\s*[^\\n]{0,200}?(?:^|[\\s:(\\[.,;\\-])(đúng|dung|sai)(?=$|[\\s.,;:)\\]])", "i");
     const m = plain.match(re);
     if (m) {
       hits++;

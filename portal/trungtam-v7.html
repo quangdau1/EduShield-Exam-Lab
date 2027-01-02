@@ -2590,7 +2590,12 @@
             stem_html: q.stem_html || q.stem || "",
             options: Array.isArray(q.options) ? q.options : [],
             correct_index: q.correct_index,
-            tf_statements: Array.isArray(q.tf_statements) ? q.tf_statements : [],
+            tf_statements: Array.isArray(q.tf_statements)
+              ? q.tf_statements.map((st, si) => (st && typeof st === "object")
+                ? { ...st, is_true: st.is_true !== undefined ? Boolean(st.is_true) : Boolean(Array.isArray(q.tf_answers) && q.tf_answers[si]) }
+                : st)
+              : [],
+            tf_answers: Array.isArray(q.tf_answers) ? q.tf_answers.map(Boolean) : [],
             short_answer: q.short_answer,
             hdg_html: q.hdg_html || q.hdg || "",
             stimulus_id: q.stimulus_id || null,

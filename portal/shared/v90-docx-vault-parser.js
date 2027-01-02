@@ -182,6 +182,7 @@
         options: cur.type === "mc" ? opts : [],
         correct_index: cur.type === "mc" ? cur.correct_index : undefined,
         tf_statements: cur.type === "tf" ? tfStmts : [],
+        tf_answers: cur.type === "tf" ? tfStmts.map(s => Boolean(s.is_true)) : [],
         short_answer: cur.type === "short" ? cur.short_answer : undefined,
         hdg_html: cur.hdgLines.join("<br>")
       });
@@ -224,7 +225,7 @@
         cur.options.push(optText);
         continue;
       }
-      const tfM = txt.match(/^([a-d])\s*[.)]\s*(.+)$/);
+      const tfM = txt.match(/^([a-d])\s*[.)]+\s*(.+)$/);
       if (tfM) {
         cur.tf_statements.push({ text: tfM[2].trim(), is_true: Boolean(p.hasUnderline) });
         continue;
