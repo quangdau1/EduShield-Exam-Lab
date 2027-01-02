@@ -596,27 +596,81 @@
 
       <!-- CHANG 2: PHONG THI THUC TE & PHAN CONG GIAM THI -->
       <div id="v90StageRoomsWrap" class="v90-stage-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid #e2e8f0;padding-bottom:10px">
           <div>
-            <h3 style="margin:0;font-size:15px">🏫 Chặng 2: Sắp Phòng thi thực tế &amp; Phân công Giám thị</h3>
+            <h3 style="margin:0;font-size:15.5px">🏫 Chặng 2: Sắp Phòng thi thực tế &amp; Phân công Giám thị</h3>
             <div style="font-size:12.5px;color:#475569;margin-top:2px">Kỳ thi đang làm việc: <b id="v90Stage2VaultName">Chưa chọn kỳ thi chính thức</b></div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" id="btnS2PrintDoor" class="btn btn-outline btn-sm">🚪 In DS Dán cửa</button>
+            <button type="button" id="btnS2PrintSignin" class="btn btn-outline btn-sm">✍️ In DS Ký nộp bài</button>
+            <button type="button" id="btnS2PrintProctors" class="btn btn-ok btn-sm">📋 In DS &amp; Phiếu Giám thị</button>
             <button type="button" class="btn btn-primary btn-sm" onclick="window.v90SetWorkflowStage('stage3')">Sang Chặng 3: In sao &amp; QR →</button>
           </div>
         </div>
-        <div class="v90-handoff-grid">
-          <div class="v90-handoff-tile">
-            <b>📋 Danh sách Phòng học × Ca thi</b>
-            <span>Chia học sinh theo lớp hoặc trộn SBD toàn khối vào phòng học thực tế (Tòa/Tầng/Số phòng) và tự phân Ca theo sức chứa.</span>
+
+        <div class="v7-grid2" style="margin-bottom:12px">
+          <div style="border:1px solid #e2e8f0;border-radius:11px;padding:12px;background:#f8fafc">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px">
+              <b style="font-size:13px;color:#0f172a">① Phòng học / Phòng máy thực tế</b>
+              <button type="button" id="btnS2AddRoom" class="btn btn-outline btn-sm" style="padding:3px 9px;font-size:11.5px">+ Thêm phòng</button>
+            </div>
+            <div style="font-size:11.5px;color:#475569;margin-bottom:6px">Tùy chọn <b>số giám thị (1 / 2 / 3 GT)</b> riêng cho từng phòng và ghi rõ tòa/tầng để giám thị biết vị trí đến coi thi.</div>
+            <div style="max-height:220px;overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:8px">
+              <table class="v90-dg-tbl" style="font-size:12px">
+                <thead><tr><th style="width:28px">Dùng</th><th>Tên phòng</th><th>Vị trí (Tòa/Tầng)</th><th style="width:58px">Chỗ</th><th style="width:68px">Số GT</th><th style="width:32px"></th></tr></thead>
+                <tbody id="s2RoomsTbody"></tbody>
+              </table>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+              <button type="button" id="btnS2SaveRooms" class="btn btn-outline btn-sm">💾 Lưu DS phòng dùng lâu dài</button>
+              <span id="s2RoomCapSummary" style="font-size:11.5px;color:#1d4ed8;font-weight:700"></span>
+            </div>
           </div>
-          <div class="v90-handoff-tile">
-            <b>👩‍🏫 Phân công Giám thị tùy biến (1 / 2 / 3 GT)</b>
-            <span>Tùy chọn số lượng giám thị riêng cho từng phòng + Giám thị hành lang, chống trùng ca và tránh trùng giáo viên bộ môn.</span>
+
+          <div style="border:1px solid #e2e8f0;border-radius:11px;padding:12px;background:#f8fafc">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+              <b style="font-size:13px;color:#0f172a">② Danh sách thí sinh &amp; Chia Phòng × Ca</b>
+              <div style="display:flex;gap:5px">
+                <label class="btn btn-outline btn-sm" style="margin:0;padding:3px 8px;font-size:11.5px;cursor:pointer">📂 Nạp Excel/CSV<input id="inpS2StudentFile" type="file" accept=".xlsx,.xls,.csv,.txt" style="display:none" /></label>
+                <button type="button" id="btnS2UseRosterTab5" class="btn btn-outline btn-sm" style="padding:3px 8px;font-size:11.5px" title="Lấy danh sách học sinh đã dán ở Tab 5">📥 Lấy từ DS lớp</button>
+              </div>
+            </div>
+            <textarea id="s2StudentsText" rows="5" style="width:100%;font-family:Consolas,monospace;font-size:11.5px;background:#fff" placeholder="Dán từ Excel (SBD, Họ và tên, Lớp, Ngày sinh) hoặc bấm Nạp Excel/CSV..."></textarea>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:7px;flex-wrap:wrap">
+              <select id="s2AllocMode" style="width:auto;padding:5px 8px;font-size:12px">
+                <option value="mix_grade_abc" selected>🔀 Trộn khối theo tên ABC &amp; tự đánh SBD</option>
+                <option value="by_class">🏫 Giữ nguyên từng Lớp</option>
+              </select>
+              <input id="s2SbdPrefix" placeholder="Tiền tố SBD (vd: 8A)" style="width:125px;padding:5px 8px;font-size:12px" />
+              <button type="button" id="btnS2RunAllocate" class="btn btn-primary btn-sm" style="margin-left:auto">⚡ Chia phòng &amp; Ca thi</button>
+            </div>
           </div>
-          <div class="v90-handoff-tile">
-            <b>🖨️ In Hồ sơ Phòng thi &amp; Phiếu Giám thị</b>
-            <span>Xuất PDF Danh sách thí sinh dán cửa / ký nộp bài và Phiếu nhiệm vụ Giám thị kèm Phòng thực tế + Mã phòng <code>ES-XXXX</code>.</span>
+        </div>
+
+        <div style="border:1px solid #cbd5e1;border-radius:11px;padding:12px;background:#fff">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <b style="font-size:13.5px;color:#0f172a">③ Bảng Chia phòng × Ca &amp; Phân công Giám thị</b>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button type="button" id="btnS2LoadTeachers" class="btn btn-outline btn-sm">🔄 Nạp GV trường (<span id="s2TeacherCount">0</span>)</button>
+              <label style="margin:0;font-size:12px"><input id="s2AvoidOwnSub" type="checkbox" checked style="width:auto" /> Tránh GV dạy môn này</label>
+              <label style="margin:0;font-size:12px">GT hành lang/ca: <input id="s2HallwayCount" type="number" value="1" min="0" max="6" style="width:48px;padding:3px 6px" /></label>
+              <button type="button" id="btnS2AutoProctor" class="btn btn-ok btn-sm">🎲 Tự động phân Giám thị</button>
+            </div>
+          </div>
+          <details style="margin-bottom:8px;font-size:12px">
+            <summary style="cursor:pointer;color:#1d4ed8;font-weight:700">➕ Bổ sung / dán nhanh danh sách Giám thị coi thi (mỗi dòng 1 họ tên)</summary>
+            <div style="display:flex;gap:6px;margin-top:6px">
+              <textarea id="s2ManualTeachers" rows="2" style="flex:1;font-size:12px" placeholder="VD: Nguyễn Văn A&#10;Trần Thị B&#10;Lê Văn C"></textarea>
+              <button type="button" id="btnS2ApplyManualTeachers" class="btn btn-outline btn-sm">Áp dụng DS GV</button>
+            </div>
+          </details>
+          <div id="s2PlanStatus" style="font-size:12px;color:#475569;margin-bottom:8px">Bấm <b>⚡ Chia phòng &amp; Ca thi</b> sau khi nạp danh sách học sinh, rồi bấm <b>🎲 Tự động phân Giám thị</b>.</div>
+          <div style="overflow:auto">
+            <table class="v90-dg-tbl" style="font-size:12.5px">
+              <thead><tr><th style="width:58px">Ca</th><th style="width:170px">Phòng thực tế &amp; Vị trí</th><th style="width:92px">Mã phòng số</th><th style="width:56px">Sĩ số</th><th style="width:110px">Lớp</th><th>Giám thị coi thi (chỉnh tay được từng vị trí)</th></tr></thead>
+              <tbody id="s2PlanTbody"><tr><td colspan="6" style="text-align:center;color:#64748b;padding:14px">Chưa chia phòng cho kỳ thi này.</td></tr></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -733,7 +787,10 @@
       <!-- CHANG 5: THU BAI, TONG KET & CHUYEN CHAM 1 CHAM -->
       <div id="v90StageFinishWrap" class="v90-stage-card">
         <h3 style="margin:0 0 4px 0;font-size:15px">✅ Chặng 5: Thu bài, Hậu kiểm &amp; Chuyển tiếp 1 chạm</h3>
-        <div style="font-size:12.5px;color:#475569;margin-bottom:10px">Kỳ thi đang làm việc: <b id="v90Stage5VaultName">Chưa chọn kỳ thi chính thức</b></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div style="font-size:12.5px;color:#475569">Kỳ thi đang làm việc: <b id="v90Stage5VaultName">Chưa chọn kỳ thi chính thức</b></div>
+          <button type="button" id="btnS5PrintMinutes" class="btn btn-outline btn-sm">📄 In Biên bản thu bài phòng thi (PDF)</button>
+        </div>
         <div class="v90-handoff-grid">
           <div class="v90-handoff-tile">
             <b>✍️ Rọc phách &amp; Chấm Tự luận</b>
@@ -1648,6 +1705,327 @@
       renderMultiGradeDispatchGrid();
     };
     $("btnRefreshVaults").onclick = () => refreshVaultDropdown();
+
+    // ROUND 48: BO DIEU KHIEN CHANG 2 (PHONG THI + GIAM THI + IN HO SO PDF)
+    const __r48OrigSetStage = window.v90SetWorkflowStage;
+    window.v90SetWorkflowStage = (stageId) => {
+      if (typeof __r48OrigSetStage === "function") {
+        __r48OrigSetStage(stageId);
+      } else {
+        const pane = $("paneVault");
+        if (pane) {
+          pane.dataset.wfStage = stageId || "stage1";
+          document.querySelectorAll("#v90WorkflowBar .v90-wf-btn").forEach(btn => {
+            btn.classList.toggle("active", btn.dataset.wf === pane.dataset.wfStage);
+          });
+        }
+      }
+      if (stageId === "stage2" && typeof window.v90InitStage2Rooms === "function") {
+        window.v90InitStage2Rooms();
+      }
+      if ((stageId === "stage3" || stageId === "stage4") && currentVaultId) {
+        renderSelectedVaultBanner(currentVaultId);
+      }
+    };
+    document.querySelectorAll("#v90WorkflowBar .v90-wf-btn").forEach(btn => {
+      btn.onclick = () => window.v90SetWorkflowStage(btn.dataset.wf);
+    });
+
+    let s2ModCache = null;
+    let s2Rooms = [
+      { id: "P1", name: "Phòng 1", location: "Nhà A - Tầng 1", capacity: 24, proctor_count: 2, enabled: true },
+      { id: "P2", name: "Phòng 2", location: "Nhà A - Tầng 1", capacity: 24, proctor_count: 2, enabled: true },
+      { id: "P3", name: "Phòng Tin 1", location: "Nhà B - Tầng 2", capacity: 30, proctor_count: 2, enabled: true }
+    ];
+    let s2Teachers = [];
+    let s2Plan = null;
+    let s2LoadedOnce = false;
+
+    async function ensureS2Mod() {
+      if (!s2ModCache) s2ModCache = await import("./shared/exam-rooms-v90.js");
+      return s2ModCache;
+    }
+
+    function getS2ActiveMeta() {
+      const v = v90AllVaultsCache.find(x => x.vault_id === currentVaultId) || {};
+      return {
+        managing_authority: v90SchoolProfileCache.managing_authority || "",
+        school_name: v90SchoolProfileCache.school_name || "",
+        academic_year: v90SchoolProfileCache.academic_year || "",
+        exam_title: v.title || "KỲ KIỂM TRA ĐÁNH GIÁ",
+        room_code: v.room_code || "ES-XXXX",
+        subject_code: v.subject_code || "",
+        scheduled_at: v.scheduled_at ? String(v.scheduled_at).replace("T", " ").slice(0, 16) : ""
+      };
+    }
+
+    function renderS2RoomsTable() {
+      const tb = $("s2RoomsTbody");
+      if (!tb) return;
+      tb.innerHTML = s2Rooms.map((rm, idx) => `<tr>
+        <td style="text-align:center"><input type="checkbox" class="s2-rm-en" data-idx="${idx}" ${rm.enabled !== false ? "checked" : ""} /></td>
+        <td><input type="text" class="s2-rm-name" data-idx="${idx}" value="${v90DgEsc(rm.name)}" style="width:100%;padding:3px 6px;font-size:12px" /></td>
+        <td><input type="text" class="s2-rm-loc" data-idx="${idx}" value="${v90DgEsc(rm.location || "")}" placeholder="Nhà A - Tầng 2" style="width:100%;padding:3px 6px;font-size:12px" /></td>
+        <td><input type="number" class="s2-rm-cap" data-idx="${idx}" value="${rm.capacity}" min="1" max="120" style="width:54px;padding:3px 5px;font-size:12px" /></td>
+        <td>
+          <select class="s2-rm-gt" data-idx="${idx}" style="width:64px;padding:3px 4px;font-size:12px">
+            <option value="1" ${Number(rm.proctor_count) === 1 ? "selected" : ""}>1 GT</option>
+            <option value="2" ${Number(rm.proctor_count) === 2 ? "selected" : ""}>2 GT</option>
+            <option value="3" ${Number(rm.proctor_count) === 3 ? "selected" : ""}>3 GT</option>
+          </select>
+        </td>
+        <td style="text-align:center"><button type="button" class="s2-rm-del" data-idx="${idx}" style="border:0;background:none;color:#dc2626;cursor:pointer;font-weight:700">✕</button></td>
+      </tr>`).join("");
+
+      const syncRoomRow = (el, field, isNum) => {
+        const i = Number(el.dataset.idx);
+        if (!s2Rooms[i]) return;
+        s2Rooms[i][field] = isNum ? Number(el.value || 1) : el.value;
+        updateS2CapSummary();
+      };
+      tb.querySelectorAll(".s2-rm-en").forEach(el => { el.onchange = () => { s2Rooms[Number(el.dataset.idx)].enabled = el.checked; updateS2CapSummary(); }; });
+      tb.querySelectorAll(".s2-rm-name").forEach(el => { el.oninput = () => syncRoomRow(el, "name", false); });
+      tb.querySelectorAll(".s2-rm-loc").forEach(el => { el.oninput = () => syncRoomRow(el, "location", false); });
+      tb.querySelectorAll(".s2-rm-cap").forEach(el => { el.oninput = () => syncRoomRow(el, "capacity", true); });
+      tb.querySelectorAll(".s2-rm-gt").forEach(el => { el.onchange = () => syncRoomRow(el, "proctor_count", true); });
+      tb.querySelectorAll(".s2-rm-del").forEach(el => { el.onclick = () => { s2Rooms.splice(Number(el.dataset.idx), 1); renderS2RoomsTable(); }; });
+      updateS2CapSummary();
+    }
+
+    function updateS2CapSummary() {
+      const el = $("s2RoomCapSummary");
+      if (!el) return;
+      const act = s2Rooms.filter(r => r.enabled !== false);
+      const cap = act.reduce((s, r) => s + Math.max(1, Number(r.capacity || 0)), 0);
+      const gts = act.reduce((s, r) => s + Math.max(1, Number(r.proctor_count || 2)), 0);
+      el.textContent = `Đang bật ${act.length} phòng • Sức chứa ${cap} chỗ/ca • Cần ${gts} GT/ca`;
+    }
+
+    function renderS2PlanTable() {
+      const tb = $("s2PlanTbody");
+      if (!tb) return;
+      const allocs = (s2Plan && s2Plan.allocations) || [];
+      if (!allocs.length) {
+        tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:14px">Chưa chia phòng cho kỳ thi này.</td></tr>';
+        return;
+      }
+      const meta = getS2ActiveMeta();
+      const tOpts = ['<option value="">-- Chọn giám thị --</option>'].concat(
+        s2Teachers.map(t => `<option value="${v90DgEsc(t.name)}">${v90DgEsc(t.name)}</option>`)
+      ).join("");
+
+      tb.innerHTML = allocs.map((al, aIdx) => {
+        const gtControls = (al.proctors && al.proctors.length ? al.proctors : Array.from({ length: al.proctor_count || 2 }, (_, si) => ({ role: "GT" + (si + 1), name: "" }))).map((p, pIdx) => `
+          <div style="display:inline-flex;align-items:center;gap:4px;margin:2px 6px 2px 0">
+            <span style="font-weight:700;font-size:11.5px;color:#1d4ed8">${v90DgEsc(p.role)}:</span>
+            <select class="s2-gt-pick" data-aidx="${aIdx}" data-pidx="${pIdx}" style="width:155px;padding:3px 6px;font-size:12px">${tOpts}</select>
+          </div>`).join("");
+        return `<tr>
+          <td style="text-align:center;font-weight:800">Ca ${al.shift_no}</td>
+          <td><b>${v90DgEsc(al.room_name)}</b><div style="font-size:11px;color:#475569">${v90DgEsc(al.room_location || "Chưa ghi vị trí")}</div></td>
+          <td style="text-align:center"><code>${v90DgEsc(meta.room_code)}</code></td>
+          <td style="text-align:center;font-weight:700">${al.students.length}</td>
+          <td style="font-size:11.5px">${v90DgEsc((al.classes || []).join(", "))}</td>
+          <td>${gtControls}</td>
+        </tr>`;
+      }).join("");
+
+      tb.querySelectorAll(".s2-gt-pick").forEach(sel => {
+        const ai = Number(sel.dataset.aidx);
+        const pi = Number(sel.dataset.pidx);
+        const curName = (allocs[ai].proctors && allocs[ai].proctors[pi] && allocs[ai].proctors[pi].name) || "";
+        if (curName && curName !== "(Chưa phân)") {
+          if (!Array.from(sel.options).some(o => o.value === curName)) {
+            const extra = document.createElement("option");
+            extra.value = curName; extra.textContent = curName;
+            sel.appendChild(extra);
+          }
+          sel.value = curName;
+        }
+        sel.onchange = () => {
+          if (!allocs[ai].proctors) allocs[ai].proctors = [];
+          allocs[ai].proctors[pi] = { id: sel.value, name: sel.value || "(Chưa phân)", role: "GT" + (pi + 1), conflict: false };
+          saveS2PlanForCurrentVault();
+        };
+      });
+    }
+
+    async function loadS2TeachersFromRtdb() {
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (fc && fc.db && fc.ref && fc.get) {
+          const snap = await fc.get(fc.ref(fc.db, "mobile_users"));
+          if (snap && snap.exists()) {
+            const obj = snap.val() || {};
+            const list = Object.entries(obj).map(([uid, u]) => ({
+              id: uid,
+              name: String((u && (u.name || u.full_name || u.displayName || u.email)) || "").trim(),
+              role: String((u && u.role) || "").toLowerCase(),
+              disabled: Boolean(u && u.disabled),
+              teaching_assignments: (u && u.scopes && u.scopes.teaching_assignments) || null
+            })).filter(u => u.name && !u.disabled && u.role !== "student" && u.role !== "hoc_sinh");
+            if (list.length) s2Teachers = list;
+          }
+        }
+      } catch (_) {}
+      if ($("s2TeacherCount")) $("s2TeacherCount").textContent = String(s2Teachers.length);
+    }
+
+    async function loadS2SavedRoomsAndPlan() {
+      s2Plan = null;
+      try {
+        const localR = localStorage.getItem("es_v90_physical_rooms");
+        if (localR) { const parsed = JSON.parse(localR); if (Array.isArray(parsed) && parsed.length) s2Rooms = parsed; }
+      } catch (_) {}
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (fc && fc.db && fc.ref && fc.get) {
+          const rSnap = await fc.get(fc.ref(fc.db, "mobile_school/exam_rooms"));
+          if (rSnap && rSnap.exists()) {
+            const val = rSnap.val();
+            if (Array.isArray(val) && val.length) s2Rooms = val;
+          }
+          if (currentVaultId) {
+            const pSnap = await fc.get(fc.ref(fc.db, "mobile_school/vault_plans/" + currentVaultId));
+            if (pSnap && pSnap.exists()) s2Plan = pSnap.val();
+          }
+        }
+      } catch (_) {}
+      if (!s2Plan && currentVaultId) {
+        try { const lp = localStorage.getItem("es_v90_plan_" + currentVaultId); if (lp) s2Plan = JSON.parse(lp); } catch (_) {}
+      }
+      renderS2RoomsTable();
+      renderS2PlanTable();
+    }
+
+    async function saveS2PlanForCurrentVault() {
+      if (!currentVaultId || !s2Plan) return;
+      try { localStorage.setItem("es_v90_plan_" + currentVaultId, JSON.stringify(s2Plan)); } catch (_) {}
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (fc && fc.db && fc.ref && fc.set) await fc.set(fc.ref(fc.db, "mobile_school/vault_plans/" + currentVaultId), s2Plan);
+      } catch (_) {}
+    }
+
+    window.v90InitStage2Rooms = async () => {
+      if (!s2LoadedOnce) {
+        s2LoadedOnce = true;
+        await Promise.all([loadS2SavedRoomsAndPlan(), loadS2TeachersFromRtdb()]);
+      } else {
+        await loadS2SavedRoomsAndPlan();
+      }
+    };
+
+    if ($("selActiveVault")) {
+      $("selActiveVault").addEventListener("change", () => {
+        const v = v90AllVaultsCache.find(x => x.vault_id === currentVaultId) || null;
+        if (typeof window.v90SyncStageVaultLabels === "function") window.v90SyncStageVaultLabels(v);
+        if ($("paneVault") && $("paneVault").dataset.wfStage === "stage2") loadS2SavedRoomsAndPlan();
+      });
+    }
+
+    if ($("btnS2AddRoom")) $("btnS2AddRoom").onclick = () => {
+      const n = s2Rooms.length + 1;
+      s2Rooms.push({ id: "P" + n, name: "Phòng " + n, location: "Nhà A - Tầng 1", capacity: 24, proctor_count: 2, enabled: true });
+      renderS2RoomsTable();
+    };
+    if ($("btnS2SaveRooms")) $("btnS2SaveRooms").onclick = async () => {
+      try { localStorage.setItem("es_v90_physical_rooms", JSON.stringify(s2Rooms)); } catch (_) {}
+      try {
+        const fc = await import("./shared/firebase-core.js");
+        if (fc && fc.db && fc.ref && fc.set) await fc.set(fc.ref(fc.db, "mobile_school/exam_rooms"), s2Rooms);
+      } catch (_) {}
+      showAlert("Đã lưu danh sách phòng thi thực tế để dùng lại cho các kỳ thi sau!", "ok");
+    };
+    if ($("btnS2UseRosterTab5")) $("btnS2UseRosterTab5").onclick = () => {
+      if ($("rosterCsv") && $("s2StudentsText")) {
+        $("s2StudentsText").value = $("rosterCsv").value;
+        showAlert("Đã chép danh sách học sinh từ mục Danh sách lớp (Tab 5).", "ok");
+      }
+    };
+    if ($("inpS2StudentFile")) $("inpS2StudentFile").onchange = async (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      try {
+        if (/\.xlsx?$/i.test(f.name)) {
+          if (!window.XLSX) {
+            await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+          }
+          const wb = window.XLSX.read(await f.arrayBuffer(), { type: "array" });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          $("s2StudentsText").value = window.XLSX.utils.sheet_to_csv(ws);
+        } else {
+          $("s2StudentsText").value = await f.text();
+        }
+        showAlert("Đã đọc file danh sách học sinh: " + f.name, "ok");
+      } catch (e) { showAlert("Không đọc được file: " + (e && e.message || e), "err"); }
+    };
+    if ($("btnS2LoadTeachers")) $("btnS2LoadTeachers").onclick = async () => {
+      await loadS2TeachersFromRtdb();
+      showAlert(`Đã nạp ${s2Teachers.length} giáo viên/cán bộ từ hệ thống.`, "ok");
+    };
+    if ($("btnS2ApplyManualTeachers")) $("btnS2ApplyManualTeachers").onclick = () => {
+      const lines = String(($("s2ManualTeachers") && $("s2ManualTeachers").value) || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (!lines.length) return showAlert("Hãy nhập ít nhất 1 tên giáo viên.", "warn");
+      const existing = new Set(s2Teachers.map(t => t.name.toLowerCase()));
+      lines.forEach((nm, i) => {
+        if (!existing.has(nm.toLowerCase())) s2Teachers.push({ id: "M" + Date.now() + "_" + i, name: nm, role: "teacher", teaching_assignments: null });
+      });
+      if ($("s2TeacherCount")) $("s2TeacherCount").textContent = String(s2Teachers.length);
+      renderS2PlanTable();
+      showAlert(`Danh sách giám thị hiện có ${s2Teachers.length} người.`, "ok");
+    };
+    if ($("btnS2RunAllocate")) $("btnS2RunAllocate").onclick = async () => {
+      try {
+        const mod = await ensureS2Mod();
+        const students = mod.parseStudentsInput($("s2StudentsText") ? $("s2StudentsText").value : "");
+        const res = mod.allocateStudentsToRoomsAndShifts(students, s2Rooms, {
+          mode: ($("s2AllocMode") && $("s2AllocMode").value) || "mix_grade_abc",
+          sbdPrefix: ($("s2SbdPrefix") && $("s2SbdPrefix").value) || ""
+        });
+        s2Plan = { ...res, hallway_by_shift: {} };
+        if ($("s2PlanStatus")) $("s2PlanStatus").innerHTML = `✅ Đã chia <b>${res.total_students} học sinh</b> vào <b>${res.allocations.length} lượt phòng</b> (${res.total_shifts} ca thi). Bấm <b>🎲 Tự động phân Giám thị</b> để xếp giám thị.`;
+        renderS2PlanTable();
+        await saveS2PlanForCurrentVault();
+      } catch (e) { showAlert(e && e.message || String(e), "err"); }
+    };
+    if ($("btnS2AutoProctor")) $("btnS2AutoProctor").onclick = async () => {
+      try {
+        if (!s2Plan || !s2Plan.allocations || !s2Plan.allocations.length) return showAlert("Hãy bấm ⚡ Chia phòng & Ca thi trước.", "warn");
+        if (!s2Teachers.length) await loadS2TeachersFromRtdb();
+        if (!s2Teachers.length) return showAlert("Chưa có danh sách giáo viên. Hãy bấm ➕ Bổ sung / dán nhanh danh sách Giám thị.", "warn");
+        const mod = await ensureS2Mod();
+        const meta = getS2ActiveMeta();
+        const assigned = mod.assignProctorsToRooms(s2Plan.allocations, s2Teachers, {
+          avoidOwnSubjectTeacher: Boolean(!$("s2AvoidOwnSub") || $("s2AvoidOwnSub").checked),
+          subjectCode: meta.subject_code,
+          hallwayPerShift: Number(($("s2HallwayCount") && $("s2HallwayCount").value) || 0)
+        });
+        s2Plan = { ...s2Plan, allocations: assigned.allocations, hallway_by_shift: assigned.hallway_by_shift };
+        renderS2PlanTable();
+        await saveS2PlanForCurrentVault();
+        const warnTxt = assigned.warnings.length ? (" ⚠️ Lưu ý: " + assigned.warnings.slice(0, 3).join(" | ")) : " Không có xung đột lịch coi thi.";
+        if ($("s2PlanStatus")) $("s2PlanStatus").innerHTML = `✅ Đã phân công Giám thị tự động.${v90DgEsc(warnTxt)}`;
+      } catch (e) { showAlert(e && e.message || String(e), "err"); }
+    };
+
+    const runS2Print = async (kind) => {
+      try {
+        if (!s2Plan || !s2Plan.allocations || !s2Plan.allocations.length) return showAlert("Chưa có bảng chia phòng. Hãy chia phòng ở Chặng 2 trước khi in.", "warn");
+        const mod = await ensureS2Mod();
+        const meta = getS2ActiveMeta();
+        const html = kind === "door"
+          ? mod.buildRoomStudentListsHtml(s2Plan, meta, "door")
+          : (kind === "signin" ? mod.buildRoomStudentListsHtml(s2Plan, meta, "signin")
+            : (kind === "proctors" ? mod.buildProctorScheduleHtml(s2Plan, meta)
+              : mod.buildCollectionMinutesHtml(s2Plan, meta)));
+        mod.openPrintHtmlWindow(html);
+      } catch (e) { showAlert(e && e.message || String(e), "err"); }
+    };
+    if ($("btnS2PrintDoor")) $("btnS2PrintDoor").onclick = () => runS2Print("door");
+    if ($("btnS2PrintSignin")) $("btnS2PrintSignin").onclick = () => runS2Print("signin");
+    if ($("btnS2PrintProctors")) $("btnS2PrintProctors").onclick = () => runS2Print("proctors");
+    if ($("btnS5PrintMinutes")) $("btnS5PrintMinutes").onclick = () => runS2Print("minutes");
     document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(btn => {
       btn.onclick = () => {
         document.querySelectorAll("#v90GridTimeTabs .v90-time-pill").forEach(b => b.classList.remove("active"));
@@ -3080,7 +3458,7 @@
         syncVaultIdInputs(r.vault_id, r.room_code, r.visual_seal);
         $("vaultReceiptBox").textContent = JSON.stringify(r, null, 2);
         $("vaultFriendlySummary").className = "v7-glass-card ok";
-        $("vaultFriendlySummary").innerHTML = `🔒 <b>Đã niêm phong Két sắt thành công!</b> Mã phòng: <b>${escHtml(r.room_code)}</b> • Chế độ: <b>${escHtml(r.visibility_mode)}</b> • 0 byte đề lộ ra trình duyệt.`;
+        $("vaultFriendlySummary").innerHTML = `🔒 <b>Đã niêm phong Két sắt thành công!</b> Mã phòng: <b>${escHtml(r.room_code)}</b> • Chế độ: <b>${escHtml(r.visibility_mode)}</b> • 0 byte đề lộ ra trình duyệt.<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-primary btn-sm" onclick="window.v90SetWorkflowStage('stage2')">🏫 Sang Chặng 2: Chia phòng &amp; Giám thị →</button><button type="button" class="btn btn-ok btn-sm" onclick="window.v90SetWorkflowStage('stage3')">🖨️ Sang Chặng 3: In đề PDF &amp; Chiếu QR →</button><button type="button" class="btn btn-outline btn-sm" onclick="window.v90SetWorkflowStage('stage4')">🚀 Sang Chặng 4: Phát đề giờ G →</button></div>`;
         const wasDrill = nextAssembleIsDrill; nextAssembleIsDrill = false;
         if (!wasDrill) await refreshVaultDropdown(r.vault_id);
         showAlert(`Đã lập Két sắt [${r.room_code}] — Dấu niêm phong ${r.visual_seal}`, "ok");
