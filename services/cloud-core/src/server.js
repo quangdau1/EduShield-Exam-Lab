@@ -175,7 +175,59 @@ export function createCloudCoreServer({
   };
 
   // ---- v8.6: Security sanitizer + Short-TTL RAM Caches (khu N+1 & giam tai JOIN/SUBMIT 5-8x) ----
-  function stripOptionSecrets(qType, opts) {
+  function parseTfBool(v) {
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return v === 1;
+  const s = String(v == null ? "" : v).trim().toLowerCase();
+  return s === "true" || s === "1" || s === "d" || s === "đ" || s === "đúng" || s === "dung" || s === "t";
+}
+
+function parseTfFromHdgFallback(hdgHtml, expectedLen = 4) {
+  const plain = String(hdgHtml || "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  if (!plain) return null;
+  const mSeq = plain.match(/(?:đáp án|dap an|kq|kết quả)\s*[:.]?\s*([đdsĐDS]{2,6})\b/i);
+  if (mSeq) {
+    return mSeq[1].split("").map(ch => ch.toUpperCase() === "D" || ch.toUpperCase() === "Đ");
+  }
+  const letters = ["a", "b", "c", "d", "e", "f"].slice(0, Math.max(4, expectedLen || 4));
+  const out = [];
+  let hits = 0;
+  for (const k of letters) {
+    const re = new RegExp("(?:^|[\\s.;,(])" + k + "[)\\.:\\-]\\s*[^.;\\n]{0,120}?\\b(đúng|dung|sai)\\b", "i");
+    const m = plain.match(re);
+    if (m) {
+      hits++;
+      out.push(/^đ|^d/i.test(m[1]));
+    } else {
+      out.push(false);
+    }
+  }
+  return hits >= 2 ? out.slice(0, expectedLen || 4) : null;
+}
+
+function resolveWordTfAnswers(rawTf, tfAnswersIn, hdgHtml = "") {
+  const stmts = Array.isArray(rawTf) ? rawTf : [];
+  let fromTfIn = null;
+  if (Array.isArray(tfAnswersIn) && tfAnswersIn.length) {
+    fromTfIn = tfAnswersIn.map(parseTfBool);
+  } else if (tfAnswersIn && typeof tfAnswersIn === "object") {
+    const keys = stmts.length
+      ? stmts.map((s, i) => String((s && s.key) || ["a", "b", "c", "d"][i] || i).toLowerCase())
+      : Object.keys(tfAnswersIn);
+    if (keys.length) fromTfIn = keys.map(k => parseTfBool(tfAnswersIn[k] ?? tfAnswersIn[k.toUpperCase()]));
+  }
+  const fromStmts = stmts.length
+    ? stmts.map(s => Boolean(s && (parseTfBool(s.is_true) || parseTfBool(s.ans) || parseTfBool(s.correct))))
+    : null;
+
+  if (fromTfIn && fromTfIn.some(Boolean)) return fromTfIn;
+  if (fromStmts && fromStmts.some(Boolean)) return fromStmts;
+  const fromHdg = parseTfFromHdgFallback(hdgHtml, (fromTfIn && fromTfIn.length) || stmts.length || 4);
+  if (fromHdg && fromHdg.some(Boolean)) return fromHdg;
+  return fromTfIn || fromStmts || [];
+}
+
+function stripOptionSecrets(qType, opts) {
     if (!Array.isArray(opts)) return opts || [];
     if (String(qType || "").toLowerCase() === "tf") {
       return opts.map((st, idx) => {
@@ -1773,7 +1825,7 @@ export function createCloudCoreServer({
           const rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : [];
           const rawOpts = Array.isArray(it.options) ? it.options : (Array.isArray(it.options_json) ? it.options_json : []);
           const tfAns = qType === "tf"
-            ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : []))
+            ? resolveWordTfAnswers(rawTf, it.tf_answers, it.hdg || it.hdg_html || "")
             : undefined;
           const hdg = it.hdg || it.hdg_html || "";
           const meta = await store.insertSplitQuestion(ctx, {
@@ -1831,7 +1883,7 @@ export function createCloudCoreServer({
               const rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : [];
               const rawOpts = Array.isArray(it.options) ? it.options : (Array.isArray(it.options_json) ? it.options_json : []);
               const tfAns = qType === "tf"
-                ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : []))
+                ? resolveWordTfAnswers(rawTf, it.tf_answers, it.hdg || it.hdg_html || "")
                 : undefined;
               const hdg = it.hdg || it.hdg_html || "";
               const meta = await store.insertSplitQuestion(ctx, {
@@ -1903,7 +1955,7 @@ export function createCloudCoreServer({
               const rawTf = Array.isArray(it.tf_statements) ? it.tf_statements : [];
               const rawOpts = Array.isArray(it.options) ? it.options : (Array.isArray(it.options_json) ? it.options_json : []);
               const tfAns = qType === "tf"
-                ? (rawTf.length ? rawTf.map(s => Boolean(s && (s.is_true ?? s.ans))) : (Array.isArray(it.tf_answers) ? it.tf_answers : []))
+                ? resolveWordTfAnswers(rawTf, it.tf_answers, it.hdg || it.hdg_html || "")
                 : undefined;
               const hdg = it.hdg || it.hdg_html || "";
               const meta = await store.insertSplitQuestion(ctx, {
@@ -2342,7 +2394,7 @@ export function createCloudCoreServer({
               }
               answerCell = (Number.isInteger(dispIdx) && dispIdx >= 0 && dispIdx < letters.length) ? letters[dispIdx] : "";
             } else if (qt === "tf") {
-              const arr = Array.isArray(ap.tf_answers) ? ap.tf_answers : [];
+              const arr = resolveWordTfAnswers(q.options_json || [], ap.tf_answers, hdgHtml);
               answerCell = arr.map(v => (v ? "D" : "S")).join("");
             } else if (qt === "short") {
               const sv = ap.short_answer != null ? ap.short_answer : (Array.isArray(ap.accepted) && ap.accepted.length ? ap.accepted[0] : "");
